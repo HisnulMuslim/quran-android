@@ -24,6 +24,7 @@ import com.quran.labs.androidquran.common.TranslationMetadata
 import com.quran.labs.androidquran.ui.helpers.TypefaceWrappingSpan
 import com.quran.labs.androidquran.ui.util.TypefaceManager
 import com.quran.labs.androidquran.util.QuranSettings
+import com.quran.mobile.feature.translationview.R as TranslationViewR
 import com.quran.mobile.translation.model.LocalTranslation
 
 class InlineTranslationView @JvmOverloads constructor(
@@ -67,7 +68,7 @@ class InlineTranslationView @JvmOverloads constructor(
     ayahFontSize = settings.ayahTextSize
     translationFontSize = settings.translationTextSize
     textStyle = R.style.TranslationText
-    inlineAyahColor = ContextCompat.getColor(context, R.color.translation_translator_color)
+    inlineAyahColor = ContextCompat.getColor(context, TranslationViewR.color.translation_translator_color)
   }
 
   fun refresh() {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="frontispiece_accent">#A67C52</color>
+  <color name="frontispiece_accent_dim">#40A67C52</color>
+  <color name="translation_sura_header">#F2F1EC</color>
+  <color name="translation_sura_header_night">#ff424242</color>
+  <color name="translation_verse_text_color">#6B6A65</color>
+  <color name="translation_verse_background_color">#E5E4DF</color>
+  <color name="translation_verse_background_night_color">#ff333333</color>
+  <color name="translation_translator_color">#007A5E</color>
+  <color name="translation_text_color">#022B24</color>
+  <color name="translation_footnote_color">#ff999999</color>
+  <color name="translation_divider_color">#E3E2DC</color>
+  <color name="translation_bookmark_tint">#0D423A</color>
+</resources>

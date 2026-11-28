@@ -163,7 +163,7 @@ class TranslationFragment : Fragment(), AyahInteractionHandler, QuranPage,
     translations: Array<LocalTranslation>,
     verses: List<QuranAyahInfo>
   ) {
-    translationView.setVerses(quranDisplayData, translations, verses)
+    translationView.setVerses(translations, verses)
   }
 
   override fun updateScrollPosition() {

@@ -230,10 +230,10 @@ class TabletFragment : Fragment(), PageController, TranslationPresenter.Translat
     updateView()
     if (mode == Mode.TRANSLATION) {
       if (isSplitScreen) {
-        splitTranslationView?.refresh(quranSettings)
+        splitTranslationView?.refresh()
       } else {
-        rightTranslation?.refresh(quranSettings)
-        leftTranslation?.refresh(quranSettings)
+        rightTranslation?.refresh()
+        leftTranslation?.refresh()
       }
     }
   }
@@ -408,12 +408,12 @@ class TabletFragment : Fragment(), PageController, TranslationPresenter.Translat
     verses: List<QuranAyahInfo>
   ) {
     if (isSplitScreen) {
-      splitTranslationView?.setVerses(quranDisplayData, translations, verses)
+      splitTranslationView?.setVerses(translations, verses)
     } else {
       if (page == pageNumber) {
-        rightTranslation?.setVerses(quranDisplayData, translations, verses)
+        rightTranslation?.setVerses(translations, verses)
       } else if (page == pageNumber + 1) {
-        leftTranslation?.setVerses(quranDisplayData, translations, verses)
+        leftTranslation?.setVerses(translations, verses)
       }
     }
   }

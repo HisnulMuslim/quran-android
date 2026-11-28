@@ -21,7 +21,7 @@ val defaultQaris: List<Qari> = listOf(
   ),
   Qari(
     2,
-    R.string.qari_basfar,
+    R.string.qari_basfar_gapless,
     "https://download.quranicaudio.com/quran/abdullaah_basfar/archive/",
     "abdullah_basfar",
     false,

@@ -146,8 +146,8 @@ open class ArabicDatabaseUtils @Inject internal constructor(
   }
 
   companion object {
-    const val AR_BASMALLAH: String = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-    const val AR_BASMALLAH_IN_TEXT: String = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَـٰنِ ٱلرَّحِیمِ"
+    const val AR_BASMALLAH: String = com.quran.mobile.feature.translationview.ArabicBasmallahHelper.AR_BASMALLAH
+    const val AR_BASMALLAH_IN_TEXT: String = com.quran.mobile.feature.translationview.ArabicBasmallahHelper.AR_BASMALLAH_IN_TEXT
     /*KQACR7 Kannada text for sharing */
     const val AR_BASMALLAH_IN_TEXT_KN: String = "ಪರಮ ದಯಾಮಯನೂ ಕರುಣಾನಿಧಿಯೂ ಆಗಿರುವ ಅಲ್ಲಾಹುವಿನ ನಾಮದಿಂದ"
 
@@ -166,27 +166,9 @@ open class ArabicDatabaseUtils @Inject internal constructor(
     }
 
     /**
-     * Get the actual ayahText from the given ayahText. This is important because, currently, the
-     * arabic database (quran.ar.db) has the first verse from each sura as "[basmallah] ayah" - this
-     * method just returns ayah without basmallah.
-     *
-     * @param sura     the sura number
-     * @param ayah     the ayah number
-     * @param ayahText the ayah text
-     * @return the ayah without the basmallah
+     * Get the actual ayahText from the given ayahText without leading Basmallah when present.
      */
-    fun getAyahWithoutBasmallah(sura: Int, ayah: Int, ayahText: String): String {
-      // note that ayahText.startsWith check is always true for now - but it's explicitly here so
-      // that if we update quran.ar.db one day to fix this issue and older clients get a new copy of
-      // the database, their code continues to work as before.
-      if (ayah == 1 && sura != 9 && sura != 1) {
-        if (ayahText.startsWith(AR_BASMALLAH_IN_TEXT)) {
-          return ayahText.substring(AR_BASMALLAH_IN_TEXT.length + 1)
-        } else if (ayahText.startsWith(AR_BASMALLAH)) {
-          return ayahText.substring(AR_BASMALLAH.length + 1)
-        }
-      }
-      return ayahText
-    }
+    fun getAyahWithoutBasmallah(sura: Int, ayah: Int, ayahText: String): String =
+      com.quran.mobile.feature.translationview.ArabicBasmallahHelper.getAyahWithoutBasmallah(sura, ayah, ayahText)
   }
 }

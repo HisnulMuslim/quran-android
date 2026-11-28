@@ -1945,10 +1945,8 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
         pagerActivityRecitationPresenter.onRecitationPressed()
       }/* else if (itemId == com.quran.labs.androidquran.common.toolbar.R.id.cab_share_ayah_link) {
         shareAyahLink(startSuraAyah, endSuraAyah)
-      } */else if (itemId == com.quran.labs.androidquran.common.toolbar.R.id.cab_share_ayah_text) {
+      } */else if (itemId == com.quran.labs.androidquran.common.toolbar.R.id.cab_share_ayah) {
         shareAyah(startSuraAyah, endSuraAyah, false)
-      } else if (itemId == com.quran.labs.androidquran.common.toolbar.R.id.cab_copy_ayah) {
-        shareAyah(startSuraAyah, endSuraAyah, true)
       } else if (itemId == com.quran.labs.androidquran.common.toolbar.R.id.cab_expand_ayah) {
         expandAyahSelection()
         return true
@@ -2014,7 +2012,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     val dragHandle = android.view.View(this).apply {
       layoutParams = android.widget.LinearLayout.LayoutParams(dp(36), dp(4)).apply {
         gravity = android.view.Gravity.CENTER_HORIZONTAL
-        bottomMargin = dp(14)
+        bottomMargin = dp(10)
       }
       background = android.graphics.drawable.GradientDrawable().apply {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
@@ -2053,7 +2051,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     val refRow = android.widget.LinearLayout(this).apply {
       orientation = android.widget.LinearLayout.HORIZONTAL
       gravity = android.view.Gravity.CENTER_VERTICAL
-      setPadding(0, dp(4), 0, dp(16))
+      setPadding(0, dp(2), 0, dp(12))
     }
 
     val refView = android.widget.TextView(this).apply {
@@ -2135,16 +2133,28 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     refRow.addView(plusBtn)
     container.addView(refRow)
 
-    fun addOption(iconRes: Int, label: String, subtitle: String, addBottomGap: Boolean, onClick: () -> Unit) {
+    fun addOption(
+      iconRes: Int,
+      label: String,
+      subtitle: String?,
+      addBottomGap: Boolean,
+      onClick: () -> Unit
+    ) {
+      val isCompact = subtitle.isNullOrBlank()
+      val vPad = dp(if (isCompact) 9 else 12)
+      val badgeSize = dp(if (isCompact) 36 else 42)
+      val iconSize = dp(if (isCompact) 18 else 22)
+      val badgeOffset = dp(if (isCompact) 3 else 0)
+
       val row = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        setPadding(dp(14), vPad, dp(14), vPad)
         layoutParams = android.widget.LinearLayout.LayoutParams(
           android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
           android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-          if (addBottomGap) bottomMargin = dp(10)
+          if (addBottomGap) bottomMargin = dp(8)
         }
         background = android.graphics.drawable.GradientDrawable().apply {
           shape = android.graphics.drawable.GradientDrawable.RECTANGLE
@@ -2160,18 +2170,19 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       }
 
       val iconBadge = android.widget.FrameLayout(this).apply {
-        layoutParams = android.widget.LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-          marginEnd = dp(14)
+        layoutParams = android.widget.LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+          marginStart = badgeOffset
+          marginEnd = dp(14) + badgeOffset
         }
         background = android.graphics.drawable.GradientDrawable().apply {
           shape = android.graphics.drawable.GradientDrawable.RECTANGLE
           setColor(badgeBgColor)
-          cornerRadius = 12 * density
+          cornerRadius = (if (isCompact) 10 else 12) * density
         }
         val iconView = android.widget.ImageView(this@PagerActivity).apply {
           setImageResource(iconRes)
           setColorFilter(badgeIconColor)
-          layoutParams = android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.CENTER)
+          layoutParams = android.widget.FrameLayout.LayoutParams(iconSize, iconSize, android.view.Gravity.CENTER)
         }
         addView(iconView)
       }
@@ -2182,18 +2193,24 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       }
       val primary = android.widget.TextView(this).apply {
         text = label
-        textSize = 16f
+        textSize = if (isCompact) 15f else 16f
         setTextColor(textColor)
         setTypeface(null, android.graphics.Typeface.BOLD)
-      }
-      val secondary = android.widget.TextView(this).apply {
-        text = subtitle
-        textSize = 13f
-        setTextColor(secondaryColor)
-        setPadding(0, dp(2), 0, 0)
+        if (isCompact) {
+          maxLines = 1
+          ellipsize = android.text.TextUtils.TruncateAt.END
+        }
       }
       textCol.addView(primary)
-      textCol.addView(secondary)
+      if (!isCompact) {
+        val secondary = android.widget.TextView(this).apply {
+          text = subtitle
+          textSize = 13f
+          setTextColor(secondaryColor)
+          setPadding(0, dp(2), 0, 0)
+        }
+        textCol.addView(secondary)
+      }
 
       val chevron = android.widget.TextView(this).apply {
         text = "›"
@@ -2215,12 +2232,25 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
         val cardData = buildAyahShareCardData(activeResult.ayahInformation, activeRange)
         if (isFinishing || isDestroyed) return@launch
         startActivity(
-          com.quran.labs.androidquran.ui.shareimage.ShareAyahImageActivity.createIntent(
+          com.quran.mobile.feature.sharestudio.ShareAyahImageActivity.createIntent(
             this@PagerActivity,
             cardData,
-            isVideoMode = isVideoMode
+            isVideoMode = isVideoMode,
+            initialQariId = qariManager.currentQari().id
           )
         )
+      }
+    }
+
+    fun runTextAction(copyOnly: Boolean) {
+      scope.launch {
+        rangeJob?.join()
+        if (isFinishing || isDestroyed) return@launch
+        if (copyOnly) {
+          shareUtil.copyVersesKQA(this@PagerActivity, activeResult, activeRange, activeTranslations)
+        } else {
+          shareUtil.shareVersesKQA(this@PagerActivity, activeResult, activeRange, activeTranslations)
+        }
       }
     }
 
@@ -2234,7 +2264,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     }
 
     addOption(
-      iconRes = R.drawable.ic_share_image,
+      iconRes = R.drawable.ic_share_video,
       label = getString(R.string.share_as_video_title),
       subtitle = getString(R.string.share_as_video_subtitle),
       addBottomGap = true
@@ -2245,123 +2275,48 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     addOption(
       iconRes = R.drawable.ic_share_text,
       label = getString(R.string.share_as_text_title),
-      subtitle = getString(R.string.share_as_text_subtitle),
+      subtitle = null,
+      addBottomGap = true
+    ) {
+      runTextAction(copyOnly = false)
+    }
+
+    addOption(
+      iconRes = R.drawable.ic_copy_ayah,
+      label = getString(R.string.copy_ayah_text_title),
+      subtitle = null,
       addBottomGap = false
     ) {
-      scope.launch {
-        rangeJob?.join()
-        shareUtil.shareVersesKQA(this@PagerActivity, activeResult, activeRange, activeTranslations)
-      }
+      runTextAction(copyOnly = true)
     }
 
-    dialog.setContentView(container)
+    val scrollView = android.widget.ScrollView(this).apply {
+      isVerticalScrollBarEnabled = false
+      addView(container)
+    }
+    dialog.setContentView(scrollView)
     dialog.setOnShowListener {
       dialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
-        ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        ?.let { sheet ->
+          sheet.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+          com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+            skipCollapsed = true
+            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+          }
+        }
     }
     dialog.show()
-  }
-
-  private fun toArabicIndicDigits(number: Int): String {
-    val digits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-    return number.toString().map { ch ->
-      if (ch in '0'..'9') digits[ch - '0'] else ch
-    }.joinToString("")
   }
 
   private fun buildAyahShareCardData(
     verses: List<QuranAyahInfo>,
     verseRange: VerseRange
-  ): com.quran.labs.androidquran.ui.shareimage.AyahShareCardData {
-    val footnoteRegex = "\\[\\[(.+?)]]".toRegex(RegexOption.DOT_MATCHES_ALL)
-    val footnotes = mutableListOf<String>()
-
-    val arabicBuilder = StringBuilder()
-    val translationBuilder = StringBuilder()
-    val ayahSlides = mutableListOf<com.quran.labs.androidquran.ui.shareimage.AyahSlideData>()
-
-    verses.forEach { ayahInfo ->
-      val slideArabic = ayahInfo.arabicText?.let { rawArabic ->
-        val cleaned = com.quran.labs.androidquran.model.translation.ArabicDatabaseUtils.getAyahWithoutBasmallah(
-          ayahInfo.sura,
-          ayahInfo.ayah,
-          rawArabic.trim()
-        )
-        if (cleaned.isNotBlank()) {
-          "$cleaned\u00A0${toArabicIndicDigits(ayahInfo.ayah)}"
-        } else {
-          ""
-        }
-      }.orEmpty()
-
-      if (slideArabic.isNotEmpty()) {
-        if (arabicBuilder.isNotEmpty()) arabicBuilder.append(" ")
-        arabicBuilder.append(slideArabic)
-      }
-
-      val slideFootnotes = mutableListOf<String>()
-      val slideTranslationBuilder = StringBuilder()
-      ayahInfo.texts.forEach { translation ->
-        val text = translation.text
-        if (text.isNotEmpty()) {
-          val processedText = footnoteRegex.replace(text) { match ->
-            val note = match.groupValues[1].trim()
-            footnotes.add(note)
-            "[${footnotes.size}]"
-          }
-          if (translationBuilder.isNotEmpty()) translationBuilder.append("\n")
-          translationBuilder.append(processedText.trim())
-
-          val slideProcessedText = footnoteRegex.replace(text) { match ->
-            val note = match.groupValues[1].trim()
-            slideFootnotes.add(note)
-            "[${slideFootnotes.size}]"
-          }
-          if (slideTranslationBuilder.isNotEmpty()) slideTranslationBuilder.append("\n")
-          slideTranslationBuilder.append(slideProcessedText.trim())
-        }
-      }
-
-      ayahSlides.add(
-        com.quran.labs.androidquran.ui.shareimage.AyahSlideData(
-          sura = ayahInfo.sura,
-          ayah = ayahInfo.ayah,
-          referenceText = "${quranDisplayData.getSuraName(this@PagerActivity, ayahInfo.sura, true)}: ${ayahInfo.ayah}",
-          arabicText = slideArabic,
-          translationText = slideTranslationBuilder.toString(),
-          footnotes = slideFootnotes
-        )
-      )
-    }
-
-    val reference = buildString {
-      append(quranDisplayData.getSuraName(this@PagerActivity, verseRange.startSura, true))
-      append(": ")
-      append(verseRange.startAyah)
-      if (verseRange.versesInRange > 1) {
-        if (verseRange.startSura != verseRange.endingSura) {
-          append(" - ")
-          append(quranDisplayData.getSuraName(this@PagerActivity, verseRange.endingSura, true))
-          append(": ")
-        } else {
-          append("-")
-        }
-        append(verseRange.endingAyah)
-      }
-    }
-
-    val isKannada = resources.configuration.locales[0]?.language == "kn"
-    return com.quran.labs.androidquran.ui.shareimage.AyahShareCardData(
-      referenceText = reference,
-      arabicText = arabicBuilder.toString(),
-      translationText = translationBuilder.toString(),
-      footnotes = footnotes,
-      isKannada = isKannada,
-      startSura = verseRange.startSura,
-      startAyah = verseRange.startAyah,
-      endSura = verseRange.endingSura,
-      endAyah = verseRange.endingAyah,
-      ayahSlides = ayahSlides
+  ): com.quran.mobile.feature.sharestudio.AyahShareCardData {
+    return com.quran.mobile.feature.translationview.TranslationCardDataBuilder.buildAyahShareCardData(
+      context = this,
+      verses = verses,
+      verseRange = verseRange,
+      suraNameProvider = { sura -> quranDisplayData.getSuraName(this@PagerActivity, sura, true) }
     )
   }
 

@@ -5,8 +5,6 @@
   <color name="toolbar_text">#ffffffff</color>
   <color name="toolbar_icon_tint">#ffffffff</color>
   <color name="toolbar_secondary_text">#ffffffff</color>
-  <color name="frontispiece_accent">#80CBC4</color>
-  <color name="frontispiece_accent_dim">#4080CBC4</color>
   <color name="page_background">#121212</color>
   <color name="dark_background">#121212</color>
   <color name="secondary_dark_background">#1E1E1E</color>
@@ -20,8 +18,6 @@
   <color name="sura_number_badge_bg">#1F1F1F</color>
   <color name="continue_reading_card_bg">#1C1C1C</color>
   <color name="continue_reading_card_stroke">#2E2E2E</color>
-  <color name="translation_translator_color">#80CBC4</color>
-  <color name="translation_bookmark_tint">#80CBC4</color>
   <color name="panel_background_color">#0D423A</color>
   <color name="panel_label">#80CBC4</color>
   <color name="ayah_bookmark_color">#80CBC4</color>

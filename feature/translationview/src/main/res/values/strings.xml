@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ftv_sura_ayah" translatable="false">%1$d:%2$d</string>
+  <string name="ftv_more_arabic" translatable="false">المزيد…</string>
+  <string name="ftv_see_tafseer_of_verse">This ayah\'s tafseer is included with the tafseer of ayah %d (Click to expand).</string>
+</resources>
