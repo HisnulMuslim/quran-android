@@ -1,0 +1,3932 @@
+package com.hisnulmuslimdua.reels
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.viewpager.widget.ViewPager
+import com.quran.data.model.SuraAyah
+import com.quran.labs.androidquran.ui.translation.TranslationView
+import com.quran.mobile.feature.sharestudio.AyahShareCardData
+import com.quran.mobile.feature.sharestudio.GeneratedVideosTabContent
+import com.quran.mobile.feature.sharestudio.R as ShareStudioR
+import com.quran.mobile.feature.sharestudio.ShareAyahImageActivity
+import com.quran.mobile.feature.sharestudio.ShareStudioHost
+import com.quran.mobile.feature.sharestudio.VideoExportCoordinator
+import com.quran.mobile.feature.sharestudio.VideoExportJobState
+import com.quran.mobile.feature.translationview.TranslationHighlightTypes
+import com.quran.mobile.feature.translationview.TranslationSelectionController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class PendingNotificationRequest(
+  val action: String,
+  val sura: Int,
+  val startAyah: Int,
+  val endAyah: Int,
+  val qariId: Int? = null,
+  val tag: String? = null,
+  val backgroundId: String? = null
+)
+
+private fun extractNotificationRequest(intent: Intent?): PendingNotificationRequest? {
+  val action = intent?.getStringExtra(ReelsDailyNotificationManager.EXTRA_NOTIFICATION_ACTION)
+    ?.takeIf { it.isNotBlank() } ?: return null
+  val sura = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_SURA, -1)
+  if (sura !in 1..114) return null
+  val startAyah = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_START_AYAH, 1).coerceAtLeast(1)
+  val endAyah = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_END_AYAH, startAyah).coerceAtLeast(startAyah)
+  val qariId = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_QARI_ID, -1).takeIf { it >= 0 }
+  val tag = intent.getStringExtra(ReelsDailyNotificationManager.EXTRA_TAG)?.takeIf { it.isNotBlank() }
+  val backgroundId = intent.getStringExtra(ReelsDailyNotificationManager.EXTRA_BACKGROUND_ID)?.takeIf { it.isNotBlank() }
+  return PendingNotificationRequest(action, sura, startAyah, endAyah, qariId, tag, backgroundId)
+}
+
+class ReelsMainActivity : AppCompatActivity() {
+
+  internal var onPreviewVolumeUpAction: (() -> Unit)? = null
+
+  private val pendingNotificationState = mutableStateOf<PendingNotificationRequest?>(null)
+  private val openActivePlaybackTrigger = mutableIntStateOf(0)
+  private var appliedSystemBars: Pair<Boolean, Boolean>? = null
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+      onPreviewVolumeUpAction?.invoke()
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
+  private fun applySystemBarStyles(
+    useDarkStatusIcons: Boolean,
+    useDarkNavIcons: Boolean
+  ) {
+    val next = useDarkStatusIcons to useDarkNavIcons
+    if (appliedSystemBars == next) return
+    appliedSystemBars = next
+
+    val transparent = android.graphics.Color.TRANSPARENT
+    enableEdgeToEdge(
+      statusBarStyle = if (useDarkStatusIcons) {
+        SystemBarStyle.light(transparent, transparent)
+      } else {
+        SystemBarStyle.dark(transparent)
+      },
+      navigationBarStyle = if (useDarkNavIcons) {
+        SystemBarStyle.light(transparent, transparent)
+      } else {
+        SystemBarStyle.dark(transparent)
+      }
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      // Let our own edge-to-edge bar surfaces (e.g. #0A0E0C in Preview) paint cleanly under the
+      // system navigation bar in both Light and Dark mode without a contrasting system scrim.
+      window.isNavigationBarContrastEnforced = false
+    }
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    ReelsPreferences.syncAppCompatNightMode(this)
+    val initialLightChrome = !ReelsPreferences.isAppDarkTheme(this)
+    applySystemBarStyles(
+      useDarkStatusIcons = initialLightChrome,
+      useDarkNavIcons = initialLightChrome
+    )
+    super.onCreate(savedInstanceState)
+    pendingNotificationState.value = extractNotificationRequest(intent)
+    if (intent?.getBooleanExtra(ReelsPlaybackMediaService.EXTRA_OPEN_ACTIVE_PLAYBACK, false) == true) {
+      openActivePlaybackTrigger.intValue += 1
+    }
+
+    setContent {
+      ReelsAppRoot(
+        pendingNotificationRequest = pendingNotificationState.value,
+        openActivePlaybackTrigger = openActivePlaybackTrigger.intValue,
+        onConsumeNotificationRequest = { pendingNotificationState.value = null },
+        onSystemBarStylesRequested = ::applySystemBarStyles
+      )
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractNotificationRequest(intent)?.let { pendingNotificationState.value = it }
+    if (intent.getBooleanExtra(ReelsPlaybackMediaService.EXTRA_OPEN_ACTIVE_PLAYBACK, false)) {
+      openActivePlaybackTrigger.intValue += 1
+    }
+  }
+}
+
+@Composable
+private fun ReelsAppRoot(
+  pendingNotificationRequest: PendingNotificationRequest?,
+  openActivePlaybackTrigger: Int,
+  onConsumeNotificationRequest: () -> Unit,
+  onSystemBarStylesRequested: (darkStatusIcons: Boolean, darkNavIcons: Boolean) -> Unit
+) {
+  val context = LocalContext.current
+  val app = remember(context) { context.applicationContext as ReelsApplication }
+  val okHttpClient = remember(app) { app.okHttpClient }
+
+  var dataRevision by remember { mutableIntStateOf(0) }
+  var styleRevision by remember { mutableIntStateOf(0) }
+  var notifRevision by remember { mutableIntStateOf(0) }
+  val isDarkTheme = remember(dataRevision, styleRevision) {
+    ReelsPreferences.isAppDarkTheme(context)
+  }
+
+  var catalog by remember {
+    mutableStateOf(ReelsTranslationCatalog.loadCachedOrDefaultCatalog(context))
+  }
+  var dailyVerseFeed by remember {
+    mutableStateOf(ReelsDailyVerseCatalog.loadCachedOrBundledFeed(context))
+  }
+  var showOnboarding by remember {
+    mutableStateOf(!ReelsPreferences.hasCompletedOnboarding(context))
+  }
+  var showTranslationsSheet by remember { mutableStateOf(false) }
+  var showDisplaySheet by remember { mutableStateOf(false) }
+  var showAudioManagerSheet by remember { mutableStateOf(false) }
+  var showSurahPicker by remember { mutableStateOf(false) }
+  var showJumpDialog by remember { mutableStateOf(false) }
+  val rootScope = rememberCoroutineScope()
+
+  val surahs = remember { ReelsQuranRepository.loadSurahList(context) }
+  var activeReaderPage by rememberSaveable { mutableIntStateOf(0) } // 0 = Home, 1..604 = Mushaf page
+  var pendingScrollTarget by remember { mutableStateOf<SuraAyah?>(null) }
+  var isReaderVideoMode by rememberSaveable { mutableStateOf(false) }
+  var pendingAutoPlayVideoSura by rememberSaveable { mutableStateOf<Int?>(null) }
+  var pendingAutoPlayVideoAyah by rememberSaveable { mutableStateOf<Int?>(null) }
+  var selectedHomeTab by rememberSaveable { mutableStateOf(ReelsHomeTab.QURAN) }
+  val previewShuffleSeed by rememberSaveable {
+    mutableIntStateOf(ForYouReelsCatalog.nextSessionShuffleSeed())
+  }
+  var pendingPreviewLaunch by remember { mutableStateOf<PreviewLaunchTarget?>(null) }
+  var previewLaunchSeq by remember { mutableIntStateOf(0) }
+
+  val openReaderAt: (Int, Int) -> Unit = { sura, ayah ->
+    val clampedSura = sura.coerceIn(1, 114)
+    val maxAyah = surahs.getOrNull(clampedSura - 1)?.ayahCount ?: 1
+    val clampedAyah = ayah.coerceIn(1, maxAyah)
+    val targetPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(clampedSura, clampedAyah)
+      .coerceIn(1, ReelsQuranRepository.quranInfo.numberOfPages)
+    activeReaderPage = targetPage
+    pendingScrollTarget = SuraAyah(clampedSura, clampedAyah)
+    ReelsPreferences.saveLastRead(context, clampedSura, clampedAyah)
+  }
+
+  val openEntryInPreview: (ReelsDailyVerseEntry) -> Unit = { entry ->
+    app.reelsAudioPlayer.stop(notify = false)
+    isReaderVideoMode = false
+    pendingAutoPlayVideoSura = null
+    pendingAutoPlayVideoAyah = null
+    activeReaderPage = 0
+    pendingScrollTarget = null
+    showJumpDialog = false
+    showTranslationsSheet = false
+    showDisplaySheet = false
+    showAudioManagerSheet = false
+    showSurahPicker = false
+    previewLaunchSeq += 1
+    pendingPreviewLaunch = PreviewLaunchTarget(
+      entry = entry,
+      requestId = previewLaunchSeq.toLong()
+    )
+    selectedHomeTab = ReelsHomeTab.PREVIEW
+  }
+
+  val appPlaybackState by app.reelsAudioPlayer.state.collectAsState()
+
+  LaunchedEffect(appPlaybackState.isActive, appPlaybackState.activeSura, appPlaybackState.activeAyah) {
+    val activeSura = appPlaybackState.activeSura
+    val activeAyah = appPlaybackState.activeAyah
+    if (appPlaybackState.isActive &&
+      activeSura != null &&
+      activeSura in 1..114 &&
+      activeReaderPage in 1..604
+    ) {
+      val surahObj = surahs[activeSura - 1]
+      val nextAyah = (activeAyah ?: 1).coerceIn(1, surahObj.ayahCount)
+      val targetPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(activeSura, nextAyah)
+        .coerceIn(1, ReelsQuranRepository.quranInfo.numberOfPages)
+      if (activeReaderPage != targetPage) {
+        activeReaderPage = targetPage
+        pendingScrollTarget = SuraAyah(activeSura, nextAyah)
+      }
+      ReelsPreferences.saveLastRead(context, activeSura, nextAyah)
+    }
+  }
+
+  LaunchedEffect(openActivePlaybackTrigger) {
+    if (openActivePlaybackTrigger > 0) {
+      val st = app.reelsAudioPlayer.state.value
+      val s = st.activeSura
+      if (st.isActive && s != null && s in 1..114) {
+        openReaderAt(s, st.activeAyah ?: 1)
+        selectedHomeTab = ReelsHomeTab.QURAN
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    withContext(Dispatchers.IO) {
+      ReelsTranslationCatalog.ensureBundledTranslationExtracted(context)
+      val remoteCatalog = ReelsTranslationCatalog.fetchAndCacheCatalog(context, okHttpClient)
+      val remoteDailyFeed = ReelsDailyVerseCatalog.fetchAndCacheFeed(context, okHttpClient)
+      if (ReelsPreferences.isDailyNotificationEnabled(context)) {
+        ReelsDailyNotificationManager.ensureDailyReminderScheduled(context)
+      }
+      withContext(Dispatchers.Main) {
+        catalog = remoteCatalog
+        dailyVerseFeed = remoteDailyFeed
+      }
+    }
+  }
+
+  LaunchedEffect(pendingNotificationRequest, surahs) {
+    val req = pendingNotificationRequest ?: return@LaunchedEffect
+    onConsumeNotificationRequest()
+    when (req.action) {
+      ReelsDailyNotificationManager.ACTION_SHARE_VIDEO,
+      ReelsDailyNotificationManager.ACTION_SHARE_IMAGE -> {
+        rootScope.launch {
+          val data = withContext(Dispatchers.IO) {
+            ReelsTranslationCatalog.ensureBundledTranslationExtracted(context)
+            ReelsQuranRepository.buildShareCardDataForRange(
+              context = context,
+              sura = req.sura,
+              startAyah = req.startAyah,
+              endAyah = req.endAyah,
+              catalog = catalog
+            )
+          }
+          val resolvedQariId = ReelsPreferences.getPreviewQariOverrideId(context)
+            ?: req.qariId
+            ?: ReelsPreferences.getDefaultQariId(context)
+          context.startActivity(
+            ShareAyahImageActivity.createIntent(
+              context,
+              data,
+              isVideoMode = req.action == ReelsDailyNotificationManager.ACTION_SHARE_VIDEO,
+              initialQariId = resolvedQariId
+            )
+          )
+        }
+      }
+      ReelsDailyNotificationManager.ACTION_PREVIEW -> {
+        openEntryInPreview(
+          ReelsDailyVerseEntry(
+            sura = req.sura,
+            startAyah = req.startAyah,
+            endAyah = req.endAyah,
+            tag = req.tag,
+            backgroundId = req.backgroundId,
+            qariId = req.qariId
+          )
+        )
+      }
+      else -> {
+        openReaderAt(req.sura, req.startAyah)
+      }
+    }
+  }
+
+  ReelsAppTheme(darkTheme = isDarkTheme) {
+    val palette = LocalReelsPalette.current
+
+    if (activeReaderPage in 1..604) {
+      val readerChrome = remember(styleRevision, dataRevision) {
+        resolveReaderChromeColors(ReelsPreferences.getReadingTheme(context))
+      }
+      // Reader top toolbar uses deep emerald/dark obsidian matching :app PagerActivity, while bottom
+      // system navigation bar icons follow the active Reader theme's bottom dock surface.
+      SideEffect {
+        onSystemBarStylesRequested(false, !readerChrome.isDarkCanvas && !isReaderVideoMode)
+      }
+      BackHandler {
+        if (isReaderVideoMode) {
+          isReaderVideoMode = false
+        } else {
+          app.reelsAudioPlayer.stop(notify = false)
+          pendingAutoPlayVideoSura = null
+          pendingAutoPlayVideoAyah = null
+          activeReaderPage = 0
+        }
+      }
+      MushafPageReaderScreen(
+        surahs = surahs,
+        currentPage = activeReaderPage,
+        chrome = readerChrome,
+        catalog = catalog,
+        dataRevision = dataRevision,
+        styleRevision = styleRevision,
+        pendingScrollTarget = pendingScrollTarget,
+        onClearPendingScroll = { pendingScrollTarget = null },
+        isVideoMode = isReaderVideoMode,
+        pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
+          pendingAutoPlayVideoSura!! to pendingAutoPlayVideoAyah!!
+        } else {
+          null
+        },
+        onConsumePendingAutoPlayVideo = {
+          pendingAutoPlayVideoSura = null
+          pendingAutoPlayVideoAyah = null
+        },
+        onSetVideoMode = { enabled ->
+          isReaderVideoMode = enabled
+          if (!enabled) {
+            pendingAutoPlayVideoSura = null
+            pendingAutoPlayVideoAyah = null
+          }
+        },
+        onNavigateVideoSurah = { next, startAyah, autoPlay ->
+          if (autoPlay) {
+            pendingAutoPlayVideoSura = next.number
+            pendingAutoPlayVideoAyah = startAyah
+          }
+          openReaderAt(next.number, startAyah)
+        },
+        onPageChanged = { newPage ->
+          val clamped = newPage.coerceIn(1, ReelsQuranRepository.quranInfo.numberOfPages)
+          if (activeReaderPage != clamped) {
+            activeReaderPage = clamped
+          }
+        },
+        onJumpToSurahAyah = { target ->
+          openReaderAt(target.sura, target.ayah)
+        },
+        onRefreshStyle = { styleRevision++ },
+        onOpenJumpDialog = { showJumpDialog = true },
+        onOpenSurahPicker = { showSurahPicker = true },
+        onOpenTranslations = { showTranslationsSheet = true },
+        onOpenDisplaySettings = { showDisplaySheet = true },
+        onOpenAudioManager = { showAudioManagerSheet = true },
+        onBack = {
+          isReaderVideoMode = false
+          pendingAutoPlayVideoSura = null
+          pendingAutoPlayVideoAyah = null
+          activeReaderPage = 0
+        }
+      )
+    } else {
+      val exportCoordinatorState by VideoExportCoordinator.state.collectAsState()
+      val isVideoExportRunning = exportCoordinatorState is VideoExportJobState.Running
+      var isMyVideosPreviewOpen by remember { mutableStateOf(false) }
+      val hideHomeBottomBar = selectedHomeTab == ReelsHomeTab.MY_VIDEOS && isMyVideosPreviewOpen
+      BackHandler(enabled = selectedHomeTab != ReelsHomeTab.QURAN && !hideHomeBottomBar) {
+        selectedHomeTab = ReelsHomeTab.QURAN
+      }
+      val useImmersivePreviewChrome = selectedHomeTab == ReelsHomeTab.PREVIEW || hideHomeBottomBar
+      // Index toolbar uses :app's warm ivory surface (#FFFDF9) in Light or #0A1A14 in Dark;
+      // Full-screen Reels preview and full-screen My Videos playback render dark-scrimmed
+      // video under both status and navigation bars regardless of Light/Dark app theme.
+      SideEffect {
+        val useDarkIcons = !palette.isDark && !useImmersivePreviewChrome
+        onSystemBarStylesRequested(useDarkIcons, useDarkIcons)
+      }
+      val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet || showAudioManagerSheet
+      val homeTabStateHolder = rememberSaveableStateHolder()
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(if (useImmersivePreviewChrome) Color(0xFF0A0E0C) else palette.background)
+      ) {
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+        ) {
+          homeTabStateHolder.SaveableStateProvider(selectedHomeTab) {
+            when (selectedHomeTab) {
+              ReelsHomeTab.QURAN -> {
+                ReelsIndexShell(
+                  surahs = surahs,
+                  catalog = catalog,
+                  dailyVerseFeed = dailyVerseFeed,
+                  dataRevision = dataRevision,
+                  notifRevision = notifRevision,
+                  onOpenJumpDialog = { showJumpDialog = true },
+                  onOpenTranslations = { showTranslationsSheet = true },
+                  onOpenDisplaySettings = { showDisplaySheet = true },
+                  onDailyNotificationChanged = { notifRevision++ },
+                  onPlayDailyVerseInPreview = openEntryInPreview,
+                  onOpenSurah = { surah, targetAyah ->
+                    openReaderAt(surah.number, targetAyah ?: 1)
+                  }
+                )
+              }
+              ReelsHomeTab.PREVIEW -> {
+                PreviewTabScreen(
+                  isTabActive = !anyHomeModalOpen,
+                  surahs = surahs,
+                  catalog = catalog,
+                  dailyVerseFeed = dailyVerseFeed,
+                  dataRevision = dataRevision,
+                  styleRevision = styleRevision,
+                  shuffleSeed = previewShuffleSeed,
+                  pendingLaunchTarget = pendingPreviewLaunch,
+                  onConsumePendingLaunchTarget = { pendingPreviewLaunch = null },
+                  onOpenAudioManager = { showAudioManagerSheet = true },
+                  onOpenSurah = { surah, targetAyah ->
+                    openReaderAt(surah.number, targetAyah ?: 1)
+                  }
+                )
+              }
+              ReelsHomeTab.MY_VIDEOS -> {
+                GeneratedVideosTabContent(
+                  darkTheme = palette.isDark,
+                  embeddedInTab = true,
+                  onFullScreenPreviewChanged = { isMyVideosPreviewOpen = it }
+                )
+              }
+            }
+          }
+        }
+        if (!hideHomeBottomBar) {
+          ReelsHomeBottomBar(
+            selectedTab = selectedHomeTab,
+            immersiveDark = useImmersivePreviewChrome,
+            isVideoExportRunning = isVideoExportRunning,
+            onSelectTab = { selectedHomeTab = it }
+          )
+        }
+      }
+    }
+
+    if (showOnboarding) {
+      ReelsOnboardingDialog(
+        catalog = catalog,
+        okHttpClient = okHttpClient,
+        dismissible = ReelsPreferences.hasCompletedOnboarding(context),
+        onCompleted = {
+          showOnboarding = false
+          dataRevision++
+          styleRevision++
+        },
+        onDismiss = { showOnboarding = false }
+      )
+    }
+
+    if (showTranslationsSheet) {
+      TranslationsManagerSheet(
+        catalog = catalog,
+        okHttpClient = okHttpClient,
+        onCatalogUpdated = { updated -> catalog = updated },
+        onTranslationsChanged = {
+          dataRevision++
+          styleRevision++
+        },
+        onDismiss = { showTranslationsSheet = false }
+      )
+    }
+
+    if (showDisplaySheet) {
+      DisplaySettingsSheet(
+        openedFromHome = activeReaderPage !in 1..604,
+        onStyleChanged = {
+          styleRevision++
+        },
+        onContentModeChanged = {
+          dataRevision++
+          styleRevision++
+        },
+        onDailyNotificationChanged = { notifRevision++ },
+        onOpenAudioManager = { showAudioManagerSheet = true },
+        onDismiss = { showDisplaySheet = false }
+      )
+    }
+
+    if (showAudioManagerSheet) {
+      AudioManagerSheet(
+        surahs = surahs,
+        onAudioChanged = {
+          dataRevision++
+          styleRevision++
+        },
+        onDismiss = { showAudioManagerSheet = false }
+      )
+    }
+
+    if (showSurahPicker && activeReaderPage in 1..604) {
+      val currentSurahNum = ReelsQuranRepository.quranInfo.getSuraOnPage(activeReaderPage).coerceIn(1, 114)
+      SurahPickerSheet(
+        surahs = surahs,
+        currentSurahNumber = currentSurahNum,
+        onSurahSelected = { next ->
+          if (isReaderVideoMode) {
+            pendingAutoPlayVideoSura = next.number
+            pendingAutoPlayVideoAyah = 1
+          }
+          openReaderAt(next.number, 1)
+        },
+        onDismiss = { showSurahPicker = false }
+      )
+    }
+
+    if (showJumpDialog) {
+      val initialTarget = if (activeReaderPage in 1..604) {
+        val last = ReelsPreferences.getLastRead(context)
+        if (last != null &&
+          ReelsQuranRepository.quranInfo.getPageFromSuraAyah(last.first, last.second) == activeReaderPage
+        ) {
+          last
+        } else {
+          val leadSura = ReelsQuranRepository.quranInfo.getSuraOnPage(activeReaderPage).coerceIn(1, 114)
+          val leadAyah = ReelsQuranRepository.quranInfo.getFirstAyahOnPage(activeReaderPage).coerceAtLeast(1)
+          leadSura to leadAyah
+        }
+      } else {
+        ReelsPreferences.getLastRead(context) ?: (1 to 1)
+      }
+      ReelsJumpDialog(
+        surahs = surahs,
+        initialSura = initialTarget.first,
+        initialAyah = initialTarget.second,
+        onJumpToAyah = { targetSurah, targetAyah ->
+          openReaderAt(targetSurah.number, targetAyah)
+        },
+        onMakeReelFromAyah = { targetSurah, targetAyah ->
+          rootScope.launch {
+            val data = withContext(Dispatchers.IO) {
+              ReelsQuranRepository.buildShareCardDataForRange(
+                context = context,
+                sura = targetSurah.number,
+                startAyah = targetAyah,
+                endAyah = targetAyah,
+                catalog = catalog
+              )
+            }
+            context.startActivity(
+              ShareAyahImageActivity.createIntent(
+                context,
+                data,
+                isVideoMode = true,
+                initialQariId = ReelsPreferences.getDefaultQariId(context)
+              )
+            )
+          }
+        },
+        onDismiss = { showJumpDialog = false }
+      )
+    }
+  }
+}
+
+@Composable
+private fun ReelsIndexShell(
+  surahs: List<ReelsSurahInfo>,
+  catalog: List<ReelsTranslationItem>,
+  dailyVerseFeed: ReelsDailyVerseFeed,
+  dataRevision: Int,
+  notifRevision: Int,
+  onOpenJumpDialog: () -> Unit,
+  onOpenTranslations: () -> Unit,
+  onOpenDisplaySettings: () -> Unit,
+  onDailyNotificationChanged: () -> Unit,
+  onPlayDailyVerseInPreview: (ReelsDailyVerseEntry) -> Unit,
+  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  var isSearchExpanded by remember { mutableStateOf(false) }
+  var searchQuery by remember { mutableStateOf("") }
+  val searchFocusRequester = remember { FocusRequester() }
+  var showMoreMenu by remember { mutableStateOf(false) }
+  var showAboutUsDialog by remember { mutableStateOf(false) }
+  var showAboutSourcesDialog by remember { mutableStateOf(false) }
+
+  LaunchedEffect(isSearchExpanded) {
+    if (isSearchExpanded) {
+      searchFocusRequester.requestFocus()
+    }
+  }
+
+  BackHandler(enabled = isSearchExpanded) {
+    isSearchExpanded = false
+    searchQuery = ""
+  }
+
+  val activeLangCode = remember(catalog, dataRevision) {
+    val active = ReelsQuranRepository.resolveActiveTranslationItems(context, catalog)
+    when {
+      active.isEmpty() -> "AR"
+      active.size == 1 -> active.first().languageCode.uppercase()
+      else -> "${active.size}×"
+    }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(palette.background)
+  ) {
+    // 1. Calm :app-style Toolbar (#FFFDF9 light / #0A1A14 dark)
+    Surface(color = palette.toolbarBg) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .height(56.dp)
+          .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        if (isSearchExpanded) {
+          IconButton(
+            onClick = {
+              isSearchExpanded = false
+              searchQuery = ""
+            },
+            modifier = Modifier.size(36.dp)
+          ) {
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = null,
+              tint = palette.textPrimary
+            )
+          }
+          Spacer(modifier = Modifier.width(6.dp))
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .padding(vertical = 8.dp),
+            contentAlignment = Alignment.CenterStart
+          ) {
+            if (searchQuery.isEmpty()) {
+              Text(
+                text = stringResource(R.string.reels_search_hint),
+                color = palette.textSecondary.copy(alpha = 0.65f),
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            BasicTextField(
+              value = searchQuery,
+              onValueChange = { searchQuery = it },
+              singleLine = true,
+              textStyle = TextStyle(
+                color = palette.textPrimary,
+                fontSize = 15.sp
+              ),
+              cursorBrush = SolidColor(palette.emeraldAccent),
+              modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(searchFocusRequester)
+            )
+          }
+          if (searchQuery.isNotEmpty()) {
+            IconButton(
+              onClick = { searchQuery = "" },
+              modifier = Modifier.size(36.dp)
+            ) {
+              Icon(
+                Icons.Filled.Close,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+          }
+        } else {
+          Text(
+            text = stringResource(R.string.app_name),
+            color = palette.textPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+          )
+
+          IconButton(
+            onClick = onOpenJumpDialog,
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(
+              painter = painterResource(id = R.drawable.ic_jump_ayah),
+              contentDescription = stringResource(R.string.reels_jump_title),
+              tint = palette.textPrimary,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+          IconButton(
+            onClick = { isSearchExpanded = true },
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(
+              Icons.Filled.Search,
+              contentDescription = stringResource(R.string.reels_search_hint),
+              tint = palette.textPrimary,
+              modifier = Modifier.size(21.dp)
+            )
+          }
+
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.badgeBg,
+            border = BorderStroke(1.dp, palette.cardStroke),
+            modifier = Modifier
+              .padding(horizontal = 3.dp)
+              .clickable(onClick = onOpenTranslations)
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+              Icon(
+                Icons.Filled.Translate,
+                contentDescription = stringResource(R.string.reels_languages_button),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(14.dp)
+              )
+              Text(
+                text = activeLangCode,
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onOpenDisplaySettings,
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(
+              Icons.Filled.Tune,
+              contentDescription = stringResource(R.string.reels_appearance_label),
+              tint = palette.textPrimary,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+
+          Box {
+            IconButton(
+              onClick = { showMoreMenu = true },
+              modifier = Modifier.size(34.dp)
+            ) {
+              Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.reels_more_options_desc),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+            DropdownMenu(
+              expanded = showMoreMenu,
+              onDismissRequest = { showMoreMenu = false },
+              containerColor = palette.cardSurface
+            ) {
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_rate_app_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  ReelsAppInfoActions.openRateApp(context)
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_share_app_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  ReelsAppInfoActions.shareApp(context)
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_contact_us_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  ReelsAppInfoActions.openContactUs(context)
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_more_apps_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Apps, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  ReelsAppInfoActions.openMoreApps(context)
+                }
+              )
+              HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_about_us_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  showAboutUsDialog = true
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_about_sources_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Public, contentDescription = null, tint = palette.emeraldAccent) },
+                onClick = {
+                  showMoreMenu = false
+                  showAboutSourcesDialog = true
+                }
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (showAboutUsDialog) {
+      AboutUsDialog(
+        palette = palette,
+        onDismiss = { showAboutUsDialog = false }
+      )
+    }
+
+    if (showAboutSourcesDialog) {
+      AboutSourcesDialog(
+        palette = palette,
+        onDismiss = { showAboutSourcesDialog = false }
+      )
+    }
+
+    HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+    // 2. Main Body: Search Results OR Calm Home (Continue Reading + Daily Verse + All 114 Surahs)
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth()
+    ) {
+      if (isSearchExpanded) {
+        ReelsSearchResultsContent(
+          query = searchQuery,
+          surahs = surahs,
+          catalog = catalog,
+          dataRevision = dataRevision,
+          onSuggestionClick = { suggestion -> searchQuery = suggestion },
+          onOpenSurah = { surah, ayah ->
+            isSearchExpanded = false
+            searchQuery = ""
+            onOpenSurah(surah, ayah)
+          }
+        )
+      } else {
+        ReelsSurahsIndexContent(
+          surahs = surahs,
+          catalog = catalog,
+          dailyVerseFeed = dailyVerseFeed,
+          searchQuery = "",
+          dataRevision = dataRevision,
+          notifRevision = notifRevision,
+          onDailyNotificationChanged = onDailyNotificationChanged,
+          onPlayDailyVerseInPreview = onPlayDailyVerseInPreview,
+          onOpenSurah = onOpenSurah
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ReelsHomeBottomBar(
+  selectedTab: ReelsHomeTab,
+  immersiveDark: Boolean = false,
+  isVideoExportRunning: Boolean = false,
+  onSelectTab: (ReelsHomeTab) -> Unit
+) {
+  val palette = LocalReelsPalette.current
+  val barBg = if (immersiveDark) Color(0xFF0A0E0C) else palette.toolbarBg
+  val dividerColor = if (immersiveDark) Color.White.copy(alpha = 0.12f) else palette.rowDivider
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(barBg)
+      .navigationBarsPadding()
+  ) {
+    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(44.dp)
+        .padding(horizontal = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      ReelsHomeTabItem(
+        selected = selectedTab == ReelsHomeTab.QURAN,
+        label = stringResource(R.string.reels_tab_quran),
+        immersiveDark = immersiveDark,
+        modifier = Modifier.weight(1f),
+        onClick = { onSelectTab(ReelsHomeTab.QURAN) },
+        icon = { tint ->
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(17.dp)
+          )
+        }
+      )
+      ReelsHomeTabItem(
+        selected = selectedTab == ReelsHomeTab.PREVIEW,
+        label = stringResource(R.string.reels_tab_preview),
+        immersiveDark = immersiveDark,
+        modifier = Modifier.weight(1f),
+        onClick = { onSelectTab(ReelsHomeTab.PREVIEW) },
+        icon = { tint ->
+          PreviewStudioCardIcon(
+            tint = tint,
+            selected = selectedTab == ReelsHomeTab.PREVIEW,
+            modifier = Modifier.size(17.dp)
+          )
+        }
+      )
+      ReelsHomeTabItem(
+        selected = selectedTab == ReelsHomeTab.MY_VIDEOS,
+        label = stringResource(R.string.reels_tab_my_videos),
+        immersiveDark = immersiveDark,
+        modifier = Modifier.weight(1f),
+        onClick = { onSelectTab(ReelsHomeTab.MY_VIDEOS) },
+        icon = { tint ->
+          Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+              imageVector = Icons.Filled.VideoLibrary,
+              contentDescription = null,
+              tint = tint,
+              modifier = Modifier.size(17.dp)
+            )
+            if (isVideoExportRunning) {
+              Box(
+                modifier = Modifier
+                  .size(6.dp)
+                  .clip(CircleShape)
+                  .background(
+                    if (immersiveDark) Color(0xFF26D07C) else palette.emeraldAccent
+                  )
+              )
+            }
+          }
+        }
+      )
+    }
+  }
+}
+
+@Composable
+private fun ReelsHomeTabItem(
+  selected: Boolean,
+  label: String,
+  immersiveDark: Boolean = false,
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit,
+  icon: @Composable (Color) -> Unit
+) {
+  val palette = LocalReelsPalette.current
+  val contentTint = when {
+    immersiveDark && selected -> Color(0xFF80CBC4)
+    immersiveDark -> Color.White.copy(alpha = 0.72f)
+    selected -> palette.emeraldAccent
+    else -> palette.textSecondary
+  }
+  val activePillBg = when {
+    immersiveDark && selected -> Color.White.copy(alpha = 0.12f)
+    selected -> palette.badgeBg
+    else -> Color.Transparent
+  }
+  Box(
+    modifier = modifier
+      .clip(RoundedCornerShape(999.dp))
+      .clickable(onClick = onClick),
+    contentAlignment = Alignment.Center
+  ) {
+    Row(
+      modifier = Modifier
+        .clip(RoundedCornerShape(999.dp))
+        .background(activePillBg)
+        .padding(horizontal = 10.dp, vertical = 5.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      icon(contentTint)
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = label,
+        color = contentTint,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1
+      )
+    }
+  }
+}
+
+/**
+ * Triangle-free vertical 9:16 Studio Preview card icon (rounded portrait frame with subtle
+ * calligraphic lines and crest dot).
+ */
+@Composable
+private fun PreviewStudioCardIcon(
+  tint: Color,
+  selected: Boolean,
+  modifier: Modifier = Modifier
+) {
+  Canvas(modifier = modifier) {
+    val frameW = size.width * 0.62f
+    val frameH = size.height * 0.86f
+    val left = (size.width - frameW) / 2f
+    val top = (size.height - frameH) / 2f
+    val corner = frameW * 0.24f
+    val strokeW = size.minDimension * 0.095f
+
+    if (selected) {
+      drawRoundRect(
+        color = tint.copy(alpha = 0.14f),
+        topLeft = Offset(left, top),
+        size = Size(frameW, frameH),
+        cornerRadius = CornerRadius(corner, corner)
+      )
+    }
+    drawRoundRect(
+      color = tint,
+      topLeft = Offset(left, top),
+      size = Size(frameW, frameH),
+      cornerRadius = CornerRadius(corner, corner),
+      style = Stroke(width = strokeW)
+    )
+    // Two soft horizontal verse lines + top center bar inside preview frame
+    val lineH = strokeW * 0.95f
+    drawRoundRect(
+      color = tint,
+      topLeft = Offset(left + frameW * 0.22f, top + frameH * 0.34f),
+      size = Size(frameW * 0.56f, lineH),
+      cornerRadius = CornerRadius(lineH / 2f, lineH / 2f)
+    )
+    drawRoundRect(
+      color = tint,
+      topLeft = Offset(left + frameW * 0.28f, top + frameH * 0.52f),
+      size = Size(frameW * 0.44f, lineH),
+      cornerRadius = CornerRadius(lineH / 2f, lineH / 2f)
+    )
+    drawRoundRect(
+      color = tint,
+      topLeft = Offset(left + frameW * 0.36f, top + frameH * 0.70f),
+      size = Size(frameW * 0.28f, lineH),
+      cornerRadius = CornerRadius(lineH / 2f, lineH / 2f)
+    )
+  }
+}
+
+@Composable
+private fun ReelsSearchResultsContent(
+  query: String,
+  surahs: List<ReelsSurahInfo>,
+  catalog: List<ReelsTranslationItem>,
+  dataRevision: Int,
+  onSuggestionClick: (String) -> Unit,
+  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  val arabicFont = remember { ReelsComposeFonts.arabicFontFamily(context) }
+  val scope = rememberCoroutineScope()
+
+  val trimmed = query.trim()
+  val matchingSurahs = remember(surahs, trimmed) {
+    if (trimmed.isEmpty()) emptyList()
+    else surahs.filter { info ->
+      info.number.toString() == trimmed ||
+        info.name.contains(trimmed, ignoreCase = true) ||
+        info.meaningName.contains(trimmed, ignoreCase = true) ||
+        info.arabicName.contains(trimmed)
+    }.take(8)
+  }
+
+  var ayahHits by remember { mutableStateOf<List<ReelsAyahSearchResult>>(emptyList()) }
+  var hasMoreHits by remember { mutableStateOf(false) }
+  var isSearching by remember { mutableStateOf(false) }
+
+  LaunchedEffect(trimmed, dataRevision, catalog) {
+    if (trimmed.isEmpty()) {
+      ayahHits = emptyList()
+      hasMoreHits = false
+      isSearching = false
+      return@LaunchedEffect
+    }
+    isSearching = true
+    delay(180L)
+    val response = withContext(Dispatchers.IO) {
+      ReelsSearchEngine.searchWithSummary(
+        context = context,
+        query = trimmed,
+        catalog = catalog,
+        surahs = surahs
+      )
+    }
+    ayahHits = response.hits
+    hasMoreHits = response.hasMore
+    isSearching = false
+  }
+
+  if (trimmed.isEmpty()) {
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(palette.rowSurface),
+      contentPadding = PaddingValues(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      item(key = "search_prompt_hint") {
+        Text(
+          text = stringResource(R.string.reels_search_prompt),
+          color = palette.textSecondary,
+          fontSize = 13.sp
+        )
+      }
+      item(key = "search_topics_header") {
+        Text(
+          text = stringResource(R.string.reels_quick_picks_section),
+          color = palette.emeraldAccent,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold
+        )
+      }
+      item(key = "search_topic_chips") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          listOf("2:255", "94:5", "Mercy", "Patience", "Forgiveness", "Paradise").forEach { topic ->
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.badgeBg,
+              border = BorderStroke(1.dp, palette.cardStroke),
+              modifier = Modifier.clickable { onSuggestionClick(topic) }
+            ) {
+              Text(
+                text = topic,
+                color = palette.badgeText,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+              )
+            }
+          }
+        }
+      }
+      items(ReelsQuranRepository.quickPicks, key = { "qp_${it.sura}_${it.startAyah}_${it.endAyah}" }) { pick ->
+        val surahObj = surahs.getOrNull(pick.sura - 1)
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = palette.cardSurface,
+          border = BorderStroke(1.dp, palette.cardStroke),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = surahObj != null) {
+              if (surahObj != null) onOpenSurah(surahObj, pick.startAyah)
+            }
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = pick.title,
+                color = palette.textPrimary,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = pick.subtitle,
+                color = palette.textSecondary,
+                fontSize = 12.sp
+              )
+            }
+            if (pick.arabicSnippet.isNotBlank()) {
+              Text(
+                text = pick.arabicSnippet,
+                fontFamily = arabicFont,
+                color = palette.badgeText,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.9f),
+                textAlign = TextAlign.End
+              )
+            }
+          }
+        }
+      }
+    }
+    return
+  }
+
+  LazyColumn(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(palette.rowSurface)
+  ) {
+    if (matchingSurahs.isNotEmpty()) {
+      item(key = "search_surahs_hdr") {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.headerRowBg)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_search_surahs_section),
+            color = palette.emeraldAccent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+      }
+
+      items(matchingSurahs, key = { "hit_sura_${it.number}" }) { surah ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenSurah(surah, null) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Box(
+            modifier = Modifier
+              .size(36.dp)
+              .clip(RoundedCornerShape(9.dp))
+              .background(palette.badgeBg),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = surah.number.toString(),
+              color = palette.badgeText,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = surah.name,
+              color = palette.textPrimary,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = surah.meaningName.ifBlank {
+                stringResource(R.string.reels_ayahs_count, surah.ayahCount)
+              },
+              color = palette.textSecondary,
+              fontSize = 12.sp
+            )
+          }
+          if (surah.arabicName.isNotBlank()) {
+            Text(
+              text = surah.arabicName,
+              fontFamily = arabicFont,
+              color = palette.textPrimary,
+              fontSize = 18.sp
+            )
+          }
+        }
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+      }
+    }
+
+    item(key = "search_ayahs_hdr") {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(palette.headerRowBg)
+          .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = stringResource(R.string.reels_search_ayahs_section),
+          color = palette.emeraldAccent,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold
+        )
+        if (isSearching) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+            color = palette.emeraldAccent
+          )
+        } else if (ayahHits.isNotEmpty()) {
+          Text(
+            text = if (hasMoreHits) {
+              stringResource(R.string.reels_search_more_hits, ayahHits.size)
+            } else {
+              "${ayahHits.size}"
+            },
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      }
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+    }
+
+    if (!isSearching && ayahHits.isEmpty() && matchingSurahs.isEmpty()) {
+      item(key = "search_empty") {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = stringResource(R.string.reels_search_no_results),
+            color = palette.textSecondary,
+            fontSize = 14.sp
+          )
+        }
+      }
+    }
+
+    items(ayahHits, key = { "hit_ayah_${it.sura}_${it.ayah}_${it.matchedSourceLabel}" }) { hit ->
+      val surahObj = surahs.getOrNull(hit.sura - 1)
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable {
+            if (surahObj != null) onOpenSurah(surahObj, hit.ayah)
+          }
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = palette.badgeBg
+          ) {
+            Text(
+              text = "${hit.surahName} • ${hit.sura}:${hit.ayah}",
+              color = palette.badgeText,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+          }
+
+          Text(
+            text = hit.matchedSourceLabel,
+            color = palette.textSecondary.copy(alpha = 0.8f),
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+
+        if (hit.arabicPreview.isNotBlank()) {
+          Text(
+            text = hit.arabicPreview,
+            fontFamily = arabicFont,
+            color = palette.textPrimary,
+            fontSize = 19.sp,
+            lineHeight = 31.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+
+        val displaySnippet = hit.snippet
+        if (displaySnippet.isNotBlank() && !hit.isArabicMatch) {
+          Text(
+            text = formatSearchSnippet(displaySnippet, palette.emeraldAccent),
+            color = palette.textSecondary,
+            fontSize = 13.5.sp,
+            lineHeight = 20.sp
+          )
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.cardStroke),
+            modifier = Modifier.clickable {
+              if (surahObj != null) onOpenSurah(surahObj, hit.ayah)
+            }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+              Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(14.dp)
+              )
+              Text(
+                text = stringResource(R.string.reels_read_surah),
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = palette.emeraldDeep,
+            modifier = Modifier.clickable {
+              scope.launch {
+                val cardData = withContext(Dispatchers.IO) {
+                  ReelsQuranRepository.buildShareCardDataForRange(
+                    context = context,
+                    sura = hit.sura,
+                    startAyah = hit.ayah,
+                    endAyah = hit.ayah,
+                    catalog = catalog
+                  )
+                }
+                context.startActivity(
+                  ShareAyahImageActivity.createIntent(
+                    context,
+                    cardData,
+                    isVideoMode = true,
+                    initialQariId = ReelsPreferences.getDefaultQariId(context)
+                  )
+                )
+              }
+            }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+              Icon(
+                Icons.Filled.MovieCreation,
+                contentDescription = null,
+                tint = Color(0xFFDAB470),
+                modifier = Modifier.size(14.dp)
+              )
+              Text(
+                text = stringResource(R.string.reels_remix_video),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+              )
+            }
+          }
+        }
+      }
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+    }
+  }
+}
+
+private fun formatSearchSnippet(snippet: String, highlightColor: Color): AnnotatedString {
+  return buildAnnotatedString {
+    var cursor = 0
+    while (cursor < snippet.length) {
+      val start = snippet.indexOf(ReelsSearchEngine.MATCH_START_TOKEN, cursor)
+      if (start < 0) {
+        append(snippet.substring(cursor))
+        break
+      }
+      if (start > cursor) {
+        append(snippet.substring(cursor, start))
+      }
+      val tokenStart = start + ReelsSearchEngine.MATCH_START_TOKEN.length
+      val end = snippet.indexOf(ReelsSearchEngine.MATCH_END_TOKEN, tokenStart)
+      if (end < 0) {
+        append(snippet.substring(tokenStart))
+        break
+      }
+      withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold)) {
+        append(snippet.substring(tokenStart, end))
+      }
+      cursor = end + ReelsSearchEngine.MATCH_END_TOKEN.length
+    }
+  }
+}
+
+@Composable
+private fun ReelsSurahsIndexContent(
+  surahs: List<ReelsSurahInfo>,
+  catalog: List<ReelsTranslationItem>,
+  dailyVerseFeed: ReelsDailyVerseFeed,
+  searchQuery: String,
+  dataRevision: Int,
+  notifRevision: Int,
+  onDailyNotificationChanged: () -> Unit,
+  onPlayDailyVerseInPreview: (ReelsDailyVerseEntry) -> Unit,
+  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  val scope = rememberCoroutineScope()
+  val arabicFont = remember { ReelsComposeFonts.arabicFontFamily(context) }
+
+  val lastReadInfo = remember(surahs, dataRevision) {
+    val saved = ReelsPreferences.getLastRead(context) ?: return@remember null
+    val surah = surahs.firstOrNull { it.number == saved.first } ?: return@remember null
+    surah to saved.second
+  }
+
+  val displayedSurahs = remember(surahs, searchQuery) {
+    val q = searchQuery.trim()
+    if (q.isEmpty()) surahs
+    else surahs.filter { info ->
+      info.number.toString() == q ||
+        info.name.contains(q, ignoreCase = true) ||
+        info.meaningName.contains(q, ignoreCase = true) ||
+        info.arabicName.contains(q)
+    }
+  }
+
+  LazyColumn(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(palette.rowSurface)
+  ) {
+    if (lastReadInfo != null && searchQuery.isBlank()) {
+      val (lastSurah, lastAyah) = lastReadInfo
+      item(key = "continue_reading") {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.rowSurface)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.continueBg,
+            border = BorderStroke(1.dp, palette.continueStroke),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { onOpenSurah(lastSurah, lastAyah) }
+          ) {
+            Row(
+              modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = stringResource(R.string.reels_continue_reading).uppercase(),
+                  color = palette.textSecondary,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah",
+                  color = palette.textPrimary,
+                  fontSize = 15.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Icon(
+                Icons.Filled.NorthEast,
+                contentDescription = stringResource(R.string.reels_continue_reading),
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (searchQuery.isBlank()) {
+      item(key = "daily_verse_section") {
+        DailyVerseCard(
+          surahs = surahs,
+          catalog = catalog,
+          dailyVerseFeed = dailyVerseFeed,
+          dataRevision = dataRevision,
+          notifRevision = notifRevision,
+          arabicFont = arabicFont,
+          onDailyNotificationChanged = onDailyNotificationChanged,
+          onPlayInPreview = onPlayDailyVerseInPreview,
+          onOpenSurah = onOpenSurah
+        )
+      }
+
+      item(key = "all_surahs_header") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = stringResource(R.string.reels_all_surahs),
+            color = palette.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+          )
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = palette.badgeBg
+          ) {
+            Text(
+              text = "${surahs.size}",
+              color = palette.badgeText,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+          }
+        }
+      }
+    }
+
+    items(displayedSurahs, key = { "sura_${it.number}" }) { surah ->
+      val origin = if (surah.isMakki) {
+        stringResource(R.string.reels_makki)
+      } else {
+        stringResource(R.string.reels_madani)
+      }
+      val metadata = "$origin • ${stringResource(R.string.reels_verses_count, surah.ayahCount)}"
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(palette.rowSurface)
+          .clickable { onOpenSurah(surah, null) }
+          .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Box(
+          modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.badgeBg),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = surah.number.toString(),
+            color = palette.badgeText,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = surah.name,
+            color = palette.textPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = metadata,
+            color = palette.textSecondary,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        if (surah.arabicName.isNotBlank()) {
+          Spacer(modifier = Modifier.width(10.dp))
+          Text(
+            text = surah.arabicName,
+            fontFamily = arabicFont,
+            color = palette.textPrimary,
+            fontSize = 19.sp
+          )
+        }
+      }
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+    }
+  }
+}
+
+private data class LoadedDailyVerseState(
+  val entry: ReelsDailyVerseEntry,
+  val cardData: AyahShareCardData
+)
+
+@Composable
+private fun DailyVerseCard(
+  surahs: List<ReelsSurahInfo>,
+  catalog: List<ReelsTranslationItem>,
+  dailyVerseFeed: ReelsDailyVerseFeed,
+  dataRevision: Int,
+  notifRevision: Int,
+  arabicFont: androidx.compose.ui.text.font.FontFamily,
+  onDailyNotificationChanged: () -> Unit,
+  onPlayInPreview: (ReelsDailyVerseEntry) -> Unit,
+  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  val scope = rememberCoroutineScope()
+
+  val deck = remember(dailyVerseFeed) {
+    ReelsDailyVerseCatalog.buildDeck(dailyVerseFeed)
+  }
+  var verseIndex by remember(dailyVerseFeed) { mutableIntStateOf(0) }
+  var spinCount by remember { mutableIntStateOf(0) }
+  val iconRotation by animateFloatAsState(
+    targetValue = spinCount * 360f,
+    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+    label = "daily_verse_reload_rotation"
+  )
+
+  val targetSpec = deck[verseIndex % deck.size]
+  var loadedState by remember(dataRevision) { mutableStateOf<LoadedDailyVerseState?>(null) }
+  var notifEnabled by remember(notifRevision) {
+    mutableStateOf(ReelsPreferences.isDailyNotificationEnabled(context))
+  }
+
+  val enableNotificationNow: () -> Unit = {
+    notifEnabled = true
+    ReelsPreferences.setDailyNotificationEnabled(context, true)
+    ReelsDailyNotificationManager.scheduleDailyReminder(context)
+    onDailyNotificationChanged()
+    val formatted = ReelsDailyNotificationManager.formatReminderTime(
+      ReelsPreferences.getDailyNotificationHour(context),
+      ReelsPreferences.getDailyNotificationMinute(context)
+    )
+    Toast.makeText(
+      context,
+      context.getString(R.string.reels_daily_notif_enabled_toast, formatted),
+      Toast.LENGTH_SHORT
+    ).show()
+  }
+
+  val notifPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted || ReelsDailyNotificationManager.hasNotificationPermission(context)) {
+      enableNotificationNow()
+    } else {
+      Toast.makeText(context, R.string.reels_daily_notif_permission_needed, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  LaunchedEffect(targetSpec, dataRevision, catalog) {
+    val loaded = withContext(Dispatchers.IO) {
+      ReelsQuranRepository.buildShareCardDataForRange(
+        context = context,
+        sura = targetSpec.sura,
+        startAyah = targetSpec.startAyah,
+        endAyah = targetSpec.endAyah,
+        catalog = catalog
+      )
+    }
+    loadedState = LoadedDailyVerseState(entry = targetSpec, cardData = loaded)
+  }
+
+  val displayedState = loadedState
+  val spec = displayedState?.entry ?: targetSpec
+  val cardData = displayedState?.cardData
+  val surahInfo = remember(surahs, spec.sura) {
+    surahs.firstOrNull { it.number == spec.sura }
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = palette.cardSurface,
+      border = BorderStroke(1.dp, palette.continueStroke),
+      shadowElevation = 1.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .animateContentSize(
+          animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+          )
+        )
+        .clickable(enabled = surahInfo != null) {
+          surahInfo?.let { onOpenSurah(it, spec.startAyah) }
+        }
+    ) {
+      Column(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        // Header: animated badge + clickable Surah ref | Listen, Notification toggle, Shuffle
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          AnimatedContent(
+            targetState = spec,
+            transitionSpec = {
+              fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+            },
+            label = "daily_verse_header",
+            modifier = Modifier.weight(1f)
+          ) { animSpec ->
+            val animSurah = surahs.firstOrNull { it.number == animSpec.sura }
+            val animRef = if (animSpec.startAyah == animSpec.endAyah) {
+              "${animSurah?.name ?: "Surah ${animSpec.sura}"} • ${animSpec.sura}:${animSpec.startAyah}"
+            } else {
+              "${animSurah?.name ?: "Surah ${animSpec.sura}"} • ${animSpec.sura}:${animSpec.startAyah}–${animSpec.endAyah}"
+            }
+            val animBadgeRes = when (animSpec.tag) {
+              "friday" -> R.string.reels_friday_reminder
+              "ramadan" -> R.string.reels_ramadan_verse
+              "featured" -> R.string.reels_featured_verse
+              else -> R.string.reels_daily_verse
+            }
+            val isHighlighted = animSpec.tag in setOf("friday", "ramadan", "featured")
+
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (isHighlighted) palette.goldAccent.copy(alpha = 0.18f) else palette.badgeBg
+              ) {
+                Text(
+                  text = stringResource(animBadgeRes).uppercase(),
+                  color = if (isHighlighted) palette.goldAccent else palette.badgeText,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 0.7.sp,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+              }
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .clickable(enabled = animSurah != null) {
+                    animSurah?.let { onOpenSurah(it, animSpec.startAyah) }
+                  }
+                  .padding(horizontal = 4.dp, vertical = 2.dp)
+              ) {
+                Text(
+                  text = animRef,
+                  color = palette.badgeText,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(
+                  Icons.Filled.ChevronRight,
+                  contentDescription = stringResource(R.string.reels_read_surah),
+                  tint = palette.badgeText,
+                  modifier = Modifier.size(15.dp)
+                )
+              }
+            }
+          }
+
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = palette.surfaceElevated,
+              border = BorderStroke(1.dp, palette.cardStroke),
+              modifier = Modifier
+                .size(32.dp)
+                .clickable { onPlayInPreview(spec) }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  Icons.Filled.PlayArrow,
+                  contentDescription = stringResource(R.string.reels_listen_action),
+                  tint = palette.badgeText,
+                  modifier = Modifier.size(16.dp)
+                )
+              }
+            }
+
+            Surface(
+              shape = CircleShape,
+              color = if (notifEnabled) palette.badgeBg else palette.surfaceElevated,
+              border = BorderStroke(1.dp, if (notifEnabled) palette.emeraldAccent else palette.cardStroke),
+              modifier = Modifier
+                .size(32.dp)
+                .clickable {
+                  if (notifEnabled) {
+                    notifEnabled = false
+                    ReelsPreferences.setDailyNotificationEnabled(context, false)
+                    ReelsDailyNotificationManager.cancelDailyReminder(context)
+                    onDailyNotificationChanged()
+                    Toast.makeText(context, R.string.reels_daily_notif_disabled_toast, Toast.LENGTH_SHORT).show()
+                  } else if (ReelsDailyNotificationManager.hasNotificationPermission(context)) {
+                    enableNotificationNow()
+                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  } else {
+                    enableNotificationNow()
+                  }
+                }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  if (notifEnabled) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                  contentDescription = stringResource(R.string.reels_daily_notif_toggle_desc),
+                  tint = if (notifEnabled) palette.emeraldAccent else palette.badgeText,
+                  modifier = Modifier.size(16.dp)
+                )
+              }
+            }
+
+            Surface(
+              shape = CircleShape,
+              color = palette.surfaceElevated,
+              border = BorderStroke(1.dp, palette.cardStroke),
+              modifier = Modifier
+                .size(32.dp)
+                .clickable {
+                  spinCount++
+                  verseIndex = (verseIndex + 1) % deck.size
+                }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  Icons.Filled.Refresh,
+                  contentDescription = stringResource(R.string.reels_daily_shuffle),
+                  tint = palette.badgeText,
+                  modifier = Modifier
+                    .size(17.dp)
+                    .rotate(iconRotation)
+                )
+              }
+            }
+          }
+        }
+
+        if (displayedState == null) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(64.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            CircularProgressIndicator(
+              color = palette.emeraldAccent,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(22.dp)
+            )
+          }
+        } else {
+          AnimatedContent(
+            targetState = displayedState,
+            transitionSpec = {
+              (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 10 }) togetherWith
+                (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 10 })
+            },
+            label = "daily_verse_body"
+          ) { state ->
+            val isLongVerse = state.cardData.arabicText.length > 140
+            Column(
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = surahInfo != null) {
+                  surahInfo?.let { onOpenSurah(it, spec.startAyah) }
+                }
+            ) {
+              Text(
+                text = state.cardData.arabicText,
+                fontFamily = arabicFont,
+                color = palette.textPrimary,
+                fontSize = if (isLongVerse) 17.5.sp else 20.sp,
+                lineHeight = if (isLongVerse) 28.sp else 33.sp,
+                textAlign = TextAlign.End,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+              )
+
+              if (state.cardData.translationText.isNotBlank()) {
+                val cleanTranslation = remember(state.cardData.translationText) {
+                  ReelsQuranRepository.stripInlineFootnoteMarkers(state.cardData.translationText)
+                }
+                if (cleanTranslation.isNotBlank()) {
+                  HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
+                  Text(
+                    text = cleanTranslation,
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.5.sp,
+                    maxLines = if (isLongVerse) 5 else 4,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        val launchDailyShare: (Boolean) -> Unit = { isVideoMode ->
+          scope.launch {
+            val data = cardData ?: withContext(Dispatchers.IO) {
+              ReelsQuranRepository.buildShareCardDataForRange(
+                context = context,
+                sura = spec.sura,
+                startAyah = spec.startAyah,
+                endAyah = spec.endAyah,
+                catalog = catalog
+              )
+            }
+            context.startActivity(
+              ShareAyahImageActivity.createIntent(
+                context,
+                data,
+                isVideoMode = isVideoMode,
+                initialQariId = ReelsPreferences.getDefaultQariId(context)
+              )
+            )
+          }
+        }
+
+        // Action row: 50/50 [Share as Image] [Share as Video]
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(1.dp, palette.cardStroke),
+            modifier = Modifier
+              .weight(1f)
+              .height(40.dp)
+              .clickable { launchDailyShare(false) }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center
+            ) {
+              Icon(
+                Icons.Filled.Image,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = stringResource(R.string.reels_create_card),
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (palette.isDark) Color(0xFF197A5E) else palette.emeraldDeep,
+            modifier = Modifier
+              .weight(1f)
+              .height(40.dp)
+              .clickable { launchDailyShare(true) }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center
+            ) {
+              Icon(
+                Icons.Filled.MovieCreation,
+                contentDescription = null,
+                tint = Color(0xFFDAB470),
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = stringResource(R.string.reels_remix_video),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MushafPageReaderScreen(
+  surahs: List<ReelsSurahInfo>,
+  currentPage: Int,
+  chrome: ReaderChromeColors,
+  catalog: List<ReelsTranslationItem>,
+  dataRevision: Int,
+  styleRevision: Int,
+  pendingScrollTarget: SuraAyah?,
+  onClearPendingScroll: () -> Unit,
+  isVideoMode: Boolean,
+  pendingAutoPlayVideoTarget: Pair<Int, Int>?,
+  onConsumePendingAutoPlayVideo: () -> Unit,
+  onSetVideoMode: (Boolean) -> Unit,
+  onNavigateVideoSurah: (ReelsSurahInfo, Int, Boolean) -> Unit,
+  onPageChanged: (Int) -> Unit,
+  onJumpToSurahAyah: (SuraAyah) -> Unit,
+  onRefreshStyle: () -> Unit,
+  onOpenJumpDialog: () -> Unit,
+  onOpenSurahPicker: () -> Unit,
+  onOpenTranslations: () -> Unit,
+  onOpenDisplaySettings: () -> Unit,
+  onOpenAudioManager: () -> Unit = {},
+  onBack: () -> Unit
+) {
+  val context = LocalContext.current
+  val app = remember(context) { context.applicationContext as ReelsApplication }
+  val scope = rememberCoroutineScope()
+  val audioPlayer = remember(app) { app.reelsAudioPlayer }
+  val quranInfo = ReelsQuranRepository.quranInfo
+  val totalPages = quranInfo.numberOfPages
+
+  var displayedPage by remember { mutableIntStateOf(currentPage.coerceIn(1, totalPages)) }
+  val displayedJuz = remember(displayedPage) { quranInfo.getJuzForDisplayFromPage(displayedPage) }
+  val displayedBounds = remember(displayedPage) { quranInfo.getVerseRangeForPage(displayedPage) }
+
+  var visibleSuraAyah by remember {
+    mutableStateOf(SuraAyah(displayedBounds.startSura, displayedBounds.startAyah))
+  }
+  LaunchedEffect(displayedPage) {
+    val curBounds = quranInfo.getVerseRangeForPage(displayedPage)
+    val inBounds = (visibleSuraAyah.sura > curBounds.startSura ||
+      (visibleSuraAyah.sura == curBounds.startSura && visibleSuraAyah.ayah >= curBounds.startAyah)) &&
+      (visibleSuraAyah.sura < curBounds.endingSura ||
+        (visibleSuraAyah.sura == curBounds.endingSura && visibleSuraAyah.ayah <= curBounds.endingAyah))
+    if (!inBounds) {
+      visibleSuraAyah = SuraAyah(curBounds.startSura, curBounds.startAyah)
+    }
+  }
+
+  val pageViews = remember { mutableStateMapOf<Int, TranslationView>() }
+  val pageVersesMap = remember(dataRevision, catalog) {
+    mutableStateMapOf<Int, ReelsSurahVersesResult>()
+  }
+  LaunchedEffect(displayedPage, dataRevision, catalog) {
+    val pagesToLoad = listOf(displayedPage, displayedPage - 1, displayedPage + 1)
+      .filter { it in 1..totalPages }
+      .distinct()
+    for (pg in pagesToLoad) {
+      if (pageVersesMap[pg] == null) {
+        val loaded = withContext(Dispatchers.IO) {
+          ReelsQuranRepository.loadPageVerses(
+            context = context,
+            page = pg,
+            catalog = catalog
+          )
+        }
+        pageVersesMap[pg] = loaded
+      }
+    }
+    if (pageVersesMap.size > 12) {
+      pageVersesMap.keys
+        .filter { kotlin.math.abs(it - displayedPage) > 4 && pageViews[it] == null }
+        .forEach { pageVersesMap.remove(it) }
+    }
+  }
+
+  var selectionStart by remember { mutableStateOf<SuraAyah?>(null) }
+  var selectionEnd by remember { mutableStateOf<SuraAyah?>(null) }
+  var isReaderFullscreen by remember { mutableStateOf(false) }
+
+  val playbackState by audioPlayer.state.collectAsState()
+  val isAudioActive = playbackState.isActive
+  val isLoadingAudio = playbackState.phase == ReelsPlaybackPhase.LOADING
+  val playingAyah = if (playbackState.activeSura != null && playbackState.activeAyah != null) {
+    SuraAyah(playbackState.activeSura!!, playbackState.activeAyah!!)
+  } else {
+    null
+  }
+
+  val latestIsVideoMode by rememberUpdatedState(isVideoMode)
+  val latestPendingScroll by rememberUpdatedState(pendingScrollTarget)
+  val latestDisplayedPage by rememberUpdatedState(displayedPage)
+
+  var readerPagerView by remember { mutableStateOf<SafeQuranViewPager?>(null) }
+  var pagerScrollState by remember { mutableIntStateOf(ViewPager.SCROLL_STATE_IDLE) }
+  val unackedSwipePages = remember { ArrayDeque<Int>() }
+
+  LaunchedEffect(currentPage) {
+    val targetPage = currentPage.coerceIn(1, totalPages)
+    val swipeIdx = unackedSwipePages.indexOf(targetPage)
+    if (swipeIdx >= 0) {
+      repeat(swipeIdx + 1) { unackedSwipePages.removeFirstOrNull() }
+      return@LaunchedEffect
+    }
+    if (displayedPage != targetPage) {
+      displayedPage = targetPage
+    }
+    val pager = readerPagerView
+    if (pager != null) {
+      val targetPos = ReelsReaderPagerMath.pageToAdapterPosition(targetPage, totalPages)
+      if (pager.currentItem != targetPos) {
+        val smooth = pagerScrollState == ViewPager.SCROLL_STATE_IDLE &&
+          kotlin.math.abs(pager.currentItem - targetPos) <= 3
+        pager.setCurrentItem(targetPos, smooth)
+      }
+    }
+  }
+
+  val hasActiveSelection = selectionStart != null && selectionEnd != null
+  LaunchedEffect(hasActiveSelection) {
+    if (hasActiveSelection) {
+      isReaderFullscreen = false
+    }
+  }
+  LaunchedEffect(isVideoMode) {
+    if (isVideoMode) {
+      isReaderFullscreen = false
+    }
+  }
+
+  val clearSelection: () -> Unit = {
+    selectionStart = null
+    selectionEnd = null
+    pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.SELECTION) }
+  }
+  val scrollToPageTarget: (TranslationView, Int, SuraAyah) -> Unit = { view, targetPage, target ->
+    val pageBounds = quranInfo.getVerseRangeForPage(targetPage)
+    val isPageStart = target.sura == pageBounds.startSura && target.ayah == pageBounds.startAyah
+    view.post {
+      if (isPageStart) {
+        view.setScrollPosition(0)
+      } else {
+        view.scrollToAyah(target.sura, target.ayah)
+      }
+    }
+  }
+
+  LaunchedEffect(displayedPage) {
+    if (selectionStart != null) {
+      clearSelection()
+    }
+  }
+
+  val showReaderChrome = !isReaderFullscreen && !isVideoMode
+  val hostView = LocalView.current
+  val density = LocalDensity.current
+  LaunchedEffect(isReaderFullscreen, isVideoMode) {
+    val activity = context as? Activity ?: return@LaunchedEffect
+    val controller = WindowCompat.getInsetsController(activity.window, hostView)
+    controller.systemBarsBehavior =
+      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    if (isReaderFullscreen && !isVideoMode) {
+      controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+  DisposableEffect(hostView) {
+    onDispose {
+      val activity = context as? Activity ?: return@onDispose
+      WindowCompat.getInsetsController(activity.window, hostView)
+        .show(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+
+  val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+  val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+  var stableStatusTopPx by remember { mutableIntStateOf(0) }
+  var stableNavBottomPx by remember { mutableIntStateOf(0) }
+  if (statusBarTopPx > 0 && stableStatusTopPx != statusBarTopPx) {
+    stableStatusTopPx = statusBarTopPx
+  }
+  if (navBarBottomPx > 0 && stableNavBottomPx != navBarBottomPx) {
+    stableNavBottomPx = navBarBottomPx
+  }
+  var measuredTopChromePx by remember { mutableIntStateOf(0) }
+  var measuredBottomChromePx by remember { mutableIntStateOf(0) }
+  val effectiveTopPadPx = if (measuredTopChromePx > 0) {
+    measuredTopChromePx
+  } else {
+    stableStatusTopPx + with(density) { 56.dp.roundToPx() }
+  }
+  val effectiveBottomChromePadPx = if (measuredBottomChromePx > 0) {
+    measuredBottomChromePx
+  } else {
+    stableNavBottomPx + with(density) { 94.dp.roundToPx() }
+  }
+
+  var showReciterPicker by remember { mutableStateOf(false) }
+  var showVideoTranslation by remember {
+    mutableStateOf(ReelsPreferences.isVideoModeTranslationEnabled(context))
+  }
+
+  val activeQariObj = remember(styleRevision, dataRevision, playbackState.phase) {
+    val qaris = (context.applicationContext as? ShareStudioHost)
+      ?.shareStudioDependencies?.getAvailableQaris().orEmpty()
+    val defaultId = ReelsPreferences.getDefaultQariId(context)
+    qaris.firstOrNull { it.id == defaultId } ?: qaris.firstOrNull()
+  }
+  val activeQariName = activeQariObj?.name ?: context.getString(R.string.reels_reciter_label)
+  val qariSupportsWordSync = remember(activeQariObj?.id, activeQariObj?.databasePath, playbackState.phase) {
+    ReelsWordTimingEngine.supportsWordSync(context, activeQariObj)
+  }
+  var lastSyncedReaderQariId by remember {
+    mutableIntStateOf(ReelsPreferences.getDefaultQariId(context))
+  }
+  LaunchedEffect(styleRevision) {
+    val currentQariId = ReelsPreferences.getDefaultQariId(context)
+    if (currentQariId != lastSyncedReaderQariId) {
+      lastSyncedReaderQariId = currentQariId
+      audioPlayer.updateQariAndRestartIfPlaying(currentQariId)
+    }
+  }
+
+  val readingTheme = remember(styleRevision, dataRevision) {
+    ReelsPreferences.getReadingTheme(context)
+  }
+  val readingBgInt = remember(readingTheme) {
+    ReelsPreferences.resolveReadingBackgroundColor(readingTheme)
+  }
+  val arabicFontAsset = remember(styleRevision, dataRevision) {
+    ReelsPreferences.getArabicFont(context)
+  }
+  val videoArabicFont = remember(arabicFontAsset) {
+    ReelsComposeFonts.arabicFontFamily(context, arabicFontAsset)
+  }
+  val readerTextSizes = remember(styleRevision, dataRevision) {
+    ReelsPreferences.getAyahTextSize(context) to ReelsPreferences.getTranslationTextSize(context)
+  }
+  var videoTextSizes by remember(styleRevision, dataRevision) {
+    mutableStateOf(
+      ReelsPreferences.getVideoArabicTextSize(context) to
+        ReelsPreferences.getVideoTranslationTextSize(context)
+    )
+  }
+  val wordHighlightEnabled = remember(styleRevision, dataRevision) {
+    ReelsPreferences.isWordByWordHighlightEnabled(context)
+  }
+
+  val stopAudioPlayback: () -> Unit = {
+    audioPlayer.stop(notify = false)
+    pageViews.values.forEach { view ->
+      if (view.isAttachedToWindow) {
+        view.unhighlightAyat(TranslationHighlightTypes.AUDIO)
+      }
+    }
+  }
+
+  val startReaderAudio: (Boolean, Int, Int, Int) -> Unit = { continuous, targetSura, rangeStart, rangeEnd ->
+    val safeSura = targetSura.coerceIn(1, 114)
+    val surahCount = surahs[safeSura - 1].ayahCount
+    val qariId = ReelsPreferences.getDefaultQariId(context)
+    audioPlayer.continuousSurahAdvance = continuous
+    val onActiveAyah: (Int, Int) -> Unit = { s, a ->
+      val clampedAyah = a.coerceIn(1, surahs.getOrNull(s - 1)?.ayahCount ?: 1)
+      val targetPage = quranInfo.getPageFromSuraAyah(s, clampedAyah)
+      if (targetPage == latestDisplayedPage) {
+        visibleSuraAyah = SuraAyah(s, clampedAyah)
+      }
+      ReelsPreferences.saveLastRead(context, s, clampedAyah)
+      if (!latestIsVideoMode) {
+        val targetView = pageViews[targetPage]
+        val id = quranInfo.getAyahId(s, clampedAyah)
+        pageViews.forEach { (pg, v) ->
+          if (pg != targetPage) {
+            v.unhighlightAyat(TranslationHighlightTypes.AUDIO)
+          }
+        }
+        if (targetView != null) {
+          targetView.highlightAyah(SuraAyah(s, clampedAyah), id, TranslationHighlightTypes.AUDIO)
+          targetView.post { targetView.scrollToAyah(s, clampedAyah) }
+        }
+      }
+    }
+    val onFinished: () -> Unit = {
+      pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.AUDIO) }
+    }
+    val onError: () -> Unit = {
+      pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.AUDIO) }
+      Toast.makeText(context, R.string.reels_audio_error, Toast.LENGTH_SHORT).show()
+    }
+    if (continuous) {
+      audioPlayer.playContinuousFrom(
+        sura = safeSura,
+        startAyah = rangeStart.coerceIn(1, surahCount),
+        surahAyahCount = surahCount,
+        qariId = qariId,
+        onActiveAyahChanged = onActiveAyah,
+        onFinished = onFinished,
+        onError = onError
+      )
+    } else {
+      audioPlayer.playRange(
+        sura = safeSura,
+        startAyah = rangeStart.coerceIn(1, surahCount),
+        endAyah = rangeEnd.coerceIn(rangeStart, surahCount),
+        qariId = qariId,
+        onActiveAyahChanged = onActiveAyah,
+        onFinished = onFinished,
+        onError = onError
+      )
+    }
+  }
+
+  var wasVideoMode by remember { mutableStateOf(isVideoMode) }
+  LaunchedEffect(
+    isVideoMode,
+    isAudioActive,
+    playingAyah?.sura,
+    playingAyah?.ayah,
+    displayedPage,
+    pageViews[displayedPage],
+    pageVersesMap[displayedPage]
+  ) {
+    val justExitedVideoMode = wasVideoMode && !isVideoMode
+    wasVideoMode = isVideoMode
+    val pair = playingAyah
+    if (!isVideoMode && isAudioActive && pair != null) {
+      val audioPage = quranInfo.getPageFromSuraAyah(pair.sura, pair.ayah).coerceIn(1, totalPages)
+      if (audioPage == displayedPage) {
+        val view = pageViews[audioPage]
+        if (view != null && pageVersesMap[audioPage] != null) {
+          visibleSuraAyah = pair
+          val id = quranInfo.getAyahId(pair.sura, pair.ayah)
+          view.highlightAyah(pair, id, TranslationHighlightTypes.AUDIO)
+          view.post { view.post { view.scrollToAyah(pair.sura, pair.ayah) } }
+        }
+      }
+    } else if (!isAudioActive) {
+      pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.AUDIO) }
+      if (justExitedVideoMode) {
+        val target = selectionStart ?: visibleSuraAyah
+        val targetPage = quranInfo.getPageFromSuraAyah(target.sura, target.ayah)
+        if (targetPage == displayedPage) {
+          pageViews[displayedPage]?.post { pageViews[displayedPage]?.scrollToAyah(target.sura, target.ayah) }
+        }
+      }
+    }
+  }
+
+  DisposableEffect(app) {
+    val deps = app.reelsTranslationViewDependencies
+    deps.onRefreshPagesHandler = { onRefreshStyle() }
+    deps.onJumpToAyahHandler = { target ->
+      val targetPage = quranInfo.getPageFromSuraAyah(target.sura, target.ayah)
+      val maxAyah = surahs.getOrNull(target.sura - 1)?.ayahCount ?: 1
+      val clampedAyah = target.ayah.coerceIn(1, maxAyah)
+      val resolvedTarget = SuraAyah(target.sura, clampedAyah)
+      if (targetPage == latestDisplayedPage) {
+        visibleSuraAyah = resolvedTarget
+        ReelsPreferences.saveLastRead(context, resolvedTarget.sura, resolvedTarget.ayah)
+        if (latestIsVideoMode) {
+          clearSelection()
+          startReaderAudio(true, resolvedTarget.sura, resolvedTarget.ayah, maxAyah)
+        } else {
+          selectionStart = resolvedTarget
+          selectionEnd = resolvedTarget
+          val ayahId = quranInfo.getAyahId(resolvedTarget.sura, resolvedTarget.ayah)
+          val view = pageViews[targetPage]
+          view?.unhighlightAyat(TranslationHighlightTypes.SELECTION)
+          view?.highlightAyat(setOf(ayahId), TranslationHighlightTypes.SELECTION)
+          if (view != null) {
+            scrollToPageTarget(view, targetPage, resolvedTarget)
+          }
+        }
+      } else {
+        stopAudioPlayback()
+        onJumpToSurahAyah(resolvedTarget)
+      }
+    }
+    onDispose {
+      deps.onJumpToAyahHandler = null
+      deps.onRefreshPagesHandler = null
+      pageViews.clear()
+      pageVersesMap.clear()
+    }
+  }
+
+  LaunchedEffect(isVideoMode, pendingAutoPlayVideoTarget) {
+    val target = pendingAutoPlayVideoTarget
+    if (isVideoMode && target != null) {
+      val maxAyah = surahs.getOrNull(target.first - 1)?.ayahCount ?: 1
+      val clampedAyah = target.second.coerceIn(1, maxAyah)
+      onConsumePendingAutoPlayVideo()
+      visibleSuraAyah = SuraAyah(target.first, clampedAyah)
+      clearSelection()
+      startReaderAudio(true, target.first, clampedAyah, maxAyah)
+    }
+  }
+
+  val videoTargetSuraAyah = playingAyah ?: selectionStart ?: visibleSuraAyah
+  val videoSurah = surahs[(videoTargetSuraAyah.sura - 1).coerceIn(0, surahs.lastIndex)]
+  val videoPrevSurah = surahs.getOrNull(videoSurah.number - 2)
+  val videoNextSurah = surahs.getOrNull(videoSurah.number)
+
+  var videoSurahVerses by remember(videoSurah.number, dataRevision) {
+    mutableStateOf<ReelsSurahVersesResult?>(null)
+  }
+  var videoArabicMap by remember(videoSurah.number) {
+    mutableStateOf<Map<Int, String>>(emptyMap())
+  }
+  LaunchedEffect(videoSurah.number, isVideoMode, dataRevision, catalog) {
+    if (isVideoMode) {
+      videoSurahVerses = withContext(Dispatchers.IO) {
+        ReelsQuranRepository.loadSurahVerses(
+          context = context,
+          sura = videoSurah.number,
+          catalog = catalog
+        )
+      }
+      if (videoArabicMap.isEmpty()) {
+        videoArabicMap = withContext(Dispatchers.IO) {
+          ReelsQuranRepository.loadSurahAyahs(context, videoSurah.number)
+            .associate { it.ayah to it.arabicText }
+        }
+      }
+    }
+  }
+
+  val enterVideoMode: () -> Unit = {
+    val target = selectionStart ?: playingAyah ?: visibleSuraAyah
+    val maxAyah = surahs.getOrNull(target.sura - 1)?.ayahCount ?: 1
+    val clampedAyah = target.ayah.coerceIn(1, maxAyah)
+    onSetVideoMode(true)
+    if (!isAudioActive) {
+      clearSelection()
+      startReaderAudio(true, target.sura, clampedAyah, maxAyah)
+    }
+  }
+
+  val applySameSuraSelection: (Int, Int, Int) -> Unit = { suraNum, startAyah, endAyah ->
+    val maxAyah = surahs.getOrNull(suraNum - 1)?.ayahCount ?: 1
+    val clampedStart = startAyah.coerceIn(1, maxAyah)
+    val clampedEnd = endAyah.coerceIn(clampedStart, maxAyah)
+    selectionStart = SuraAyah(suraNum, clampedStart)
+    selectionEnd = SuraAyah(suraNum, clampedEnd)
+    visibleSuraAyah = SuraAyah(suraNum, clampedStart)
+    ReelsPreferences.saveLastRead(context, suraNum, clampedStart)
+    val ids = (clampedStart..clampedEnd)
+      .map { quranInfo.getAyahId(suraNum, it) }
+      .toSet()
+    val view = pageViews[displayedPage]
+    view?.unhighlightAyat(TranslationHighlightTypes.SELECTION)
+    view?.highlightAyat(ids, TranslationHighlightTypes.SELECTION)
+  }
+
+  val openShareStudio: (Int, Int, Int, Boolean) -> Unit = { targetSura, rangeStart, rangeEnd, videoMode ->
+    stopAudioPlayback()
+    scope.launch {
+      val data = withContext(Dispatchers.IO) {
+        ReelsQuranRepository.buildShareCardDataForRange(
+          context = context,
+          sura = targetSura,
+          startAyah = rangeStart,
+          endAyah = rangeEnd,
+          catalog = catalog
+        )
+      }
+      context.startActivity(
+        ShareAyahImageActivity.createIntent(
+          context,
+          data,
+          isVideoMode = videoMode,
+          initialQariId = ReelsPreferences.getDefaultQariId(context)
+        )
+      )
+    }
+  }
+
+  val headerSuraNum = if (visibleSuraAyah.sura in displayedBounds.startSura..displayedBounds.endingSura) {
+    visibleSuraAyah.sura
+  } else {
+    displayedBounds.startSura
+  }
+  val headerSurah = surahs[(headerSuraNum - 1).coerceIn(0, surahs.lastIndex)]
+  val displayedPageResult = pageVersesMap[displayedPage]
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color(readingBgInt))
+        .alpha(if (isVideoMode) 0f else 1f)
+    ) {
+      val accentInt = chrome.accent.toArgb()
+      val buildController: (Int, TranslationView) -> TranslationSelectionController = { pageNum, view ->
+        object : TranslationSelectionController {
+          override fun onVisibleAyahChanged(suraAyah: SuraAyah) {
+            if (pageNum == latestDisplayedPage && !latestIsVideoMode && latestPendingScroll == null) {
+              visibleSuraAyah = suraAyah
+              if (selectionStart == null) {
+                ReelsPreferences.saveLastRead(context, suraAyah.sura, suraAyah.ayah)
+              }
+            }
+          }
+
+          override fun onBottomStateChanged(atBottom: Boolean) = Unit
+
+          override fun handleSingleTap(suraAyah: SuraAyah) {
+            val maxAyah = surahs.getOrNull(suraAyah.sura - 1)?.ayahCount ?: 1
+            val clamped = SuraAyah(suraAyah.sura, suraAyah.ayah.coerceIn(1, maxAyah))
+            selectionStart = clamped
+            selectionEnd = clamped
+            visibleSuraAyah = clamped
+            ReelsPreferences.saveLastRead(context, clamped.sura, clamped.ayah)
+            val id = quranInfo.getAyahId(clamped.sura, clamped.ayah)
+            view.highlightAyah(clamped, id, TranslationHighlightTypes.SELECTION)
+          }
+
+          override fun handleAyahRange(start: SuraAyah, end: SuraAyah) {
+            val startId = quranInfo.getAyahId(start.sura, start.ayah)
+            val endId = quranInfo.getAyahId(end.sura, end.ayah)
+            val minId = minOf(startId, endId)
+            val maxId = maxOf(startId, endId)
+            val startOrdered = if (startId <= endId) start else end
+            val endOrdered = if (startOrdered == start) end else start
+            selectionStart = startOrdered
+            selectionEnd = endOrdered
+            visibleSuraAyah = startOrdered
+            ReelsPreferences.saveLastRead(context, startOrdered.sura, startOrdered.ayah)
+            val ids = (minId..maxId).toSet()
+            view.unhighlightAyat(TranslationHighlightTypes.SELECTION)
+            view.highlightAyat(ids, TranslationHighlightTypes.SELECTION)
+          }
+
+          override fun endAyahMode() {
+            selectionStart = null
+            selectionEnd = null
+            pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.SELECTION) }
+          }
+        }
+      }
+      val applyHighlightsForPage: (Int, TranslationView) -> Unit = { pageNum, view ->
+        val selStart = selectionStart
+        val selEnd = selectionEnd
+        if (selStart != null && selEnd != null) {
+          val sId = quranInfo.getAyahId(selStart.sura, selStart.ayah)
+          val eId = quranInfo.getAyahId(selEnd.sura, selEnd.ayah)
+          val ids = (minOf(sId, eId)..maxOf(sId, eId)).toSet()
+          view.highlightAyat(ids, TranslationHighlightTypes.SELECTION)
+        }
+        val activePair = playingAyah
+        if (!isVideoMode && isAudioActive && activePair != null &&
+          quranInfo.getPageFromSuraAyah(activePair.sura, activePair.ayah) == pageNum
+        ) {
+          val id = quranInfo.getAyahId(activePair.sura, activePair.ayah)
+          view.highlightAyah(activePair, id, TranslationHighlightTypes.AUDIO)
+        }
+      }
+      val pagerBindState = remember {
+        ReelsReaderPagerBindState(
+          pageViews = pageViews,
+          pageVersesProvider = { pg -> pageVersesMap[pg] },
+          dataRevisionProvider = { dataRevision },
+          styleRevisionProvider = { styleRevision },
+          readingBgIntProvider = { readingBgInt },
+          accentIntProvider = { accentInt },
+          paddingPairProvider = { effectiveTopPadPx to effectiveBottomChromePadPx },
+          pendingScrollTargetProvider = { pendingScrollTarget },
+          isPageMatchForTarget = { pg, target ->
+            quranInfo.getPageFromSuraAyah(target.sura, target.ayah) == pg
+          },
+          onScrollToPageTarget = { view, pg, target ->
+            visibleSuraAyah = target
+            scrollToPageTarget(view, pg, target)
+          },
+          onClearPendingScroll = onClearPendingScroll,
+          onToggleFullscreen = { isReaderFullscreen = !isReaderFullscreen },
+          controllerFactory = buildController,
+          onApplyHighlightsForPage = applyHighlightsForPage
+        )
+      }
+      pagerBindState.pageViews = pageViews
+      pagerBindState.pageVersesProvider = { pg -> pageVersesMap[pg] }
+      pagerBindState.dataRevisionProvider = { dataRevision }
+      pagerBindState.styleRevisionProvider = { styleRevision }
+      pagerBindState.readingBgIntProvider = { readingBgInt }
+      pagerBindState.accentIntProvider = { accentInt }
+      pagerBindState.paddingPairProvider = { effectiveTopPadPx to effectiveBottomChromePadPx }
+      pagerBindState.pendingScrollTargetProvider = { pendingScrollTarget }
+      pagerBindState.onScrollToPageTarget = { view, pg, target ->
+        visibleSuraAyah = target
+        scrollToPageTarget(view, pg, target)
+      }
+      pagerBindState.onClearPendingScroll = onClearPendingScroll
+      pagerBindState.onToggleFullscreen = { isReaderFullscreen = !isReaderFullscreen }
+      pagerBindState.controllerFactory = buildController
+      pagerBindState.onApplyHighlightsForPage = applyHighlightsForPage
+      val pagerAdapter = remember(totalPages) {
+        ReelsReaderPagerAdapter(totalPages = totalPages, bindState = pagerBindState)
+      }
+
+      // Genuine 604-page RTL Mushaf ViewPager matching :app swipe physics (clear horizontal turns page; diagonal scrolls vertically)
+      AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { viewContext ->
+          SafeQuranViewPager(viewContext).apply {
+            id = android.view.View.generateViewId()
+            offscreenPageLimit = 1
+            adapter = pagerAdapter
+            setCurrentItem(
+              ReelsReaderPagerMath.pageToAdapterPosition(displayedPage, totalPages),
+              false
+            )
+            addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
+              override fun onPageScrollStateChanged(state: Int) {
+                pagerScrollState = state
+              }
+
+              override fun onPageSelected(position: Int) {
+                val settledPageNum = ReelsReaderPagerMath.adapterPositionToPage(position, totalPages)
+                if (displayedPage != settledPageNum) {
+                  displayedPage = settledPageNum
+                  if (unackedSwipePages.size >= 8) {
+                    unackedSwipePages.removeFirstOrNull()
+                  }
+                  unackedSwipePages.addLast(settledPageNum)
+                  onPageChanged(settledPageNum)
+                }
+                val leadSura = quranInfo.getSuraOnPage(settledPageNum).coerceIn(1, 114)
+                val leadAyah = quranInfo.getFirstAyahOnPage(settledPageNum).coerceAtLeast(1)
+                ReelsPreferences.saveLastRead(context, leadSura, leadAyah)
+              }
+            })
+            readerPagerView = this
+          }
+        },
+        update = { pager ->
+          readerPagerView = pager
+          // Read Compose snapshot dependencies unconditionally so updates always sync attached pages
+          dataRevision.hashCode()
+          styleRevision.hashCode()
+          readingBgInt.hashCode()
+          accentInt.hashCode()
+          effectiveTopPadPx.hashCode()
+          effectiveBottomChromePadPx.hashCode()
+          pendingScrollTarget.hashCode()
+          pagerAdapter.syncAllAttachedPages()
+        }
+      )
+
+      AnimatedVisibility(
+        visible = showReaderChrome,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it },
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .fillMaxWidth()
+      ) {
+        // Exact :app PagerActivity deep emerald toolbar with crisp white titles & icons
+        Surface(
+          color = chrome.topBarBg,
+          modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+              if (showReaderChrome && size.height > 0) {
+                measuredTopChromePx = size.height
+              }
+            }
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .statusBarsPadding()
+              .height(54.dp)
+              .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            IconButton(
+              onClick = {
+                stopAudioPlayback()
+                onBack()
+              },
+              modifier = Modifier.size(40.dp)
+            ) {
+              Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+              )
+            }
+
+            Row(
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenSurahPicker)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                  Text(
+                    text = "${headerSurah.number}. ${headerSurah.name}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                  )
+                  Icon(
+                    Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp)
+                  )
+                }
+                val pageJuzText = stringResource(R.string.reels_reader_page_juz, displayedPage, displayedJuz)
+                val langSuffix = displayedPageResult?.items?.takeIf { it.isNotEmpty() }
+                  ?.joinToString(" + ") { it.languageNative }
+                  ?: stringResource(R.string.reels_arabic_only_short)
+                val activeSub = when {
+                  isLoadingAudio -> stringResource(R.string.reels_preparing_audio)
+                  isAudioActive && playingAyah != null -> stringResource(
+                    R.string.reels_playing_status,
+                    playingAyah.sura,
+                    playingAyah.ayah
+                  )
+                  else -> "$pageJuzText • $langSuffix"
+                }
+                Text(
+                  text = activeSub,
+                  color = Color.White.copy(alpha = 0.8f),
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+
+            IconButton(
+              onClick = onOpenJumpDialog,
+              modifier = Modifier.size(40.dp)
+            ) {
+              Icon(
+                painter = painterResource(id = R.drawable.ic_jump_ayah),
+                contentDescription = stringResource(R.string.reels_jump_title),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+            IconButton(
+              onClick = onOpenTranslations,
+              modifier = Modifier.size(40.dp)
+            ) {
+              Icon(
+                Icons.Filled.Translate,
+                contentDescription = stringResource(R.string.reels_manage_translations),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+            IconButton(
+              onClick = onOpenDisplaySettings,
+              modifier = Modifier.size(40.dp)
+            ) {
+              Icon(
+                Icons.Filled.Tune,
+                contentDescription = stringResource(R.string.reels_display_settings_title),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+          }
+        }
+      }
+
+      AnimatedVisibility(
+        visible = showReaderChrome,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it },
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+      ) {
+        val start = selectionStart
+        val end = selectionEnd
+        Surface(
+          color = chrome.bottomBarBg,
+          shadowElevation = 6.dp,
+          border = BorderStroke(0.8.dp, chrome.barBorder),
+          modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+              if (showReaderChrome && size.height > 0) {
+                measuredBottomChromePx = size.height
+              }
+            }
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+          ) {
+            AnimatedVisibility(visible = isAudioActive) {
+              val activeAudioSura = playbackState.activeSura?.coerceIn(1, 114)
+              val activeAudioSurahName = activeAudioSura?.let { surahs[(it - 1).coerceIn(0, surahs.lastIndex)].name }
+              Column {
+                ReaderAudioTransportBar(
+                  playbackState = playbackState,
+                  activeSurahName = activeAudioSurahName,
+                  activeQariName = activeQariName,
+                  chrome = chrome,
+                  onStop = stopAudioPlayback,
+                  onPrevious = { audioPlayer.skipPrevious() },
+                  onTogglePauseResume = { audioPlayer.togglePauseResume() },
+                  onNext = { audioPlayer.skipNext() },
+                  onCycleRepeat = { audioPlayer.cycleRepeat() },
+                  onCycleSleepTimer = { audioPlayer.cycleSleepTimer() },
+                  onOpenReciterPicker = { showReciterPicker = true },
+                  onOpenVideoMode = enterVideoMode
+                )
+                HorizontalDivider(color = chrome.barBorder, thickness = 0.6.dp)
+              }
+            }
+
+            AnimatedContent(
+              targetState = start != null && end != null,
+              label = "reader_bottom_dock"
+            ) { hasSelection ->
+              if (hasSelection && start != null && end != null) {
+                val startId = quranInfo.getAyahId(start.sura, start.ayah)
+                val endId = quranInfo.getAyahId(end.sura, end.ayah)
+                val sameSura = start.sura == end.sura
+                val startSurahObj = surahs[(start.sura - 1).coerceIn(0, surahs.lastIndex)]
+                val canDecrement = sameSura && end.ayah > start.ayah
+                val canIncrement = sameSura && end.ayah < startSurahObj.ayahCount
+                val shareEndAyah = if (sameSura) end.ayah else startSurahObj.ayahCount
+                val rangeLabel = when {
+                  sameSura && start.ayah == end.ayah ->
+                    stringResource(R.string.reels_ayah_single_label, start.sura, start.ayah)
+                  sameSura ->
+                    stringResource(R.string.reels_ayah_range_label, start.sura, start.ayah, end.ayah)
+                  else -> "${start.sura}:${start.ayah}–${end.sura}:${end.ayah}"
+                }
+                val selectedCount = (endId - startId + 1).coerceAtLeast(1)
+                val countText = if (selectedCount == 1) {
+                  stringResource(R.string.reels_ayah_singular)
+                } else {
+                  stringResource(R.string.reels_ayahs_count, selectedCount)
+                }
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                  ) {
+                    Row(
+                      modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = chrome.chipBg,
+                        modifier = Modifier.weight(1f, fill = false)
+                      ) {
+                        Text(
+                          text = "$rangeLabel • $countText",
+                          color = chrome.accent,
+                          fontWeight = FontWeight.Bold,
+                          fontSize = 11.5.sp,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                      }
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = chrome.chipBg,
+                        modifier = Modifier.clickable(enabled = canDecrement) {
+                          applySameSuraSelection(start.sura, start.ayah, end.ayah - 1)
+                        }
+                      ) {
+                        Icon(
+                          Icons.Filled.Remove,
+                          contentDescription = null,
+                          tint = chrome.onBarText.copy(alpha = if (canDecrement) 1f else 0.35f),
+                          modifier = Modifier.padding(6.dp).size(16.dp)
+                        )
+                      }
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = chrome.chipBg,
+                        modifier = Modifier.clickable(enabled = canIncrement) {
+                          applySameSuraSelection(start.sura, start.ayah, end.ayah + 1)
+                        }
+                      ) {
+                        Icon(
+                          Icons.Filled.Add,
+                          contentDescription = null,
+                          tint = chrome.onBarText.copy(alpha = if (canIncrement) 1f else 0.35f),
+                          modifier = Modifier.padding(6.dp).size(16.dp)
+                        )
+                      }
+                    }
+
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                      IconButton(
+                        onClick = {
+                          val result = displayedPageResult ?: return@IconButton
+                          val selectedVerses = result.verses.filter { it.ayahId in startId..endId }
+                          val copyText = ReelsQuranRepository.formatClipboardText(
+                            context = context,
+                            surahName = startSurahObj.name,
+                            verses = selectedVerses,
+                            translations = result.items
+                          )
+                          val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                          clipboard.setPrimaryClip(ClipData.newPlainText("Quran Ayah", copyText))
+                          Toast.makeText(context, R.string.reels_copied_toast, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(34.dp)
+                      ) {
+                        Icon(
+                          Icons.Filled.ContentCopy,
+                          contentDescription = stringResource(R.string.reels_copy_text),
+                          tint = chrome.onBarSecondary,
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+
+                      IconButton(
+                        onClick = clearSelection,
+                        modifier = Modifier.size(34.dp)
+                      ) {
+                        Icon(
+                          Icons.Filled.Close,
+                          contentDescription = stringResource(R.string.reels_clear_selection),
+                          tint = chrome.onBarSecondary,
+                          modifier = Modifier.size(19.dp)
+                        )
+                      }
+                    }
+                  }
+
+                  if (!isAudioActive) {
+                    ReaderPlaybackAndVideoActionRow(
+                      sura = start.sura,
+                      ayah = start.ayah,
+                      activeQariName = activeQariName,
+                      chrome = chrome,
+                      height = 36.dp,
+                      onPlayClick = { startReaderAudio(false, start.sura, start.ayah, shareEndAyah) },
+                      onVideoClick = enterVideoMode,
+                      onReciterClick = { showReciterPicker = true }
+                    )
+                  }
+
+                  ReaderShareActionButtonsRow(
+                    chrome = chrome,
+                    buttonHeight = 40.dp,
+                    onShareImage = { openShareStudio(start.sura, start.ayah, shareEndAyah, false) },
+                    onShareVideo = { openShareStudio(start.sura, start.ayah, shareEndAyah, true) }
+                  )
+                }
+              } else {
+                val quickTarget = playingAyah ?: visibleSuraAyah
+                val targetSura = quickTarget.sura.coerceIn(1, 114)
+                val targetSuraObj = surahs[targetSura - 1]
+                val quickAyah = quickTarget.ayah.coerceIn(1, targetSuraObj.ayahCount)
+                if (isAudioActive) {
+                  ReaderShareActionButtonsRow(
+                    chrome = chrome,
+                    buttonHeight = 38.dp,
+                    onShareImage = { openShareStudio(targetSura, quickAyah, quickAyah, false) },
+                    onShareVideo = { openShareStudio(targetSura, quickAyah, quickAyah, true) },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 12.dp, vertical = 8.dp)
+                  )
+                } else {
+                  Column(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    ReaderPlaybackAndVideoActionRow(
+                      sura = targetSura,
+                      ayah = quickAyah,
+                      activeQariName = activeQariName,
+                      chrome = chrome,
+                      height = 38.dp,
+                      onPlayClick = { startReaderAudio(true, targetSura, quickAyah, targetSuraObj.ayahCount) },
+                      onVideoClick = enterVideoMode,
+                      onReciterClick = { showReciterPicker = true }
+                    )
+
+                    ReaderShareActionButtonsRow(
+                      chrome = chrome,
+                      buttonHeight = 38.dp,
+                      onShareImage = { openShareStudio(targetSura, quickAyah, quickAyah, false) },
+                      onShareVideo = { openShareStudio(targetSura, quickAyah, quickAyah, true) }
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      AnimatedVisibility(
+        visible = isReaderFullscreen && !isVideoMode,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140)),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(bottom = 10.dp)
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = chrome.bottomBarBg.copy(alpha = 0.96f),
+          shadowElevation = 4.dp,
+          border = BorderStroke(0.8.dp, chrome.barBorder)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_reader_page_juz, displayedPage, displayedJuz),
+            color = chrome.onBarText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)
+          )
+        }
+      }
+    }
+
+    AnimatedVisibility(
+      visible = isVideoMode,
+      enter = fadeIn(tween(180)),
+      exit = androidx.compose.animation.ExitTransition.None
+    ) {
+      val displayAyah = videoTargetSuraAyah.ayah.coerceIn(1, videoSurah.ayahCount)
+      val activeResult = videoSurahVerses ?: displayedPageResult
+      val verseItem = activeResult?.verses?.firstOrNull {
+        it.sura == videoSurah.number && it.ayah == displayAyah
+      }
+      val arabicForVideo = videoArabicMap[displayAyah] ?: verseItem?.arabicText.orEmpty()
+      val hasTranslationPack = activeResult?.items?.isNotEmpty() == true
+      val activeTranslationLabel = remember(activeResult?.items) {
+        val items = activeResult?.items.orEmpty()
+        when {
+          items.isEmpty() -> context.getString(R.string.reels_video_mode_arabic_short)
+          items.size == 1 -> items.first().languageCode.ifBlank {
+            items.first().languageNative
+          }.uppercase()
+          else -> items.joinToString("+") { it.languageCode.uppercase() }
+        }
+      }
+      val translationForVideo = verseItem?.texts
+        ?.map { it.text.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.joinToString("\n")
+        .orEmpty()
+
+      ReelsVideoModeStage(
+        surah = videoSurah,
+        prevSurah = videoPrevSurah,
+        nextSurah = videoNextSurah,
+        displayAyah = displayAyah,
+        arabicText = arabicForVideo,
+        translationText = translationForVideo,
+        hasTranslationPack = hasTranslationPack,
+        activeTranslationLabel = activeTranslationLabel,
+        playbackState = playbackState,
+        activeQariName = activeQariName,
+        qariSupportsWordSync = qariSupportsWordSync,
+        wordHighlightEnabled = wordHighlightEnabled,
+        arabicFont = videoArabicFont,
+        arabicTextSizeSp = videoTextSizes.first,
+        translationTextSizeSp = videoTextSizes.second,
+        showTranslation = showVideoTranslation,
+        onAdjustTextSizeDelta = { delta ->
+          val nextArabic = (videoTextSizes.first + delta * 2).coerceIn(
+            ReelsPreferences.MIN_VIDEO_ARABIC_TEXT_SIZE,
+            ReelsPreferences.MAX_VIDEO_ARABIC_TEXT_SIZE
+          )
+          val nextTrans = (videoTextSizes.second + delta).coerceIn(
+            ReelsPreferences.MIN_VIDEO_TRANSLATION_TEXT_SIZE,
+            24
+          )
+          ReelsPreferences.setVideoTextSizes(context, nextArabic, nextTrans)
+          videoTextSizes = nextArabic to nextTrans
+        },
+        onSetArabicTextSizeSp = { targetArabicSp ->
+          val clampedArabic = targetArabicSp.coerceIn(
+            ReelsPreferences.MIN_VIDEO_ARABIC_TEXT_SIZE,
+            ReelsPreferences.MAX_VIDEO_ARABIC_TEXT_SIZE
+          )
+          if (clampedArabic != videoTextSizes.first) {
+            val trans = videoTextSizes.second
+            ReelsPreferences.setVideoTextSizes(context, clampedArabic, trans)
+            videoTextSizes = clampedArabic to trans
+          }
+        },
+        onToggleShowTranslation = {
+          val nextVal = !showVideoTranslation
+          showVideoTranslation = nextVal
+          ReelsPreferences.setVideoModeTranslationEnabled(context, nextVal)
+        },
+        onOpenTranslations = onOpenTranslations,
+        onOpenSurahPicker = onOpenSurahPicker,
+        onOpenReciterPicker = { showReciterPicker = true },
+        onPrevious = {
+          when {
+            isAudioActive -> audioPlayer.skipPrevious()
+            displayAyah > 1 -> startReaderAudio(true, videoSurah.number, displayAyah - 1, videoSurah.ayahCount)
+            videoPrevSurah != null -> onNavigateVideoSurah(videoPrevSurah, videoPrevSurah.ayahCount, true)
+          }
+        },
+        onTogglePauseResume = {
+          if (isAudioActive) {
+            audioPlayer.togglePauseResume()
+          } else {
+            startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
+          }
+        },
+        onNext = {
+          when {
+            isAudioActive -> audioPlayer.skipNext()
+            displayAyah < videoSurah.ayahCount ->
+              startReaderAudio(true, videoSurah.number, displayAyah + 1, videoSurah.ayahCount)
+            videoNextSurah != null -> onNavigateVideoSurah(videoNextSurah, 1, true)
+          }
+        },
+        onCycleRepeat = { audioPlayer.cycleRepeat() },
+        onCycleSleepTimer = { audioPlayer.cycleSleepTimer() },
+        onExportClip = { openShareStudio(videoSurah.number, displayAyah, displayAyah, true) },
+        onExit = { onSetVideoMode(false) }
+      )
+    }
+  }
+
+  if (showReciterPicker) {
+    ReciterPickerSheet(
+      selectedQariId = activeQariObj?.id ?: ReelsPreferences.DEFAULT_QARI_ID,
+      onQariSelected = { qari ->
+        lastSyncedReaderQariId = qari.id
+        ReelsPreferences.setDefaultQariId(context, qari.id)
+        audioPlayer.updateQariAndRestartIfPlaying(qari.id)
+        onRefreshStyle()
+      },
+      onOpenAudioManager = {
+        showReciterPicker = false
+        onOpenAudioManager()
+      },
+      onDismiss = { showReciterPicker = false }
+    )
+  }
+}
+
+@Composable
+private fun ReaderPlaybackAndVideoActionRow(
+  sura: Int,
+  ayah: Int,
+  activeQariName: String,
+  chrome: ReaderChromeColors,
+  height: androidx.compose.ui.unit.Dp,
+  onPlayClick: () -> Unit,
+  onVideoClick: () -> Unit,
+  onReciterClick: () -> Unit
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = chrome.accent.copy(alpha = if (chrome.isDarkCanvas) 0.18f else 0.10f),
+      border = BorderStroke(1.dp, chrome.accent.copy(alpha = 0.45f)),
+      modifier = Modifier
+        .height(height)
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onPlayClick)
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        Icon(
+          Icons.Filled.PlayArrow,
+          contentDescription = stringResource(R.string.reels_play_selection),
+          tint = chrome.accent,
+          modifier = Modifier.size(17.dp)
+        )
+        Text(
+          text = stringResource(R.string.reels_play_ayah_ref, sura, ayah),
+          color = chrome.accent,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1
+        )
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = chrome.chipBg,
+      border = BorderStroke(1.dp, chrome.barBorder),
+      modifier = Modifier
+        .height(height)
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onVideoClick)
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        Icon(
+          Icons.Filled.OndemandVideo,
+          contentDescription = stringResource(R.string.reels_video_mode_title),
+          tint = if (chrome.isDarkCanvas) Color(0xFFFFD54F) else Color(0xFFB45309),
+          modifier = Modifier.size(16.dp)
+        )
+        Text(
+          text = stringResource(R.string.reels_video_mode_watch),
+          color = chrome.onBarText,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1
+        )
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = chrome.chipBg,
+      border = BorderStroke(1.dp, chrome.barBorder),
+      modifier = Modifier
+        .weight(1f)
+        .height(height)
+        .clip(RoundedCornerShape(10.dp))
+        .clickable(onClick = onReciterClick)
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Text(
+          text = activeQariName,
+          color = chrome.onBarText,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f)
+        )
+        Icon(
+          Icons.Filled.ExpandMore,
+          contentDescription = stringResource(R.string.reels_audio_select_reciter),
+          tint = chrome.onBarSecondary,
+          modifier = Modifier.size(16.dp)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ReaderShareActionButtonsRow(
+  chrome: ReaderChromeColors,
+  buttonHeight: androidx.compose.ui.unit.Dp,
+  onShareImage: () -> Unit,
+  onShareVideo: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    OutlinedButton(
+      onClick = onShareImage,
+      border = BorderStroke(1.dp, chrome.barBorder),
+      shape = RoundedCornerShape(10.dp),
+      modifier = Modifier
+        .weight(1f)
+        .height(buttonHeight),
+      contentPadding = PaddingValues(horizontal = 8.dp)
+    ) {
+      Icon(
+        Icons.Filled.Image,
+        contentDescription = null,
+        tint = chrome.onBarText,
+        modifier = Modifier.size(16.dp)
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = stringResource(R.string.reels_create_card),
+        color = chrome.onBarText,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+
+    Button(
+      onClick = onShareVideo,
+      colors = ButtonDefaults.buttonColors(
+        containerColor = if (chrome.isDarkCanvas) Color(0xFF197A5E) else Color(0xFF022B24),
+        contentColor = Color.White
+      ),
+      shape = RoundedCornerShape(10.dp),
+      modifier = Modifier
+        .weight(1f)
+        .height(buttonHeight),
+      contentPadding = PaddingValues(horizontal = 8.dp)
+    ) {
+      Icon(
+        Icons.Filled.MovieCreation,
+        contentDescription = null,
+        modifier = Modifier.size(16.dp)
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = stringResource(R.string.reels_create_video),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+
+@Composable
+private fun ReaderAudioTransportBar(
+  playbackState: ReelsPlaybackUiState,
+  activeSurahName: String?,
+  activeQariName: String,
+  chrome: ReaderChromeColors,
+  onStop: () -> Unit,
+  onPrevious: () -> Unit,
+  onTogglePauseResume: () -> Unit,
+  onNext: () -> Unit,
+  onCycleRepeat: () -> Unit,
+  onCycleSleepTimer: () -> Unit,
+  onOpenReciterPicker: () -> Unit,
+  onOpenVideoMode: (() -> Unit)? = null
+) {
+  val isLoading = playbackState.phase == ReelsPlaybackPhase.LOADING
+  val isPlaying = playbackState.phase == ReelsPlaybackPhase.PLAYING
+  val showLoadingBanner = rememberAudioLoadingBannerVisible(playbackState)
+  val repeatBadge = ReelsAudioControls.formatRepeatBadge(playbackState.repeatCount)
+  val sleepBadge = ReelsAudioControls.formatSleepBadge(
+    remainingSeconds = playbackState.sleepRemainingSeconds,
+    presetMinutes = playbackState.sleepTimerMinutes
+  )
+
+  @Composable
+  fun TransportButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    badge: String = "",
+    activeHighlight: Boolean = false,
+    onClick: () -> Unit
+  ) {
+    val tint = if (activeHighlight) chrome.accent else chrome.onBarText
+    Row(
+      modifier = Modifier
+        .clip(RoundedCornerShape(8.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 8.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = desc,
+        tint = tint,
+        modifier = Modifier.size(20.dp)
+      )
+      if (badge.isNotEmpty()) {
+        Text(
+          text = badge,
+          color = tint,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1
+        )
+      }
+    }
+  }
+
+  Column(modifier = Modifier.fillMaxWidth()) {
+    val playingSura = playbackState.activeSura
+    val playingAyahNum = playbackState.activeAyah
+    if (playingSura != null && playingAyahNum != null) {
+      val playingLabel = stringResource(R.string.reels_playing_status, playingSura, playingAyahNum)
+      val contextText = if (!activeSurahName.isNullOrBlank()) {
+        "$playingLabel · $activeSurahName"
+      } else {
+        playingLabel
+      }
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = chrome.accent.copy(alpha = if (chrome.isDarkCanvas) 0.16f else 0.10f),
+          modifier = Modifier.weight(1f, fill = false)
+        ) {
+          Text(
+            text = contextText,
+            color = chrome.accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = chrome.chipBg,
+          border = BorderStroke(0.75.dp, chrome.barBorder),
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onOpenReciterPicker)
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+          ) {
+            Text(
+              text = activeQariName,
+              color = chrome.onBarText,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+              Icons.Filled.ExpandMore,
+              contentDescription = stringResource(R.string.reels_audio_select_reciter),
+              tint = chrome.onBarSecondary,
+              modifier = Modifier.size(14.dp)
+            )
+          }
+        }
+      }
+    }
+
+    AnimatedVisibility(visible = showLoadingBanner) {
+      val pct = playbackState.downloadPercent
+      val status = playbackState.downloadStatus?.takeIf { it.isNotBlank() }
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+      ) {
+        if (status != null || pct != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = status ?: stringResource(R.string.reels_loading_audio_label),
+              color = chrome.onBarSecondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f)
+            )
+            if (pct != null) {
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "$pct%",
+                color = chrome.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+        if (pct != null) {
+          LinearProgressIndicator(
+            progress = { pct / 100f },
+            color = chrome.accent,
+            trackColor = chrome.chipBg,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(2.5.dp)
+              .clip(RoundedCornerShape(999.dp))
+          )
+        } else {
+          LinearProgressIndicator(
+            color = chrome.accent,
+            trackColor = chrome.chipBg,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(2.5.dp)
+              .clip(RoundedCornerShape(999.dp))
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 8.dp, vertical = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+      TransportButton(
+        icon = Icons.Filled.Stop,
+        desc = stringResource(R.string.reels_stop_selection),
+        onClick = onStop
+      )
+      TransportButton(
+        icon = Icons.Filled.SkipPrevious,
+        desc = stringResource(R.string.reels_audio_prev_ayah),
+        onClick = onPrevious
+      )
+      if (showLoadingBanner) {
+        val pct = playbackState.downloadPercent
+        Box(
+          modifier = Modifier
+            .height(36.dp)
+            .padding(horizontal = 4.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+              color = chrome.accent
+            )
+            if (pct != null) {
+              Text(
+                text = "$pct%",
+                color = chrome.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+      } else {
+        TransportButton(
+          icon = if (isPlaying || isLoading) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+          desc = stringResource(if (isPlaying || isLoading) R.string.reels_audio_pause else R.string.reels_audio_resume),
+          onClick = onTogglePauseResume
+        )
+      }
+      TransportButton(
+        icon = Icons.Filled.SkipNext,
+        desc = stringResource(R.string.reels_audio_next_ayah),
+        onClick = onNext
+      )
+      TransportButton(
+        icon = Icons.Filled.Repeat,
+        desc = stringResource(R.string.reels_audio_repeat),
+        badge = repeatBadge,
+        activeHighlight = repeatBadge.isNotEmpty(),
+        onClick = onCycleRepeat
+      )
+      TransportButton(
+        icon = Icons.Filled.Bedtime,
+        desc = stringResource(R.string.reels_audio_sleep_timer),
+        badge = sleepBadge,
+        activeHighlight = sleepBadge.isNotEmpty(),
+        onClick = onCycleSleepTimer
+      )
+      if (onOpenVideoMode != null) {
+        TransportButton(
+          icon = Icons.Filled.OndemandVideo,
+          desc = stringResource(R.string.reels_video_mode_title),
+          onClick = onOpenVideoMode
+        )
+      }
+    }
+  }
+}
