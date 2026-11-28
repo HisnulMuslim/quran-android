@@ -1,0 +1,1736 @@
+{
+  "version": 2,
+  "pinned": null,
+  "schedule": {
+    "friday": {
+      "sura": 18,
+      "startAyah": 10,
+      "endAyah": 10,
+      "tag": "friday",
+      "qariId": 8
+    }
+  },
+  "preview": [
+    {
+      "sura": 113,
+      "startAyah": 1,
+      "endAyah": 5,
+      "tag": "short",
+      "backgroundId": "bg_vid_aurora_dawn",
+      "qariId": 1
+    },
+    {
+      "sura": 39,
+      "startAyah": 62,
+      "endAyah": 62,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_rain_splash_leaves",
+      "qariId": 9
+    },
+    {
+      "sura": 109,
+      "startAyah": 1,
+      "endAyah": 2,
+      "tag": "short",
+      "backgroundId": "bg_vid_courtyard_mosque_aerial",
+      "qariId": 0
+    },
+    {
+      "sura": 73,
+      "startAyah": 20,
+      "endAyah": 20,
+      "tag": "dua",
+      "backgroundId": "bg_vid_stars_calm_lake",
+      "qariId": 7
+    },
+    {
+      "sura": 98,
+      "startAyah": 8,
+      "endAyah": 8,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_emerald_rock_cascade",
+      "qariId": 8
+    },
+    {
+      "sura": 44,
+      "startAyah": 41,
+      "endAyah": 42,
+      "tag": "patience",
+      "backgroundId": "bg_vid_misty_green_peaks",
+      "qariId": 5
+    },
+    {
+      "sura": 74,
+      "startAyah": 55,
+      "endAyah": 55,
+      "tag": "patience",
+      "backgroundId": "bg_vid_frosted_pines_fog",
+      "qariId": 3
+    },
+    {
+      "sura": 79,
+      "startAyah": 37,
+      "endAyah": 39,
+      "tag": "dua",
+      "backgroundId": "bg_vid_moonlit_clouds",
+      "qariId": 11
+    },
+    {
+      "sura": 94,
+      "startAyah": 5,
+      "endAyah": 6,
+      "tag": "patience",
+      "backgroundId": "bg_vid_sunrise_amber_clouds",
+      "qariId": 2
+    },
+    {
+      "sura": 93,
+      "startAyah": 3,
+      "endAyah": 5,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_amber_lake_sunrise",
+      "qariId": 6
+    },
+    {
+      "sura": 103,
+      "startAyah": 1,
+      "endAyah": 3,
+      "tag": "short",
+      "backgroundId": "bg_vid_golden_horizon",
+      "qariId": 4
+    },
+    {
+      "sura": 112,
+      "startAyah": 1,
+      "endAyah": 4,
+      "tag": "short",
+      "backgroundId": "bg_vid_mosque_golden_night",
+      "qariId": 1
+    },
+    {
+      "sura": 39,
+      "startAyah": 53,
+      "endAyah": 53,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_calm_ocean_swells",
+      "qariId": 9
+    },
+    {
+      "sura": 18,
+      "startAyah": 10,
+      "endAyah": 10,
+      "tag": "dua",
+      "backgroundId": "bg_vid_twilight_blue_moon",
+      "qariId": 10
+    },
+    {
+      "sura": 2,
+      "startAyah": 255,
+      "endAyah": 255,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_velvet_cosmos_night",
+      "qariId": 8
+    },
+    {
+      "sura": 2,
+      "startAyah": 286,
+      "endAyah": 286,
+      "tag": "dua",
+      "backgroundId": "bg_vid_deep_starry_sky",
+      "qariId": 7
+    },
+    {
+      "sura": 13,
+      "startAyah": 28,
+      "endAyah": 28,
+      "tag": "patience",
+      "backgroundId": "bg_vid_night_moonlit_ripples",
+      "qariId": 5
+    },
+    {
+      "sura": 20,
+      "startAyah": 25,
+      "endAyah": 28,
+      "tag": "dua",
+      "backgroundId": "bg_vid_blue_sky_clouds",
+      "qariId": 11
+    },
+    {
+      "sura": 55,
+      "startAyah": 1,
+      "endAyah": 6,
+      "tag": "mercy",
+      "qariId": 6
+    },
+    {
+      "sura": 25,
+      "startAyah": 63,
+      "endAyah": 63,
+      "tag": "patience",
+      "backgroundId": "bg_vid_misty_lake_dusk",
+      "qariId": 3
+    },
+    {
+      "sura": 3,
+      "startAyah": 139,
+      "endAyah": 139,
+      "tag": "patience",
+      "backgroundId": "bg_vid_matterhorn_starry_night",
+      "qariId": 2
+    },
+    {
+      "sura": 14,
+      "startAyah": 7,
+      "endAyah": 7,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_golden_wheat",
+      "qariId": 9
+    },
+    {
+      "sura": 65,
+      "startAyah": 2,
+      "endAyah": 3,
+      "tag": "patience",
+      "backgroundId": "bg_vid_sunset_palms",
+      "qariId": 5
+    },
+    {
+      "sura": 114,
+      "startAyah": 1,
+      "endAyah": 6,
+      "tag": "short",
+      "backgroundId": "bg_vid_moonlit_dusk_horizon",
+      "qariId": 0
+    },
+    {
+      "sura": 1,
+      "startAyah": 1,
+      "endAyah": 7,
+      "tag": "dua",
+      "backgroundId": "bg_vid_seaside_mosque",
+      "qariId": 10
+    },
+    {
+      "sura": 96,
+      "startAyah": 1,
+      "endAyah": 5,
+      "tag": "short",
+      "backgroundId": "bg_vid_emerald_night_starfield",
+      "qariId": 4
+    },
+    {
+      "sura": 97,
+      "startAyah": 1,
+      "endAyah": 5,
+      "tag": "short",
+      "backgroundId": "bg_vid_moonlit_midnight_sea",
+      "qariId": 1
+    },
+    {
+      "sura": 108,
+      "startAyah": 1,
+      "endAyah": 3,
+      "tag": "short",
+      "backgroundId": "bg_vid_rocky_forest_brook",
+      "qariId": 0
+    },
+    {
+      "sura": 110,
+      "startAyah": 1,
+      "endAyah": 3,
+      "tag": "short",
+      "backgroundId": "bg_vid_misty_dawn_ocean",
+      "qariId": 4
+    },
+    {
+      "sura": 106,
+      "startAyah": 1,
+      "endAyah": 4,
+      "tag": "short",
+      "backgroundId": "bg_vid_sahara_sand_dunes",
+      "qariId": 1
+    },
+    {
+      "sura": 105,
+      "startAyah": 1,
+      "endAyah": 5,
+      "tag": "short",
+      "backgroundId": "bg_vid_mountain_cloud_sea",
+      "qariId": 0
+    },
+    {
+      "sura": 107,
+      "startAyah": 1,
+      "endAyah": 7,
+      "tag": "short",
+      "backgroundId": "bg_vid_autumn_reflection_lake",
+      "qariId": 4
+    },
+    {
+      "sura": 102,
+      "startAyah": 1,
+      "endAyah": 8,
+      "tag": "short",
+      "backgroundId": "bg_vid_twilight_ocean_glow",
+      "qariId": 1
+    },
+    {
+      "sura": 99,
+      "startAyah": 1,
+      "endAyah": 8,
+      "tag": "short",
+      "backgroundId": "bg_vid_night_thunder_clouds",
+      "qariId": 0
+    },
+    {
+      "sura": 95,
+      "startAyah": 1,
+      "endAyah": 8,
+      "tag": "short",
+      "backgroundId": "bg_vid_emerald_alps_valley",
+      "qariId": 4
+    },
+    {
+      "sura": 94,
+      "startAyah": 1,
+      "endAyah": 8,
+      "tag": "short",
+      "backgroundId": "bg_vid_sunbeam_meadow_trees",
+      "qariId": 1
+    },
+    {
+      "sura": 93,
+      "startAyah": 1,
+      "endAyah": 11,
+      "tag": "short",
+      "backgroundId": "bg_vid_amber_valley_sunset",
+      "qariId": 0
+    },
+    {
+      "sura": 91,
+      "startAyah": 1,
+      "endAyah": 10,
+      "tag": "short",
+      "backgroundId": "bg_vid_golden_sea_reflection",
+      "qariId": 4
+    },
+    {
+      "sura": 89,
+      "startAyah": 27,
+      "endAyah": 30,
+      "tag": "short",
+      "backgroundId": "bg_vid_calm_twilight_shore",
+      "qariId": 1
+    },
+    {
+      "sura": 87,
+      "startAyah": 1,
+      "endAyah": 5,
+      "tag": "short",
+      "backgroundId": "bg_vid_milky_way_sky",
+      "qariId": 0
+    },
+    {
+      "sura": 87,
+      "startAyah": 14,
+      "endAyah": 19,
+      "tag": "short",
+      "backgroundId": "bg_vid_quiet_hills_starlight",
+      "qariId": 4
+    },
+    {
+      "sura": 82,
+      "startAyah": 6,
+      "endAyah": 8,
+      "tag": "short",
+      "backgroundId": "bg_vid_deep_cosmos_drift",
+      "qariId": 1
+    },
+    {
+      "sura": 67,
+      "startAyah": 1,
+      "endAyah": 4,
+      "tag": "short",
+      "backgroundId": "bg_vid_emerald_galaxy_drift",
+      "qariId": 0
+    },
+    {
+      "sura": 59,
+      "startAyah": 21,
+      "endAyah": 24,
+      "tag": "short",
+      "backgroundId": "bg_vid_alpine_fog_crests",
+      "qariId": 4
+    },
+    {
+      "sura": 24,
+      "startAyah": 35,
+      "endAyah": 35,
+      "tag": "short",
+      "backgroundId": "bg_vid_golden_cosmic_nebula",
+      "qariId": 1
+    },
+    {
+      "sura": 55,
+      "startAyah": 26,
+      "endAyah": 29,
+      "tag": "short",
+      "qariId": 0
+    },
+    {
+      "sura": 30,
+      "startAyah": 20,
+      "endAyah": 22,
+      "tag": "short",
+      "backgroundId": "bg_vid_clouds_blue_peaks",
+      "qariId": 4
+    },
+    {
+      "sura": 101,
+      "startAyah": 1,
+      "endAyah": 7,
+      "tag": "short",
+      "backgroundId": "bg_vid_dusk_peak_starlight",
+      "qariId": 1
+    },
+    {
+      "sura": 104,
+      "startAyah": 1,
+      "endAyah": 4,
+      "tag": "short",
+      "backgroundId": "bg_vid_misty_nocturnal_peaks",
+      "qariId": 0
+    },
+    {
+      "sura": 92,
+      "startAyah": 1,
+      "endAyah": 7,
+      "tag": "short",
+      "backgroundId": "bg_vid_moon_midnight_branches",
+      "qariId": 4
+    },
+    {
+      "sura": 6,
+      "startAyah": 12,
+      "endAyah": 12,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_leaves_breeze",
+      "qariId": 8
+    },
+    {
+      "sura": 6,
+      "startAyah": 54,
+      "endAyah": 54,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_forest_stream",
+      "qariId": 6
+    },
+    {
+      "sura": 7,
+      "startAyah": 156,
+      "endAyah": 156,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_cobalt_drifting_clouds",
+      "qariId": 9
+    },
+    {
+      "sura": 10,
+      "startAyah": 57,
+      "endAyah": 57,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_white_blossoms",
+      "qariId": 8
+    },
+    {
+      "sura": 10,
+      "startAyah": 62,
+      "endAyah": 64,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_emerald_aurora_ridge",
+      "qariId": 6
+    },
+    {
+      "sura": 11,
+      "startAyah": 90,
+      "endAyah": 90,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_golden_palm_silhouette",
+      "qariId": 9
+    },
+    {
+      "sura": 14,
+      "startAyah": 34,
+      "endAyah": 34,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_meadow_hills_clouds",
+      "qariId": 8
+    },
+    {
+      "sura": 15,
+      "startAyah": 49,
+      "endAyah": 50,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_sunbeams_dark_clouds",
+      "qariId": 6
+    },
+    {
+      "sura": 16,
+      "startAyah": 18,
+      "endAyah": 18,
+      "tag": "mercy",
+      "qariId": 9
+    },
+    {
+      "sura": 16,
+      "startAyah": 53,
+      "endAyah": 53,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_sunlight_leaves",
+      "qariId": 8
+    },
+    {
+      "sura": 16,
+      "startAyah": 97,
+      "endAyah": 97,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_cherry_blossom",
+      "qariId": 6
+    },
+    {
+      "sura": 19,
+      "startAyah": 96,
+      "endAyah": 96,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_emerald_clover_rain",
+      "qariId": 9
+    },
+    {
+      "sura": 20,
+      "startAyah": 82,
+      "endAyah": 82,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_wheat_breeze",
+      "qariId": 8
+    },
+    {
+      "sura": 21,
+      "startAyah": 107,
+      "endAyah": 107,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_mosque_above_clouds",
+      "qariId": 6
+    },
+    {
+      "sura": 24,
+      "startAyah": 22,
+      "endAyah": 22,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_deep_teal_ripples",
+      "qariId": 9
+    },
+    {
+      "sura": 25,
+      "startAyah": 70,
+      "endAyah": 70,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_shooting_star_sky",
+      "qariId": 8
+    },
+    {
+      "sura": 33,
+      "startAyah": 43,
+      "endAyah": 43,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_full_moon_haze",
+      "qariId": 6
+    },
+    {
+      "sura": 33,
+      "startAyah": 56,
+      "endAyah": 56,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_mosque_night_lights",
+      "qariId": 9
+    },
+    {
+      "sura": 35,
+      "startAyah": 2,
+      "endAyah": 2,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_sunlit_leaf_raindrops",
+      "qariId": 8
+    },
+    {
+      "sura": 36,
+      "startAyah": 58,
+      "endAyah": 58,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_winter_peak_mist",
+      "qariId": 6
+    },
+    {
+      "sura": 39,
+      "startAyah": 10,
+      "endAyah": 10,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_emerald_canyon_river",
+      "qariId": 9
+    },
+    {
+      "sura": 40,
+      "startAyah": 7,
+      "endAyah": 9,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_northern_lights_curtain",
+      "qariId": 8
+    },
+    {
+      "sura": 42,
+      "startAyah": 19,
+      "endAyah": 19,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_water_light_rays",
+      "qariId": 6
+    },
+    {
+      "sura": 42,
+      "startAyah": 25,
+      "endAyah": 25,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_raindrops_leaves",
+      "qariId": 9
+    },
+    {
+      "sura": 50,
+      "startAyah": 16,
+      "endAyah": 16,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_misty_creek",
+      "qariId": 8
+    },
+    {
+      "sura": 55,
+      "startAyah": 60,
+      "endAyah": 60,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_mirror_hills_lake",
+      "qariId": 6
+    },
+    {
+      "sura": 57,
+      "startAyah": 4,
+      "endAyah": 4,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_azure_cosmic_mist",
+      "qariId": 9
+    },
+    {
+      "sura": 76,
+      "startAyah": 11,
+      "endAyah": 12,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_emerald_dew_drops",
+      "qariId": 8
+    },
+    {
+      "sura": 85,
+      "startAyah": 11,
+      "endAyah": 11,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_forest_waterfall",
+      "qariId": 6
+    },
+    {
+      "sura": 3,
+      "startAyah": 133,
+      "endAyah": 135,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_grand_waterfall_mist",
+      "qariId": 9
+    },
+    {
+      "sura": 3,
+      "startAyah": 159,
+      "endAyah": 159,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_green_canyon_aerial",
+      "qariId": 8
+    },
+    {
+      "sura": 4,
+      "startAyah": 110,
+      "endAyah": 110,
+      "tag": "mercy",
+      "backgroundId": "bg_vid_rainy_botanical_drops",
+      "qariId": 6
+    },
+    {
+      "sura": 2,
+      "startAyah": 45,
+      "endAyah": 45,
+      "tag": "patience",
+      "backgroundId": "bg_vid_swiss_peaks_timelapse",
+      "qariId": 3
+    },
+    {
+      "sura": 2,
+      "startAyah": 152,
+      "endAyah": 153,
+      "tag": "patience",
+      "backgroundId": "bg_vid_valley_mosque",
+      "qariId": 2
+    },
+    {
+      "sura": 2,
+      "startAyah": 155,
+      "endAyah": 157,
+      "tag": "patience",
+      "backgroundId": "bg_vid_mist_pine_forest",
+      "qariId": 5
+    },
+    {
+      "sura": 2,
+      "startAyah": 216,
+      "endAyah": 216,
+      "tag": "patience",
+      "backgroundId": "bg_vid_obsidian_flowing_mist",
+      "qariId": 3
+    },
+    {
+      "sura": 3,
+      "startAyah": 173,
+      "endAyah": 173,
+      "tag": "patience",
+      "backgroundId": "bg_vid_desert_starry_sky",
+      "qariId": 2
+    },
+    {
+      "sura": 3,
+      "startAyah": 200,
+      "endAyah": 200,
+      "tag": "patience",
+      "backgroundId": "bg_vid_snowy_mountain_sunset",
+      "qariId": 5
+    },
+    {
+      "sura": 6,
+      "startAyah": 59,
+      "endAyah": 59,
+      "tag": "patience",
+      "backgroundId": "bg_vid_rainy_forest_boughs",
+      "qariId": 3
+    },
+    {
+      "sura": 8,
+      "startAyah": 46,
+      "endAyah": 46,
+      "tag": "patience",
+      "backgroundId": "bg_vid_highland_waterfall",
+      "qariId": 2
+    },
+    {
+      "sura": 9,
+      "startAyah": 40,
+      "endAyah": 40,
+      "tag": "patience",
+      "backgroundId": "bg_vid_alpine_snow_clouds",
+      "qariId": 5
+    },
+    {
+      "sura": 9,
+      "startAyah": 51,
+      "endAyah": 51,
+      "tag": "patience",
+      "backgroundId": "bg_vid_starry_forest_canopy",
+      "qariId": 3
+    },
+    {
+      "sura": 9,
+      "startAyah": 129,
+      "endAyah": 129,
+      "tag": "patience",
+      "backgroundId": "bg_vid_violet_emerald_aurora",
+      "qariId": 2
+    },
+    {
+      "sura": 10,
+      "startAyah": 109,
+      "endAyah": 109,
+      "tag": "patience",
+      "backgroundId": "bg_vid_flight_silver_clouds",
+      "qariId": 5
+    },
+    {
+      "sura": 11,
+      "startAyah": 114,
+      "endAyah": 115,
+      "tag": "patience",
+      "backgroundId": "bg_vid_rainy_forest",
+      "qariId": 3
+    },
+    {
+      "sura": 12,
+      "startAyah": 86,
+      "endAyah": 87,
+      "tag": "patience",
+      "backgroundId": "bg_vid_golden_autumn_sun",
+      "qariId": 2
+    },
+    {
+      "sura": 16,
+      "startAyah": 126,
+      "endAyah": 128,
+      "tag": "patience",
+      "backgroundId": "bg_vid_forest_sunflare_canopy",
+      "qariId": 5
+    },
+    {
+      "sura": 29,
+      "startAyah": 69,
+      "endAyah": 69,
+      "tag": "patience",
+      "backgroundId": "bg_vid_crystal_river_flow",
+      "qariId": 3
+    },
+    {
+      "sura": 31,
+      "startAyah": 17,
+      "endAyah": 17,
+      "tag": "patience",
+      "backgroundId": "bg_vid_canopy_breeze_sky",
+      "qariId": 2
+    },
+    {
+      "sura": 40,
+      "startAyah": 44,
+      "endAyah": 44,
+      "tag": "patience",
+      "backgroundId": "bg_vid_moon_winter_pines",
+      "qariId": 5
+    },
+    {
+      "sura": 42,
+      "startAyah": 43,
+      "endAyah": 43,
+      "tag": "patience",
+      "backgroundId": "bg_vid_snow_pine_forest",
+      "qariId": 3
+    },
+    {
+      "sura": 46,
+      "startAyah": 13,
+      "endAyah": 13,
+      "tag": "patience",
+      "backgroundId": "bg_vid_flight_above_clouds",
+      "qariId": 2
+    },
+    {
+      "sura": 51,
+      "startAyah": 56,
+      "endAyah": 58,
+      "tag": "patience",
+      "backgroundId": "bg_vid_distant_snow_horizon",
+      "qariId": 5
+    },
+    {
+      "sura": 52,
+      "startAyah": 48,
+      "endAyah": 49,
+      "tag": "patience",
+      "backgroundId": "bg_vid_aurora_mountain_valley",
+      "qariId": 3
+    },
+    {
+      "sura": 64,
+      "startAyah": 11,
+      "endAyah": 11,
+      "tag": "patience",
+      "backgroundId": "bg_vid_snowy_spruce_ridges",
+      "qariId": 2
+    },
+    {
+      "sura": 70,
+      "startAyah": 5,
+      "endAyah": 5,
+      "tag": "patience",
+      "backgroundId": "bg_vid_rugged_mountain_crest",
+      "qariId": 5
+    },
+    {
+      "sura": 73,
+      "startAyah": 8,
+      "endAyah": 10,
+      "tag": "patience",
+      "backgroundId": "bg_vid_night_fog_lights",
+      "qariId": 3
+    },
+    {
+      "sura": 41,
+      "startAyah": 30,
+      "endAyah": 30,
+      "tag": "patience",
+      "backgroundId": "bg_vid_misty_green_valleys",
+      "qariId": 2
+    },
+    {
+      "sura": 18,
+      "startAyah": 46,
+      "endAyah": 46,
+      "tag": "patience",
+      "backgroundId": "bg_vid_limestone_moss_cliffs",
+      "qariId": 5
+    },
+    {
+      "sura": 2,
+      "startAyah": 186,
+      "endAyah": 186,
+      "tag": "dua",
+      "backgroundId": "bg_vid_night_avenue_bokeh",
+      "qariId": 7
+    },
+    {
+      "sura": 2,
+      "startAyah": 201,
+      "endAyah": 201,
+      "tag": "dua",
+      "backgroundId": "bg_vid_crimson_sunset_waves",
+      "qariId": 11
+    },
+    {
+      "sura": 3,
+      "startAyah": 8,
+      "endAyah": 8,
+      "tag": "dua",
+      "qariId": 10
+    },
+    {
+      "sura": 3,
+      "startAyah": 16,
+      "endAyah": 16,
+      "tag": "dua",
+      "backgroundId": "bg_vid_full_moon_clouds",
+      "qariId": 7
+    },
+    {
+      "sura": 3,
+      "startAyah": 26,
+      "endAyah": 26,
+      "tag": "dua",
+      "backgroundId": "bg_vid_billowing_cumulus_sky",
+      "qariId": 11
+    },
+    {
+      "sura": 3,
+      "startAyah": 190,
+      "endAyah": 191,
+      "tag": "dua",
+      "backgroundId": "bg_vid_milky_way_silhouette",
+      "qariId": 10
+    },
+    {
+      "sura": 3,
+      "startAyah": 193,
+      "endAyah": 194,
+      "tag": "dua",
+      "backgroundId": "bg_vid_aurora_night_sky",
+      "qariId": 7
+    },
+    {
+      "sura": 6,
+      "startAyah": 162,
+      "endAyah": 163,
+      "tag": "dua",
+      "backgroundId": "bg_vid_violet_storm_clouds",
+      "qariId": 11
+    },
+    {
+      "sura": 7,
+      "startAyah": 23,
+      "endAyah": 23,
+      "tag": "dua",
+      "backgroundId": "bg_vid_tropical_palm_rain",
+      "qariId": 10
+    },
+    {
+      "sura": 7,
+      "startAyah": 126,
+      "endAyah": 126,
+      "tag": "dua",
+      "backgroundId": "bg_vid_moss_cliff_waterfall",
+      "qariId": 7
+    },
+    {
+      "sura": 11,
+      "startAyah": 88,
+      "endAyah": 88,
+      "tag": "dua",
+      "backgroundId": "bg_vid_canyon_rainbow_falls",
+      "qariId": 11
+    },
+    {
+      "sura": 14,
+      "startAyah": 40,
+      "endAyah": 41,
+      "tag": "dua",
+      "backgroundId": "bg_vid_mosque_golden_night",
+      "qariId": 10
+    },
+    {
+      "sura": 17,
+      "startAyah": 24,
+      "endAyah": 24,
+      "tag": "dua",
+      "qariId": 7
+    },
+    {
+      "sura": 17,
+      "startAyah": 80,
+      "endAyah": 80,
+      "tag": "dua",
+      "backgroundId": "bg_vid_sunlit_forest_mist",
+      "qariId": 11
+    },
+    {
+      "sura": 20,
+      "startAyah": 114,
+      "endAyah": 114,
+      "tag": "dua",
+      "qariId": 10
+    },
+    {
+      "sura": 21,
+      "startAyah": 83,
+      "endAyah": 83,
+      "tag": "dua",
+      "qariId": 7
+    },
+    {
+      "sura": 21,
+      "startAyah": 87,
+      "endAyah": 87,
+      "tag": "dua",
+      "backgroundId": "bg_vid_night_moonlit_ripples",
+      "qariId": 11
+    },
+    {
+      "sura": 21,
+      "startAyah": 89,
+      "endAyah": 89,
+      "tag": "dua",
+      "qariId": 10
+    },
+    {
+      "sura": 23,
+      "startAyah": 109,
+      "endAyah": 109,
+      "tag": "dua",
+      "backgroundId": "bg_vid_stars_calm_lake",
+      "qariId": 7
+    },
+    {
+      "sura": 23,
+      "startAyah": 118,
+      "endAyah": 118,
+      "tag": "dua",
+      "backgroundId": "bg_vid_twilight_water",
+      "qariId": 11
+    },
+    {
+      "sura": 25,
+      "startAyah": 65,
+      "endAyah": 66,
+      "tag": "dua",
+      "backgroundId": "bg_vid_cosmic_nebula",
+      "qariId": 10
+    },
+    {
+      "sura": 25,
+      "startAyah": 74,
+      "endAyah": 74,
+      "tag": "dua",
+      "backgroundId": "bg_vid_plumeria_blossoms",
+      "qariId": 7
+    },
+    {
+      "sura": 26,
+      "startAyah": 83,
+      "endAyah": 85,
+      "tag": "dua",
+      "qariId": 11
+    },
+    {
+      "sura": 27,
+      "startAyah": 19,
+      "endAyah": 19,
+      "tag": "dua",
+      "backgroundId": "bg_vid_emerald_mangrove_hills",
+      "qariId": 10
+    },
+    {
+      "sura": 28,
+      "startAyah": 16,
+      "endAyah": 16,
+      "tag": "dua",
+      "backgroundId": "bg_vid_rain_lake_ripples",
+      "qariId": 7
+    },
+    {
+      "sura": 28,
+      "startAyah": 24,
+      "endAyah": 24,
+      "tag": "dua",
+      "backgroundId": "bg_vid_crimson_rose_rain",
+      "qariId": 11
+    },
+    {
+      "sura": 40,
+      "startAyah": 60,
+      "endAyah": 60,
+      "tag": "dua",
+      "backgroundId": "bg_vid_night_lake_stars",
+      "qariId": 10
+    },
+    {
+      "sura": 46,
+      "startAyah": 15,
+      "endAyah": 15,
+      "tag": "dua",
+      "backgroundId": "bg_vid_emerald_moss_waterfall",
+      "qariId": 7
+    },
+    {
+      "sura": 59,
+      "startAyah": 10,
+      "endAyah": 10,
+      "tag": "dua",
+      "backgroundId": "bg_vid_emerald_coast_swells",
+      "qariId": 11
+    },
+    {
+      "sura": 60,
+      "startAyah": 4,
+      "endAyah": 5,
+      "tag": "dua",
+      "backgroundId": "bg_vid_flight_dusk_horizon",
+      "qariId": 10
+    },
+    {
+      "sura": 66,
+      "startAyah": 8,
+      "endAyah": 8,
+      "tag": "dua",
+      "backgroundId": "bg_vid_luminous_stars",
+      "qariId": 7
+    },
+    {
+      "sura": 71,
+      "startAyah": 28,
+      "endAyah": 28,
+      "tag": "dua",
+      "backgroundId": "bg_vid_volcanic_tide_foam",
+      "qariId": 11
+    }
+  ],
+  "verses": [
+    {
+      "sura": 94,
+      "startAyah": 5,
+      "endAyah": 6,
+      "qariId": 9
+    },
+    {
+      "sura": 2,
+      "startAyah": 286,
+      "endAyah": 286,
+      "qariId": 8
+    },
+    {
+      "sura": 13,
+      "startAyah": 28,
+      "endAyah": 28,
+      "qariId": 7
+    },
+    {
+      "sura": 14,
+      "startAyah": 7,
+      "endAyah": 7,
+      "qariId": 11
+    },
+    {
+      "sura": 2,
+      "startAyah": 152,
+      "endAyah": 152,
+      "qariId": 10
+    },
+    {
+      "sura": 39,
+      "startAyah": 53,
+      "endAyah": 53,
+      "qariId": 5
+    },
+    {
+      "sura": 2,
+      "startAyah": 255,
+      "endAyah": 255,
+      "qariId": 0
+    },
+    {
+      "sura": 65,
+      "startAyah": 3,
+      "endAyah": 3,
+      "qariId": 1
+    },
+    {
+      "sura": 2,
+      "startAyah": 153,
+      "endAyah": 153,
+      "qariId": 6
+    },
+    {
+      "sura": 2,
+      "startAyah": 186,
+      "endAyah": 186,
+      "qariId": 4
+    },
+    {
+      "sura": 2,
+      "startAyah": 201,
+      "endAyah": 201,
+      "qariId": 3
+    },
+    {
+      "sura": 3,
+      "startAyah": 8,
+      "endAyah": 8,
+      "qariId": 2
+    },
+    {
+      "sura": 3,
+      "startAyah": 139,
+      "endAyah": 139,
+      "qariId": 9
+    },
+    {
+      "sura": 3,
+      "startAyah": 173,
+      "endAyah": 173,
+      "qariId": 8
+    },
+    {
+      "sura": 3,
+      "startAyah": 200,
+      "endAyah": 200,
+      "qariId": 7
+    },
+    {
+      "sura": 6,
+      "startAyah": 54,
+      "endAyah": 54,
+      "qariId": 11
+    },
+    {
+      "sura": 6,
+      "startAyah": 162,
+      "endAyah": 162,
+      "qariId": 10
+    },
+    {
+      "sura": 7,
+      "startAyah": 23,
+      "endAyah": 23,
+      "qariId": 5
+    },
+    {
+      "sura": 7,
+      "startAyah": 156,
+      "endAyah": 156,
+      "qariId": 0
+    },
+    {
+      "sura": 8,
+      "startAyah": 46,
+      "endAyah": 46,
+      "qariId": 1
+    },
+    {
+      "sura": 9,
+      "startAyah": 40,
+      "endAyah": 40,
+      "qariId": 6
+    },
+    {
+      "sura": 9,
+      "startAyah": 51,
+      "endAyah": 51,
+      "qariId": 4
+    },
+    {
+      "sura": 9,
+      "startAyah": 129,
+      "endAyah": 129,
+      "qariId": 3
+    },
+    {
+      "sura": 10,
+      "startAyah": 57,
+      "endAyah": 57,
+      "qariId": 2
+    },
+    {
+      "sura": 11,
+      "startAyah": 88,
+      "endAyah": 88,
+      "qariId": 9
+    },
+    {
+      "sura": 11,
+      "startAyah": 114,
+      "endAyah": 114,
+      "qariId": 8
+    },
+    {
+      "sura": 12,
+      "startAyah": 86,
+      "endAyah": 86,
+      "qariId": 7
+    },
+    {
+      "sura": 12,
+      "startAyah": 87,
+      "endAyah": 87,
+      "qariId": 11
+    },
+    {
+      "sura": 14,
+      "startAyah": 40,
+      "endAyah": 40,
+      "qariId": 10
+    },
+    {
+      "sura": 16,
+      "startAyah": 53,
+      "endAyah": 53,
+      "qariId": 5
+    },
+    {
+      "sura": 16,
+      "startAyah": 97,
+      "endAyah": 97,
+      "qariId": 0
+    },
+    {
+      "sura": 16,
+      "startAyah": 128,
+      "endAyah": 128,
+      "qariId": 1
+    },
+    {
+      "sura": 17,
+      "startAyah": 24,
+      "endAyah": 24,
+      "qariId": 6
+    },
+    {
+      "sura": 17,
+      "startAyah": 80,
+      "endAyah": 80,
+      "qariId": 4
+    },
+    {
+      "sura": 18,
+      "startAyah": 10,
+      "endAyah": 10,
+      "qariId": 3
+    },
+    {
+      "sura": 18,
+      "startAyah": 46,
+      "endAyah": 46,
+      "qariId": 2
+    },
+    {
+      "sura": 20,
+      "startAyah": 25,
+      "endAyah": 26,
+      "qariId": 9
+    },
+    {
+      "sura": 20,
+      "startAyah": 114,
+      "endAyah": 114,
+      "qariId": 8
+    },
+    {
+      "sura": 21,
+      "startAyah": 87,
+      "endAyah": 87,
+      "qariId": 7
+    },
+    {
+      "sura": 23,
+      "startAyah": 118,
+      "endAyah": 118,
+      "qariId": 11
+    },
+    {
+      "sura": 25,
+      "startAyah": 63,
+      "endAyah": 63,
+      "qariId": 10
+    },
+    {
+      "sura": 25,
+      "startAyah": 74,
+      "endAyah": 74,
+      "qariId": 5
+    },
+    {
+      "sura": 28,
+      "startAyah": 24,
+      "endAyah": 24,
+      "qariId": 0
+    },
+    {
+      "sura": 29,
+      "startAyah": 69,
+      "endAyah": 69,
+      "qariId": 1
+    },
+    {
+      "sura": 31,
+      "startAyah": 17,
+      "endAyah": 17,
+      "qariId": 6
+    },
+    {
+      "sura": 33,
+      "startAyah": 56,
+      "endAyah": 56,
+      "qariId": 4
+    },
+    {
+      "sura": 39,
+      "startAyah": 10,
+      "endAyah": 10,
+      "qariId": 3
+    },
+    {
+      "sura": 40,
+      "startAyah": 44,
+      "endAyah": 44,
+      "qariId": 2
+    },
+    {
+      "sura": 40,
+      "startAyah": 60,
+      "endAyah": 60,
+      "qariId": 9
+    },
+    {
+      "sura": 42,
+      "startAyah": 19,
+      "endAyah": 19,
+      "qariId": 8
+    },
+    {
+      "sura": 49,
+      "startAyah": 10,
+      "endAyah": 10,
+      "qariId": 7
+    },
+    {
+      "sura": 49,
+      "startAyah": 13,
+      "endAyah": 13,
+      "qariId": 11
+    },
+    {
+      "sura": 50,
+      "startAyah": 16,
+      "endAyah": 16,
+      "qariId": 10
+    },
+    {
+      "sura": 55,
+      "startAyah": 60,
+      "endAyah": 60,
+      "qariId": 5
+    },
+    {
+      "sura": 59,
+      "startAyah": 18,
+      "endAyah": 18,
+      "qariId": 0
+    },
+    {
+      "sura": 67,
+      "startAyah": 2,
+      "endAyah": 2,
+      "qariId": 1
+    },
+    {
+      "sura": 73,
+      "startAyah": 8,
+      "endAyah": 8,
+      "qariId": 6
+    },
+    {
+      "sura": 93,
+      "startAyah": 3,
+      "endAyah": 5,
+      "qariId": 4
+    },
+    {
+      "sura": 103,
+      "startAyah": 1,
+      "endAyah": 3,
+      "qariId": 3
+    },
+    {
+      "sura": 112,
+      "startAyah": 1,
+      "endAyah": 4,
+      "qariId": 2
+    },
+    {
+      "sura": 2,
+      "startAyah": 45,
+      "endAyah": 45,
+      "qariId": 9
+    },
+    {
+      "sura": 2,
+      "startAyah": 197,
+      "endAyah": 197,
+      "qariId": 8
+    },
+    {
+      "sura": 2,
+      "startAyah": 216,
+      "endAyah": 216,
+      "qariId": 7
+    },
+    {
+      "sura": 3,
+      "startAyah": 16,
+      "endAyah": 16,
+      "qariId": 11
+    },
+    {
+      "sura": 3,
+      "startAyah": 134,
+      "endAyah": 134,
+      "qariId": 10
+    },
+    {
+      "sura": 3,
+      "startAyah": 159,
+      "endAyah": 159,
+      "qariId": 5
+    },
+    {
+      "sura": 3,
+      "startAyah": 191,
+      "endAyah": 191,
+      "qariId": 0
+    },
+    {
+      "sura": 4,
+      "startAyah": 110,
+      "endAyah": 110,
+      "qariId": 1
+    },
+    {
+      "sura": 6,
+      "startAyah": 12,
+      "endAyah": 12,
+      "qariId": 6
+    },
+    {
+      "sura": 6,
+      "startAyah": 59,
+      "endAyah": 59,
+      "qariId": 4
+    },
+    {
+      "sura": 7,
+      "startAyah": 126,
+      "endAyah": 126,
+      "qariId": 3
+    },
+    {
+      "sura": 10,
+      "startAyah": 62,
+      "endAyah": 64,
+      "qariId": 2
+    },
+    {
+      "sura": 11,
+      "startAyah": 90,
+      "endAyah": 90,
+      "qariId": 9
+    },
+    {
+      "sura": 14,
+      "startAyah": 34,
+      "endAyah": 34,
+      "qariId": 8
+    },
+    {
+      "sura": 15,
+      "startAyah": 49,
+      "endAyah": 50,
+      "qariId": 7
+    },
+    {
+      "sura": 16,
+      "startAyah": 18,
+      "endAyah": 18,
+      "qariId": 11
+    },
+    {
+      "sura": 19,
+      "startAyah": 96,
+      "endAyah": 96,
+      "qariId": 10
+    },
+    {
+      "sura": 20,
+      "startAyah": 82,
+      "endAyah": 82,
+      "qariId": 5
+    },
+    {
+      "sura": 21,
+      "startAyah": 83,
+      "endAyah": 83,
+      "qariId": 0
+    },
+    {
+      "sura": 21,
+      "startAyah": 107,
+      "endAyah": 107,
+      "qariId": 1
+    },
+    {
+      "sura": 24,
+      "startAyah": 22,
+      "endAyah": 22,
+      "qariId": 6
+    },
+    {
+      "sura": 24,
+      "startAyah": 35,
+      "endAyah": 35,
+      "qariId": 4
+    },
+    {
+      "sura": 25,
+      "startAyah": 70,
+      "endAyah": 70,
+      "qariId": 3
+    },
+    {
+      "sura": 27,
+      "startAyah": 19,
+      "endAyah": 19,
+      "qariId": 2
+    },
+    {
+      "sura": 33,
+      "startAyah": 43,
+      "endAyah": 43,
+      "qariId": 9
+    },
+    {
+      "sura": 35,
+      "startAyah": 2,
+      "endAyah": 2,
+      "qariId": 8
+    },
+    {
+      "sura": 36,
+      "startAyah": 58,
+      "endAyah": 58,
+      "qariId": 7
+    },
+    {
+      "sura": 41,
+      "startAyah": 30,
+      "endAyah": 30,
+      "qariId": 11
+    },
+    {
+      "sura": 42,
+      "startAyah": 25,
+      "endAyah": 25,
+      "qariId": 10
+    },
+    {
+      "sura": 46,
+      "startAyah": 13,
+      "endAyah": 13,
+      "qariId": 5
+    },
+    {
+      "sura": 46,
+      "startAyah": 15,
+      "endAyah": 15,
+      "qariId": 0
+    },
+    {
+      "sura": 57,
+      "startAyah": 4,
+      "endAyah": 4,
+      "qariId": 1
+    },
+    {
+      "sura": 59,
+      "startAyah": 10,
+      "endAyah": 10,
+      "qariId": 6
+    },
+    {
+      "sura": 64,
+      "startAyah": 11,
+      "endAyah": 11,
+      "qariId": 4
+    },
+    {
+      "sura": 66,
+      "startAyah": 8,
+      "endAyah": 8,
+      "qariId": 3
+    },
+    {
+      "sura": 70,
+      "startAyah": 5,
+      "endAyah": 5,
+      "qariId": 2
+    },
+    {
+      "sura": 89,
+      "startAyah": 27,
+      "endAyah": 30,
+      "qariId": 9
+    },
+    {
+      "sura": 96,
+      "startAyah": 1,
+      "endAyah": 5,
+      "qariId": 8
+    },
+    {
+      "sura": 97,
+      "startAyah": 1,
+      "endAyah": 5,
+      "qariId": 7
+    },
+    {
+      "sura": 114,
+      "startAyah": 1,
+      "endAyah": 6,
+      "qariId": 11
+    }
+  ]
+}

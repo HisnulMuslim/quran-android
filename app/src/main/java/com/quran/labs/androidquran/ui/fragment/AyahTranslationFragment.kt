@@ -28,6 +28,7 @@ import com.quran.labs.androidquran.ui.util.TranslationsSpinnerAdapter
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.view.InlineTranslationView
 import com.quran.labs.androidquran.view.QuranSpinner
+import com.quran.mobile.feature.translationview.R as TranslationViewR
 import com.quran.mobile.di.AyahActionFragmentProvider
 import com.quran.mobile.translation.model.LocalTranslation
 import kotlinx.coroutines.MainScope
@@ -183,7 +184,7 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
         quranSettings.isAppInDarkMode
 
     val selectedBgColor = ContextCompat.getColor(ctx, R.color.accent_color_dark)
-    val selectedStrokeColor = ContextCompat.getColor(ctx, R.color.translation_translator_color)
+    val selectedStrokeColor = ContextCompat.getColor(ctx, TranslationViewR.color.translation_translator_color)
     val unselectedBgColor = ContextCompat.getColor(ctx, R.color.secondary_dark_background)
     val unselectedStrokeColor = ContextCompat.getColor(ctx, R.color.continue_reading_card_stroke)
     val unselectedTextColor = ContextCompat.getColor(ctx, R.color.title_color)

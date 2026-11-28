@@ -171,6 +171,8 @@ dependencies {
   implementation(project(":feature:downloadmanager"))
   implementation(project(":feature:linebyline"))
   implementation(project(":feature:qarilist"))
+  implementation(project(":feature:sharestudio"))
+  implementation(project(":feature:translationview"))
 
   // android auto support
   implementation(project(":feature:autoquran"))

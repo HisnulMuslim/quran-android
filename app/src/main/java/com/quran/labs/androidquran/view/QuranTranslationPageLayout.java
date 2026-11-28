@@ -34,7 +34,7 @@ public class QuranTranslationPageLayout extends QuranPageLayout {
   @Override
   public void updateView(@NonNull QuranSettings quranSettings) {
     super.updateView(quranSettings);
-    translationView.refresh(quranSettings);
+    translationView.refresh();
   }
 
   @Override

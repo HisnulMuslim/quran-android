@@ -1,10 +1,10 @@
 package com.quran.labs.androidquran.ui.util
 
 import android.view.MotionEvent
-import com.quran.data.model.SuraAyah
 import com.quran.labs.androidquran.ui.helpers.AyahSelectedListener
+import com.quran.mobile.feature.translationview.TranslationSelectionController
 
-interface PageController {
+interface PageController : TranslationSelectionController {
   fun handleTouchEvent(
     event: MotionEvent,
     eventType: AyahSelectedListener.EventType,
@@ -12,9 +12,5 @@ interface PageController {
   ): Boolean
 
   fun handleRetryClicked()
-  fun onScrollChanged(y: Float)
-  fun handleLongPress(suraAyah: SuraAyah)
-  fun handleSingleTap(suraAyah: SuraAyah)
-  fun handleAyahRange(start: SuraAyah, end: SuraAyah)
-  fun endAyahMode()
+  fun handleLongPress(suraAyah: com.quran.data.model.SuraAyah)
 }

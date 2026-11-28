@@ -68,12 +68,12 @@ class ShareUtil @Inject internal constructor(private val quranDisplayData: Quran
           append("\n\n")
         }*/
 
-        ayahInfo.arabicText?.let {
+        ayahInfo.arabicText?.let { arabicText ->
           append(
             ArabicDatabaseUtils.getAyahWithoutBasmallah(
               ayahInfo.sura,
               ayahInfo.ayah,
-              ayahInfo.arabicText.trim()
+              arabicText.trim()
             )
           )
         }
@@ -208,9 +208,9 @@ class ShareUtil @Inject internal constructor(private val quranDisplayData: Quran
     translationNames: Array<LocalTranslation>
   ): String {
     return buildString {
-      ayahInfo.arabicText?.let {
+      ayahInfo.arabicText?.let { arabicText ->
         //append("{ ")
-        append(ArabicDatabaseUtils.getAyahWithoutBasmallah(ayahInfo.sura, ayahInfo.ayah, ayahInfo.arabicText.trim()))
+        append(ArabicDatabaseUtils.getAyahWithoutBasmallah(ayahInfo.sura, ayahInfo.ayah, arabicText.trim()))
         //append(" }")
         append("\n")
         append("[")

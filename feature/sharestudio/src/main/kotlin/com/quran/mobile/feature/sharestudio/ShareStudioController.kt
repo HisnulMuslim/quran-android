@@ -1,0 +1,1224 @@
+package com.quran.mobile.feature.sharestudio
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.result.ActivityResultLauncher
+import androidx.annotation.OptIn
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C as Media3C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.io.File
+import java.util.UUID
+
+internal data class SharePreviewRenderSignature(
+  val displayedCardData: AyahShareCardData,
+  val highlightRanges: List<IntRange>,
+  val selectedTheme: AyahCardTheme,
+  val selectedAspectRatio: AyahCardAspectRatio,
+  val backgroundMode: Int,
+  val isLiveVideoBackground: Boolean,
+  val selectedRemotePhotoId: String?,
+  val downloadedCloudPhoto: Bitmap?,
+  val loadingVideoThumbnail: Bitmap?,
+  val selectedArabicFont: AyahCardArabicFont,
+  val selectedTranslationFont: AyahCardTranslationFont,
+  val arabicColorScheme: AyahCardTextColorScheme,
+  val customArabicColorInt: Int,
+  val translationColorScheme: AyahCardTextColorScheme,
+  val customTranslationColorInt: Int,
+  val fontSizeScale: Float,
+  val showArabic: Boolean,
+  val showTranslation: Boolean,
+  val showFootnotes: Boolean,
+  val backgroundTint: Float,
+  val effectiveOverlayPhotoScale: Float
+)
+
+@Stable
+internal class ShareStudioController(
+  val context: Context,
+  val initialData: AyahShareCardData,
+  val isVideoMode: Boolean,
+  val initialQariId: Int?,
+  val initialBackgroundId: String?,
+  val scope: CoroutineScope,
+  val snackbarHostState: SnackbarHostState,
+  val hostDeps: ShareStudioDependencies,
+  val repository: RemoteBackgroundRepository,
+  private val activeStudioJobIdState: MutableState<String?>,
+  private val promptedExportNotifPermissionState: MutableState<Boolean>,
+  var onClose: () -> Unit
+) {
+  var notifPermissionLauncher: ActivityResultLauncher<String>? = null
+  var storagePermissionLauncher: ActivityResultLauncher<String>? = null
+
+  var activeData by mutableStateOf(initialData)
+  var surahAyahCount by mutableIntStateOf(hostDeps.getSurahAyahCount(initialData.startSura))
+  var showAyahRangeSheet by mutableStateOf(false)
+  var isUpdatingAyahRange by mutableStateOf(false)
+  var userToggledSync by mutableStateOf(false)
+  var draftRangeStart by mutableIntStateOf(initialData.startAyah.coerceAtLeast(1))
+  var draftRangeEnd by mutableIntStateOf(
+    if (initialData.endSura == initialData.startSura && initialData.endAyah >= initialData.startAyah) {
+      initialData.endAyah
+    } else {
+      initialData.startAyah.coerceAtLeast(1)
+    }
+  )
+
+  val isKn: Boolean
+    get() = activeData.isKannada || context.resources.configuration.locales[0]?.language == "kn"
+
+  private val isLowRamDevice: Boolean =
+    (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+  private val previewRenderWidthPx: Int = if (isLowRamDevice) 720 else 1080
+  private val imageExportWidthPx: Int = if (isLowRamDevice) 1080 else 1440
+
+  // Videos tab is default when Share as Video; Photos tab is default when Share as Image
+  var selectedTheme by mutableStateOf(AyahCardTheme.EMERALD)
+  var selectedAspectRatio by mutableStateOf(AyahCardAspectRatio.STORY)
+  var backgroundMode by mutableIntStateOf(if (isVideoMode) 2 else 1) // 0 = Colors, 1 = Photos, 2 = Videos
+  var selectedRemotePhotoItem by mutableStateOf<RemoteAyahBackgroundItem?>(null)
+  var downloadedCloudPhoto by mutableStateOf<Bitmap?>(null)
+  private var photoDownloadJob: Job? = null
+
+  var selectedRemoteVideoItem by mutableStateOf<RemoteAyahBackgroundItem?>(null)
+  var downloadedCloudVideoFile by mutableStateOf<File?>(null)
+  var loadingVideoThumbnail by mutableStateOf<Bitmap?>(null)
+  var isLoadingRemoteVideo by mutableStateOf(false)
+  var remoteVideoProgress by mutableStateOf<Int?>(null)
+  private var videoDownloadJob: Job? = null
+  var cloudSheetTab by mutableIntStateOf(if (isVideoMode) 1 else 0) // 0 = Photos, 1 = Videos
+
+  var selectedArabicFont by mutableStateOf(AyahCardArabicFont.UTHMANIC)
+  var selectedTranslationFont by mutableStateOf(AyahCardTranslationFont.SERIF)
+  var colorTarget by mutableStateOf(AyahCardTextColorTarget.ARABIC)
+  var arabicColorScheme by mutableStateOf(AyahCardTextColorScheme.THEME_DEFAULT)
+  var customArabicColorInt by mutableIntStateOf(android.graphics.Color.rgb(255, 217, 128))
+  var translationColorScheme by mutableStateOf(AyahCardTextColorScheme.THEME_DEFAULT)
+  var customTranslationColorInt by mutableIntStateOf(android.graphics.Color.WHITE)
+
+  var fontSizeScale by mutableFloatStateOf(1.0f)
+  var photoScale by mutableFloatStateOf(1.0f)
+  var backgroundTint by mutableFloatStateOf(0.5f)
+  var showArabic by mutableStateOf(initialData.arabicText.isNotBlank())
+  var showTranslation by mutableStateOf(initialData.translationText.isNotBlank())
+  var showFootnotes by mutableStateOf(false)
+  var captionMode by mutableStateOf(AyahShareCaptionMode.LINK_ONLY)
+
+  val hasMultiAyahSlides: Boolean
+    get() = activeData.ayahSlides.size > 1
+  var syncAyahWithAudio by mutableStateOf(isVideoMode && initialData.ayahSlides.size > 1)
+  var activePreviewSlideIndex by mutableIntStateOf(0)
+  var selectedVideoQuality by mutableStateOf(AyahVideoExportQuality.STANDARD_720P)
+  var videoResolutionFilter by mutableStateOf(RemoteVideoResolutionFilter.ALL)
+
+  var catalogItems by mutableStateOf<List<RemoteAyahBackgroundItem>>(emptyList())
+  val photoCatalogItems by derivedStateOf { catalogItems.filter { !it.isVideo } }
+  val videoCatalogItems by derivedStateOf { catalogItems.filter { it.isVideo } }
+  var isLoadingCatalog by mutableStateOf(false)
+  var isLoadingRemoteImage by mutableStateOf(false)
+  var downloadedPhotoIdSet by mutableStateOf<Set<String>>(emptySet())
+  var downloadedVideoIdSet by mutableStateOf<Set<String>>(emptySet())
+  val downloadedPhotoCatalogItems by derivedStateOf {
+    photoCatalogItems.filter { it.id in downloadedPhotoIdSet }
+  }
+  val downloadedVideoCatalogItems by derivedStateOf {
+    videoCatalogItems.filter { it.id in downloadedVideoIdSet }
+  }
+  val inlinePhotoCatalogItems by derivedStateOf {
+    buildInlineCatalogItems(downloadedPhotoCatalogItems, photoCatalogItems, selectedRemotePhotoItem?.id)
+  }
+  val inlineVideoCatalogItems by derivedStateOf {
+    buildInlineCatalogItems(downloadedVideoCatalogItems, videoCatalogItems, selectedRemoteVideoItem?.id)
+  }
+
+  var showCloudSheet by mutableStateOf(false)
+  var showColorPickerDialog by mutableStateOf(false)
+  var isFullScreenPreview by mutableStateOf(false)
+  var isExportingImage by mutableStateOf(false)
+  var imageExportActionIsSave by mutableStateOf(false)
+  var imageExportStatusText by mutableStateOf<String?>(null)
+  var imageExportProgressPercent by mutableStateOf<Int?>(null)
+
+  var activeStudioJobId: String?
+    get() = activeStudioJobIdState.value
+    set(value) {
+      activeStudioJobIdState.value = value
+    }
+
+  var promptedExportNotifPermission: Boolean
+    get() = promptedExportNotifPermissionState.value
+    set(value) {
+      promptedExportNotifPermissionState.value = value
+    }
+
+  var coordinatorState by mutableStateOf(VideoExportCoordinator.state.value)
+  val activeVideoJob: VideoExportJobState.Running?
+    get() = (coordinatorState as? VideoExportJobState.Running)?.takeIf {
+      it.jobId == activeStudioJobId && !it.isBackgrounded
+    }
+  val isAnyVideoExportRunning: Boolean
+    get() = coordinatorState is VideoExportJobState.Running
+  val isExporting: Boolean
+    get() = isExportingImage || activeVideoJob != null
+  val exportActionIsSave: Boolean
+    get() = activeVideoJob?.let {
+      it.action == VideoExportAction.SAVE_TO_PHOTOS_AND_ARCHIVE
+    } ?: imageExportActionIsSave
+  val exportStatusText: String?
+    get() = activeVideoJob?.statusText ?: imageExportStatusText
+  val exportProgressPercent: Int?
+    get() = activeVideoJob?.percent ?: imageExportProgressPercent
+
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val previewHandler = Handler(Looper.getMainLooper())
+
+  var isPlayingAudioPreview by mutableStateOf(false)
+  var isLoadingAudioPreview by mutableStateOf(false)
+  var isPreviewMuted by mutableStateOf(
+    SharePreviewPlaybackPolicy.shouldStartPreviewMuted(
+      context,
+      SharePreviewPlaybackPolicy.isSharePreviewMuted(context)
+    )
+  )
+  var userUnmutedInSession by mutableStateOf(false)
+  var isAudioCachedForSelectedQari by mutableStateOf(true)
+  var isLifecycleResumed by mutableStateOf(true)
+  var didAttemptInitialAutoPlay by mutableStateOf(false)
+  private var previewSessionToken: Int = 0
+  var previewAudioStatusText by mutableStateOf<String?>(null)
+  var previewAudioPercent by mutableStateOf<Int?>(null)
+  private var previewJob: Job? = null
+
+  val availableQaris: List<Pair<Int, String>> =
+    if (isVideoMode) AyahVideoExporter(context).getAvailableQaris() else emptyList()
+
+  var selectedQariId by mutableIntStateOf(
+    if (isVideoMode) {
+      initialQariId?.takeIf { id -> availableQaris.any { it.first == id } }
+        ?: AyahVideoExporter(context).getDefaultQariId()
+    } else {
+      0
+    }
+  )
+  val selectedQariName: String?
+    get() = availableQaris.firstOrNull { it.first == selectedQariId }?.second
+  var previewQariName by mutableStateOf<String?>(selectedQariName)
+  var mediaPlayer by mutableStateOf<ExoPlayer?>(null)
+
+  val targetEndAyah: Int
+    get() = if (activeData.endSura == activeData.startSura && activeData.endAyah >= activeData.startAyah) {
+      activeData.endAyah
+    } else {
+      activeData.startAyah
+    }
+
+  val ayahListPairs: List<Pair<Int, Int>>
+    get() = activeData.ayahSlides.map { it.sura to it.ayah }
+
+  var highlightWordWithAudio by mutableStateOf(true)
+  val reciterSupportsWordHighlight by derivedStateOf {
+    isVideoMode && hostDeps.supportsWordHighlight(selectedQariId)
+  }
+  val effectiveHighlightWords: Boolean
+    get() = isVideoMode && highlightWordWithAudio && reciterSupportsWordHighlight
+
+  var activePreviewCues by mutableStateOf<List<AyahVideoExporter.AyahAudioCue>>(emptyList())
+  var previewSlidePlans by mutableStateOf<List<AyahVideoExporter.ExportSlidePlan>>(emptyList())
+  var activePreviewHighlightRanges by mutableStateOf<List<IntRange>>(emptyList())
+
+  val isLiveVideoBackground: Boolean
+    get() = isVideoMode && backgroundMode == 2 && downloadedCloudVideoFile != null
+
+  val activePhotoBitmap: Bitmap?
+    get() = when {
+      backgroundMode == 0 -> null
+      backgroundMode == 2 -> if (downloadedCloudVideoFile == null) loadingVideoThumbnail else null
+      else -> downloadedCloudPhoto
+    }
+
+  val displayedCardData by derivedStateOf {
+    if (isVideoMode && syncAyahWithAudio && activeData.ayahSlides.isNotEmpty()) {
+      activeData.ayahSlides[activePreviewSlideIndex.coerceIn(0, activeData.ayahSlides.lastIndex)].toCardData(isKn)
+    } else {
+      activeData
+    }
+  }
+
+  val activeColorScheme: AyahCardTextColorScheme
+    get() = if (colorTarget == AyahCardTextColorTarget.ARABIC) {
+      arabicColorScheme
+    } else {
+      translationColorScheme
+    }
+
+  val effectiveOverlayPhotoScale: Float
+    get() = if (isLiveVideoBackground) 1.0f else photoScale
+
+  var previewBitmap by mutableStateOf<Bitmap?>(null)
+  var renderedPreviewSlideKey by mutableStateOf("")
+
+  suspend fun loadRecommendedQuality() {
+    if (isVideoMode) {
+      selectedVideoQuality = withContext(Dispatchers.IO) {
+        AyahVideoExporter(context).recommendedExportQuality()
+      }
+    }
+  }
+
+  suspend fun collectExportEvents() {
+    val restoredId = activeStudioJobId
+    if (restoredId != null && !VideoExportCoordinator.isJobActiveOrQueued(restoredId)) {
+      activeStudioJobId = null
+    }
+    VideoExportCoordinator.events.collect { event ->
+      when (event) {
+        is VideoExportEvent.Completed -> {
+          if (event.jobId == activeStudioJobId) {
+            activeStudioJobId = null
+            if (!event.wasBackgrounded) {
+              if (event.action == VideoExportAction.SHARE_AND_ARCHIVE) {
+                val sendIntent = GeneratedVideoLibrary.buildShareIntent(
+                  context = context,
+                  item = event.item,
+                  captionText = event.shareCaptionText
+                )
+                if (sendIntent != null) {
+                  context.startActivity(
+                    Intent.createChooser(sendIntent, context.getString(R.string.share_video_title))
+                  )
+                } else {
+                  snackbarHostState.showSnackbar(
+                    context.getString(R.string.share_error_share_reason, "missing file")
+                  )
+                }
+              } else if (event.action == VideoExportAction.SAVE_TO_PHOTOS_AND_ARCHIVE) {
+                val msgRes = if (event.savedToPhotos) {
+                  R.string.share_gallery_saved_and_archived
+                } else {
+                  R.string.share_error_save
+                }
+                snackbarHostState.showSnackbar(context.getString(msgRes))
+              }
+            }
+          }
+        }
+        is VideoExportEvent.Failed -> {
+          if (event.jobId == activeStudioJobId) {
+            activeStudioJobId = null
+            if (!event.wasBackgrounded) {
+              snackbarHostState.showSnackbar(
+                context.getString(
+                  if (event.action == VideoExportAction.SAVE_TO_PHOTOS_AND_ARCHIVE) {
+                    R.string.share_error_save_reason
+                  } else {
+                    R.string.share_error_create_video_reason
+                  },
+                  event.message
+                )
+              )
+            }
+          }
+        }
+        is VideoExportEvent.Cancelled -> {
+          if (event.jobId == activeStudioJobId) {
+            activeStudioJobId = null
+            snackbarHostState.showSnackbar(context.getString(R.string.share_export_cancelled))
+          }
+        }
+      }
+    }
+  }
+
+  suspend fun refreshDownloadedPhotoIds() {
+    downloadedPhotoIdSet = repository.filterCachedPhotoIds(photoCatalogItems)
+  }
+
+  suspend fun refreshDownloadedVideoIds() {
+    downloadedVideoIdSet = repository.filterCachedVideoIds(videoCatalogItems)
+  }
+
+  suspend fun loadCatalog() {
+    suspend fun applyCatalog(items: List<RemoteAyahBackgroundItem>) {
+      catalogItems = items
+      val cachedPhotos = repository.filterCachedPhotoIds(items)
+      val cachedVideos = repository.filterCachedVideoIds(items)
+      downloadedPhotoIdSet = cachedPhotos
+      downloadedVideoIdSet = cachedVideos
+      if (isVideoMode && backgroundMode == 2 && selectedRemoteVideoItem == null) {
+        val preferred = initialBackgroundId?.let { id -> items.firstOrNull { it.isVideo && it.id == id } }
+        val targetVideo = preferred
+          ?: items.firstOrNull { it.isVideo && it.id in cachedVideos }
+          ?: items.firstOrNull { it.isVideo }
+        targetVideo?.let { selectCloudVideoItem(it) }
+      } else if (backgroundMode == 1 && selectedRemotePhotoItem == null) {
+        val preferred = initialBackgroundId?.let { id -> items.firstOrNull { !it.isVideo && it.id == id } }
+        val targetPhoto = preferred
+          ?: items.firstOrNull { !it.isVideo && it.id in cachedPhotos }
+          ?: items.firstOrNull { !it.isVideo }
+        targetPhoto?.let { selectCloudPhotoItem(it) }
+      }
+    }
+
+    isLoadingCatalog = true
+    val cached = repository.cachedCatalogItems()
+    if (cached.isNotEmpty()) {
+      applyCatalog(cached)
+    }
+    val fetched = runCatching { repository.fetchCatalog() }.getOrDefault(emptyList())
+    if (fetched.isNotEmpty()) {
+      applyCatalog(fetched)
+    }
+    isLoadingCatalog = false
+  }
+
+  fun buildPreviewRenderSignature(): SharePreviewRenderSignature {
+    return SharePreviewRenderSignature(
+      displayedCardData = displayedCardData,
+      highlightRanges = activePreviewHighlightRanges,
+      selectedTheme = selectedTheme,
+      selectedAspectRatio = selectedAspectRatio,
+      backgroundMode = backgroundMode,
+      isLiveVideoBackground = isLiveVideoBackground,
+      selectedRemotePhotoId = selectedRemotePhotoItem?.id,
+      downloadedCloudPhoto = downloadedCloudPhoto,
+      loadingVideoThumbnail = loadingVideoThumbnail,
+      selectedArabicFont = selectedArabicFont,
+      selectedTranslationFont = selectedTranslationFont,
+      arabicColorScheme = arabicColorScheme,
+      customArabicColorInt = customArabicColorInt,
+      translationColorScheme = translationColorScheme,
+      customTranslationColorInt = customTranslationColorInt,
+      fontSizeScale = fontSizeScale,
+      showArabic = showArabic,
+      showTranslation = showTranslation,
+      showFootnotes = showFootnotes,
+      backgroundTint = backgroundTint,
+      effectiveOverlayPhotoScale = effectiveOverlayPhotoScale
+    )
+  }
+
+  suspend fun renderPreviewBitmap(sig: SharePreviewRenderSignature) {
+    val photoBmp = when {
+      sig.backgroundMode == 0 -> null
+      sig.backgroundMode == 2 -> if (sig.isLiveVideoBackground) null else sig.loadingVideoThumbnail
+      else -> sig.downloadedCloudPhoto
+    }
+    val rendered = withContext(Dispatchers.Default) {
+      try {
+        AyahCardBitmapRenderer.render(
+          context = context,
+          data = sig.displayedCardData,
+          theme = sig.selectedTheme,
+          aspectRatio = sig.selectedAspectRatio,
+          arabicFont = sig.selectedArabicFont,
+          translationFont = sig.selectedTranslationFont,
+          textColorScheme = sig.arabicColorScheme,
+          customArabicColor = sig.customArabicColorInt,
+          translationTextColorScheme = sig.translationColorScheme,
+          customTranslationColor = sig.customTranslationColorInt,
+          fontSizeScale = sig.fontSizeScale,
+          showArabic = sig.showArabic,
+          showTranslation = sig.showTranslation,
+          showFootnotes = sig.showFootnotes,
+          photoBackground = photoBmp?.takeIf { !it.isRecycled },
+          photoScale = sig.effectiveOverlayPhotoScale,
+          transparentBackground = sig.isLiveVideoBackground,
+          backgroundTint = sig.backgroundTint,
+          cardWidthPx = previewRenderWidthPx,
+          highlightCharRanges = sig.highlightRanges
+        )
+      } catch (t: Throwable) {
+        if (t is CancellationException) throw t
+        Timber.e(t, "Failed to render preview bitmap")
+        null
+      }
+    }
+    if (rendered != null) {
+      previewBitmap = rendered
+      renderedPreviewSlideKey =
+        "${sig.displayedCardData.startSura}:${sig.displayedCardData.startAyah}:${sig.displayedCardData.endAyah}"
+    }
+  }
+
+  suspend fun rebuildPreviewSlidePlans() {
+    activePreviewHighlightRanges = emptyList()
+    if (activePreviewCues.isEmpty()) {
+      previewSlidePlans = emptyList()
+      return
+    }
+    val plans = withContext(Dispatchers.IO) {
+      AyahVideoExporter(context).buildExportSlidePlans(
+        resolvedCues = activePreviewCues,
+        cardData = activeData,
+        isKannada = isKn,
+        syncMultiAyahSlides = syncAyahWithAudio,
+        highlightWords = effectiveHighlightWords,
+        qariId = selectedQariId
+      )
+    }
+    previewSlidePlans = plans
+  }
+
+  suspend fun checkAudioEligibilityAndAutoPlay() {
+    if (!isVideoMode || activeData.startSura <= 0 || activeData.startAyah <= 0) return
+    val eligibility = withContext(Dispatchers.IO) {
+      AyahVideoExporter(context).checkPreviewAudioEligibility(
+        sura = activeData.startSura,
+        startAyah = activeData.startAyah,
+        endAyah = targetEndAyah,
+        qariId = selectedQariId,
+        ayahList = ayahListPairs
+      )
+    }
+    isAudioCachedForSelectedQari = eligibility.isCachedLocally
+    if (!didAttemptInitialAutoPlay && isLifecycleResumed && !isExporting) {
+      didAttemptInitialAutoPlay = true
+      if (eligibility.canAutoPlay && !isPlayingAudioPreview && !isLoadingAudioPreview) {
+        startAudioPreview(isAutoPlay = true)
+      }
+    }
+  }
+
+  fun onQariSelected(qId: Int, qName: String) {
+    if (selectedQariId == qId) return
+    val wasActive = isPlayingAudioPreview || isLoadingAudioPreview
+    stopAudioPreview()
+    selectedQariId = qId
+    previewQariName = qName
+    scope.launch {
+      val eligibility = withContext(Dispatchers.IO) {
+        AyahVideoExporter(context).checkPreviewAudioEligibility(
+          sura = activeData.startSura,
+          startAyah = activeData.startAyah,
+          endAyah = targetEndAyah,
+          qariId = qId,
+          ayahList = ayahListPairs
+        )
+      }
+      if (selectedQariId == qId) {
+        isAudioCachedForSelectedQari = eligibility.isCachedLocally
+        if (wasActive) {
+          startAudioPreview(isAutoPlay = false)
+        } else if (eligibility.canAutoPlay && isLifecycleResumed && !isExporting) {
+          startAudioPreview(isAutoPlay = true)
+        }
+      }
+    }
+  }
+
+  fun selectBackgroundMode(newMode: Int) {
+    backgroundMode = newMode
+    if (newMode == 1 && selectedRemotePhotoItem == null) {
+      (downloadedPhotoCatalogItems.firstOrNull() ?: photoCatalogItems.firstOrNull())?.let {
+        selectCloudPhotoItem(it)
+      }
+    } else if (newMode == 2 && selectedRemoteVideoItem == null) {
+      (downloadedVideoCatalogItems.firstOrNull() ?: videoCatalogItems.firstOrNull())?.let {
+        selectCloudVideoItem(it)
+      }
+    }
+  }
+
+  fun selectCloudPhotoItem(item: RemoteAyahBackgroundItem) {
+    if (item.imageUrl.isBlank()) return
+    selectedRemotePhotoItem = item
+    backgroundMode = 1
+    photoScale = 1.0f
+
+    val cacheKey = "full_${item.id}"
+    photoDownloadJob?.cancel()
+    if (!repository.hasCachedImage(cacheKey)) {
+      downloadedCloudPhoto = null
+    }
+    isLoadingRemoteImage = true
+    photoDownloadJob = scope.launch {
+      try {
+        val fullBmp = repository.loadImage(url = item.imageUrl, cacheKey = cacheKey)
+        if (selectedRemotePhotoItem?.id == item.id) {
+          if (fullBmp != null) {
+            downloadedCloudPhoto = fullBmp
+          } else {
+            selectedRemotePhotoItem = null
+            snackbarHostState.showSnackbar(context.getString(R.string.share_error_bg_photo))
+          }
+        }
+      } catch (_: CancellationException) {
+        // User selected another photo
+      } finally {
+        if (selectedRemotePhotoItem?.id == item.id) {
+          isLoadingRemoteImage = false
+        }
+      }
+    }
+  }
+
+  fun selectCloudVideoItem(item: RemoteAyahBackgroundItem) {
+    val videoUrl = item.videoUrl ?: return
+    selectedRemoteVideoItem = item
+    backgroundMode = 2
+    photoScale = 1.0f
+
+    val cacheKey = "vid_${item.id}"
+    val existing = repository.getCachedVideoFile(cacheKey)
+    videoDownloadJob?.cancel()
+    if (existing != null) {
+      downloadedCloudVideoFile = existing
+      loadingVideoThumbnail = null
+      isLoadingRemoteVideo = false
+      remoteVideoProgress = null
+      return
+    }
+
+    downloadedCloudVideoFile = null
+    isLoadingRemoteVideo = true
+    remoteVideoProgress = 0
+    videoDownloadJob = scope.launch {
+      try {
+        val thumbJob = launch {
+          loadingVideoThumbnail = runCatching {
+            repository.loadImage(url = item.thumbnailUrl, cacheKey = "thumb_${item.id}")
+          }.getOrNull()
+        }
+        val downloaded = repository.loadVideo(url = videoUrl, cacheKey = cacheKey) { pct ->
+          mainHandler.post {
+            if (selectedRemoteVideoItem?.id == item.id) {
+              remoteVideoProgress = pct
+            }
+          }
+        }
+        thumbJob.join()
+        if (selectedRemoteVideoItem?.id == item.id) {
+          if (downloaded != null) {
+            downloadedCloudVideoFile = downloaded
+          } else {
+            selectedRemoteVideoItem = null
+            snackbarHostState.showSnackbar(context.getString(R.string.share_error_bg_video))
+          }
+        }
+      } catch (_: CancellationException) {
+        // User selected another item
+      } finally {
+        if (selectedRemoteVideoItem?.id == item.id) {
+          isLoadingRemoteVideo = false
+          remoteVideoProgress = null
+        }
+      }
+    }
+  }
+
+  fun stopAudioPreview() {
+    previewSessionToken++
+    previewJob?.cancel()
+    previewJob = null
+    previewHandler.removeCallbacksAndMessages(null)
+    try {
+      mediaPlayer?.stop()
+    } catch (_: Exception) {
+    }
+    mediaPlayer?.release()
+    mediaPlayer = null
+    isPlayingAudioPreview = false
+    isLoadingAudioPreview = false
+    previewAudioStatusText = null
+    previewAudioPercent = null
+    activePreviewSlideIndex = 0
+    activePreviewCues = emptyList()
+    previewSlidePlans = emptyList()
+    activePreviewHighlightRanges = emptyList()
+  }
+
+  @OptIn(UnstableApi::class)
+  private suspend fun playPartWithCueTracking(
+    partIndex: Int,
+    part: AyahVideoExporter.AudioTrackPart,
+    cues: List<AyahVideoExporter.AyahAudioCue>,
+    partCumulativeOffsetMs: Long,
+    sessionToken: Int
+  ) {
+    if (previewSessionToken != sessionToken) return
+    val extractorsFactory = withContext(Dispatchers.IO) {
+      MpegPrecisionAudio.createExtractorsFactory(part.file)
+    }
+    if (previewSessionToken != sessionToken) return
+
+    val player = ExoPlayer.Builder(context.applicationContext)
+      .setAudioAttributes(
+        Media3AudioAttributes.Builder()
+          .setUsage(Media3C.USAGE_MEDIA)
+          .setContentType(Media3C.AUDIO_CONTENT_TYPE_SPEECH)
+          .build(),
+        false
+      )
+      .build()
+    mediaPlayer?.let { old ->
+      runCatching { old.stop() }
+      runCatching { old.release() }
+    }
+    mediaPlayer = player
+
+    var listener: Player.Listener? = null
+    try {
+      val cuesInPart = cues.withIndex().filter { it.value.partIndex == partIndex }
+      if (cuesInPart.size == 1 && activeData.ayahSlides.isNotEmpty()) {
+        val cue = cuesInPart[0].value
+        val slideIdx = activeData.ayahSlides.indexOfFirst { it.sura == cue.sura && it.ayah == cue.ayah }
+          .takeIf { it >= 0 } ?: cuesInPart[0].index
+        activePreviewSlideIndex = slideIdx.coerceIn(0, activeData.ayahSlides.lastIndex)
+      }
+
+      var completed = false
+      val startSeek = part.startMs.coerceAtLeast(0L)
+      val mediaSource = ProgressiveMediaSource.Factory(
+        DefaultDataSource.Factory(context.applicationContext),
+        extractorsFactory
+      ).createMediaSource(MediaItem.fromUri(Uri.fromFile(part.file)))
+
+      val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+          if (playbackState == Player.STATE_ENDED) {
+            completed = true
+          }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+          completed = true
+        }
+      }
+      listener = playerListener
+      player.addListener(playerListener)
+      player.volume = if (isPreviewMuted) 0f else 1f
+      player.setMediaSource(mediaSource, startSeek)
+      player.prepare()
+      player.playWhenReady = true
+
+      while (!completed && mediaPlayer === player && previewSessionToken == sessionToken) {
+        val state = player.playbackState
+        val posMs = runCatching { player.currentPosition.coerceAtLeast(startSeek) }.getOrDefault(startSeek)
+        if (state == Player.STATE_READY && part.endMs != Long.MAX_VALUE && posMs >= part.endMs) {
+          break
+        }
+        val relMs = partCumulativeOffsetMs + maxOf(0L, posMs - part.startMs)
+        if (cuesInPart.size > 1 && activeData.ayahSlides.isNotEmpty() && state == Player.STATE_READY) {
+          val cueIdx = findCueIndexAt(cues, relMs)
+          val cue = cues[cueIdx]
+          val slideIdx = activeData.ayahSlides.indexOfFirst { it.sura == cue.sura && it.ayah == cue.ayah }
+            .takeIf { it >= 0 } ?: cueIdx
+          val clamped = slideIdx.coerceIn(0, activeData.ayahSlides.lastIndex)
+          if (activePreviewSlideIndex != clamped) {
+            activePreviewSlideIndex = clamped
+          }
+        }
+        val nextHighlightRanges = if (effectiveHighlightWords && state == Player.STATE_READY) {
+          findExportPlanAt(previewSlidePlans, relMs)?.highlightCharRanges ?: emptyList()
+        } else {
+          emptyList()
+        }
+        if (activePreviewHighlightRanges != nextHighlightRanges) {
+          activePreviewHighlightRanges = nextHighlightRanges
+        }
+        delay(45L)
+      }
+    } finally {
+      activePreviewHighlightRanges = emptyList()
+      listener?.let { runCatching { player.removeListener(it) } }
+      if (mediaPlayer === player) {
+        runCatching { player.stop() }
+        runCatching { player.release() }
+        mediaPlayer = null
+      } else {
+        runCatching { player.release() }
+      }
+    }
+  }
+
+  fun startAudioPreview(isAutoPlay: Boolean = false) {
+    if (activeData.startSura <= 0 || activeData.startAyah <= 0 || isExporting) return
+    stopAudioPreview()
+    val sessionToken = previewSessionToken
+    isLoadingAudioPreview = true
+    previewAudioPercent = null
+    previewAudioStatusText = if (isAutoPlay) null else context.getString(R.string.share_loading_audio)
+    activePreviewSlideIndex = 0
+    previewJob = scope.launch {
+      try {
+        val segment = try {
+          withContext(Dispatchers.IO) {
+            AyahVideoExporter(context).resolveAudioForAyah(
+              sura = activeData.startSura,
+              startAyah = activeData.startAyah,
+              endAyah = targetEndAyah,
+              qariId = selectedQariId,
+              ayahList = ayahListPairs
+            ) { p ->
+              if (!isAutoPlay && previewSessionToken == sessionToken) {
+                previewHandler.post {
+                  if (previewSessionToken == sessionToken) {
+                    previewAudioStatusText = p.statusText
+                    previewAudioPercent = p.percent
+                  }
+                }
+              }
+            }
+          }
+        } finally {
+          previewHandler.removeCallbacksAndMessages(null)
+          if (previewSessionToken == sessionToken) {
+            isLoadingAudioPreview = false
+            previewAudioStatusText = null
+            previewAudioPercent = null
+          }
+        }
+
+        if (previewSessionToken != sessionToken) return@launch
+        isAudioCachedForSelectedQari = true
+        previewQariName = segment.qariName
+        activePreviewCues = segment.ayahCues
+        previewSlidePlans = withContext(Dispatchers.IO) {
+          AyahVideoExporter(context).buildExportSlidePlans(
+            resolvedCues = segment.ayahCues,
+            cardData = activeData,
+            isKannada = isKn,
+            syncMultiAyahSlides = syncAyahWithAudio,
+            highlightWords = effectiveHighlightWords,
+            qariId = selectedQariId
+          )
+        }
+        isPlayingAudioPreview = true
+        val parts = segment.parts.ifEmpty {
+          listOf(AyahVideoExporter.AudioTrackPart(segment.file, segment.startMs, segment.endMs))
+        }
+        var partCumulativeOffsetMs = 0L
+        for (partIdx in parts.indices) {
+          if (previewSessionToken != sessionToken) break
+          val part = parts[partIdx]
+          playPartWithCueTracking(partIdx, part, segment.ayahCues, partCumulativeOffsetMs, sessionToken)
+          val cuesInPart = segment.ayahCues.filter { it.partIndex == partIdx }
+          val lastEnd = cuesInPart.lastOrNull()?.relativeEndMs
+          if (lastEnd != null && lastEnd != Long.MAX_VALUE) {
+            partCumulativeOffsetMs = lastEnd
+          }
+        }
+        if (previewSessionToken == sessionToken) {
+          stopAudioPreview()
+        }
+      } catch (_: CancellationException) {
+        // Ignore user-initiated cancellation
+      } catch (e: Exception) {
+        if (previewSessionToken != sessionToken) return@launch
+        stopAudioPreview()
+        if (isAutoPlay) {
+          Timber.d(e, "Skipped auto-play audio preview")
+        } else {
+          Timber.e(e, "Failed to load audio preview")
+          snackbarHostState.showSnackbar(
+            context.getString(R.string.share_error_audio_preview_reason, e.message ?: "error")
+          )
+        }
+      }
+    }
+  }
+
+  fun unmutePreviewExplicitly() {
+    isPreviewMuted = false
+    userUnmutedInSession = true
+    SharePreviewPlaybackPolicy.setSharePreviewMuted(context, false)
+  }
+
+  fun toggleAudioPreview() {
+    if (isPlayingAudioPreview && isPreviewMuted) {
+      unmutePreviewExplicitly()
+      return
+    }
+    if (isPlayingAudioPreview || isLoadingAudioPreview) {
+      stopAudioPreview()
+      return
+    }
+    unmutePreviewExplicitly()
+    startAudioPreview(isAutoPlay = false)
+  }
+
+  fun togglePreviewMute() {
+    val nextMuted = !isPreviewMuted
+    isPreviewMuted = nextMuted
+    userUnmutedInSession = !nextMuted
+    SharePreviewPlaybackPolicy.setSharePreviewMuted(context, nextMuted)
+    if (!nextMuted && !isPlayingAudioPreview && !isLoadingAudioPreview && isVideoMode && !isExporting) {
+      startAudioPreview(isAutoPlay = false)
+    }
+  }
+
+  fun openAyahRangeSheet() {
+    draftRangeStart = activeData.startAyah.coerceIn(1, surahAyahCount.coerceAtLeast(1))
+    draftRangeEnd = targetEndAyah.coerceIn(draftRangeStart, surahAyahCount.coerceAtLeast(1))
+    showAyahRangeSheet = true
+  }
+
+  fun applyDraftAyahRange(startAyah: Int, endAyah: Int) {
+    if (isUpdatingAyahRange || isExporting) return
+    val maxAyah = surahAyahCount.coerceAtLeast(1)
+    val safeStart = startAyah.coerceIn(1, maxAyah)
+    val safeEnd = endAyah.coerceIn(safeStart, maxAyah)
+    if (safeStart == activeData.startAyah && safeEnd == targetEndAyah) {
+      showAyahRangeSheet = false
+      return
+    }
+    val wasAudioActive = isPlayingAudioPreview || isLoadingAudioPreview
+    stopAudioPreview()
+    isUpdatingAyahRange = true
+    scope.launch {
+      try {
+        val reloaded = hostDeps.loadAyahRangeCardData(
+          context = context,
+          sura = activeData.startSura,
+          startAyah = safeStart,
+          endAyah = safeEnd
+        )
+        if (reloaded != null) {
+          activeData = reloaded
+          surahAyahCount = hostDeps.getSurahAyahCount(reloaded.startSura)
+          activePreviewSlideIndex = 0
+          if (!userToggledSync) {
+            syncAyahWithAudio = isVideoMode && reloaded.ayahSlides.size > 1
+          }
+          if (reloaded.translationText.isBlank() && reloaded.arabicText.isNotBlank()) {
+            showTranslation = false
+            showArabic = true
+          }
+          showAyahRangeSheet = false
+          if (isVideoMode && !isExporting && wasAudioActive) {
+            startAudioPreview(isAutoPlay = false)
+          }
+        }
+      } finally {
+        isUpdatingAyahRange = false
+      }
+    }
+  }
+
+  private fun renderCardBitmap(
+    cardData: AyahShareCardData,
+    widthPx: Int,
+    photoBg: Bitmap?,
+    transparentBg: Boolean,
+    heightPxOverride: Int? = null,
+    highlightCharRanges: List<IntRange> = emptyList()
+  ): Bitmap {
+    return AyahCardBitmapRenderer.render(
+      context = context,
+      data = cardData,
+      theme = selectedTheme,
+      aspectRatio = selectedAspectRatio,
+      arabicFont = selectedArabicFont,
+      translationFont = selectedTranslationFont,
+      textColorScheme = arabicColorScheme,
+      customArabicColor = customArabicColorInt,
+      translationTextColorScheme = translationColorScheme,
+      customTranslationColor = customTranslationColorInt,
+      fontSizeScale = fontSizeScale,
+      showArabic = showArabic,
+      showTranslation = showTranslation,
+      showFootnotes = showFootnotes,
+      photoBackground = photoBg,
+      photoScale = photoScale,
+      transparentBackground = transparentBg,
+      backgroundTint = backgroundTint,
+      cardWidthPx = widthPx,
+      cardHeightPxOverride = heightPxOverride,
+      highlightCharRanges = highlightCharRanges
+    )
+  }
+
+  private fun buildShareCaptionText(): String? = when (captionMode) {
+    AyahShareCaptionMode.IMAGE_ONLY -> null
+    AyahShareCaptionMode.LINK_ONLY -> AyahCardBitmapRenderer.SHARE_URL
+    AyahShareCaptionMode.FULL_TEXT -> buildString {
+      if (showArabic && activeData.arabicText.isNotBlank()) {
+        append(activeData.arabicText)
+        append("\n\n")
+      }
+      if (showTranslation && activeData.translationText.isNotBlank()) {
+        val trans = if (showFootnotes && activeData.footnotes.isNotEmpty()) {
+          activeData.translationText
+        } else {
+          AyahCardBitmapRenderer.stripFootnoteMarkers(activeData.translationText)
+        }
+        append(trans)
+        append("\n\n")
+      }
+      if (showFootnotes && activeData.footnotes.isNotEmpty()) {
+        append(AyahCardBitmapRenderer.formatNumberedFootnotes(activeData.footnotes))
+        append("\n\n")
+      }
+      if (activeData.referenceText.isNotBlank()) {
+        append("[${activeData.referenceText}]\n")
+      }
+      append(AyahCardBitmapRenderer.SHARE_URL)
+    }
+  }
+
+  private fun enqueueStudioVideoExport(action: VideoExportAction, captionText: String?) {
+    if (isExporting) return
+    stopAudioPreview()
+    notifPermissionLauncher?.let { launcher ->
+      requestPostNotificationsIfNeeded(
+        context = context,
+        forceAsk = false,
+        alreadyPrompted = promptedExportNotifPermission,
+        markPrompted = { promptedExportNotifPermission = true },
+        launcher = launcher
+      )
+    }
+    val jobId = UUID.randomUUID().toString()
+    val snapshotPhoto = activePhotoBitmap?.takeIf { !it.isRecycled }
+    val bgMode = backgroundMode
+    val remotePhoto = selectedRemotePhotoItem
+    val remoteVideo = selectedRemoteVideoItem
+    val shouldHighlightWords = highlightWordWithAudio && hostDeps.supportsWordHighlight(selectedQariId)
+    val shouldSyncSlides = syncAyahWithAudio && activeData.ayahSlides.size > 1
+    scope.launch {
+      val stagedPath = if (bgMode == 1 || (bgMode == 2 && remoteVideo?.videoUrl.isNullOrBlank())) {
+        withContext(Dispatchers.IO) {
+          VideoExportCoordinator.stagePhotoBitmap(context, jobId, snapshotPhoto)
+        }
+      } else {
+        null
+      }
+      val request = VideoExportRequest(
+        jobId = jobId,
+        sourceTag = "studio",
+        action = action,
+        cardData = activeData,
+        isKannada = isKn,
+        qariId = selectedQariId,
+        qariName = selectedQariName.orEmpty(),
+        theme = selectedTheme,
+        aspectRatio = selectedAspectRatio,
+        arabicFont = selectedArabicFont,
+        translationFont = selectedTranslationFont,
+        textColorScheme = arabicColorScheme,
+        customArabicColor = customArabicColorInt,
+        translationTextColorScheme = translationColorScheme,
+        customTranslationColor = customTranslationColorInt,
+        fontSizeScale = fontSizeScale,
+        photoScale = photoScale,
+        backgroundTint = backgroundTint,
+        showArabic = showArabic,
+        showTranslation = showTranslation,
+        showFootnotes = showFootnotes,
+        syncMultiAyahSlides = shouldSyncSlides,
+        highlightWords = shouldHighlightWords,
+        requestedQuality = selectedVideoQuality,
+        backgroundVideoUrl = if (bgMode == 2) remoteVideo?.videoUrl else null,
+        backgroundVideoCacheKey = if (bgMode == 2) remoteVideo?.let { "vid_${it.id}" } else null,
+        backgroundPhotoUrl = if (bgMode == 1) remotePhoto?.imageUrl else null,
+        backgroundPhotoCacheKey = if (bgMode == 1) remotePhoto?.let { "full_${it.id}" } else null,
+        stagedPhotoPath = stagedPath,
+        shareCaptionText = captionText
+      )
+      activeStudioJobId = jobId
+      VideoExportCoordinator.enqueue(context, request)
+    }
+  }
+
+  fun shareCard() {
+    if (isExporting) return
+    val captionText = buildShareCaptionText()
+    if (isVideoMode && activeData.startSura > 0 && activeData.startAyah > 0) {
+      enqueueStudioVideoExport(VideoExportAction.SHARE_AND_ARCHIVE, captionText)
+      return
+    }
+    stopAudioPreview()
+    isExportingImage = true
+    imageExportActionIsSave = false
+    imageExportStatusText = context.getString(R.string.share_preparing)
+    imageExportProgressPercent = null
+    scope.launch {
+      try {
+        val highRes = withContext(Dispatchers.Default) {
+          renderCardBitmap(
+            cardData = activeData,
+            widthPx = imageExportWidthPx,
+            photoBg = activePhotoBitmap?.takeIf { !it.isRecycled },
+            transparentBg = false
+          )
+        }
+        val file = try {
+          withContext(Dispatchers.IO) {
+            AyahCardBitmapRenderer.savePngToShareCache(
+              context = context,
+              bitmap = highRes,
+              startSura = activeData.startSura,
+              startAyah = activeData.startAyah,
+              endSura = activeData.endSura,
+              endAyah = activeData.endAyah
+            )
+          }
+        } finally {
+          highRes.recycle()
+        }
+        val shareUri = FileProvider.getUriForFile(
+          context,
+          ShareStudioHostProvider.resolve(context).fileProviderAuthority,
+          file
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+          type = "image/png"
+          putExtra(Intent.EXTRA_STREAM, shareUri)
+          if (!captionText.isNullOrBlank()) {
+            putExtra(Intent.EXTRA_TEXT, captionText)
+          }
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+          Intent.createChooser(sendIntent, context.getString(R.string.share_card_title))
+        )
+      } catch (e: Throwable) {
+        if (e is CancellationException) throw e
+        Timber.e(e, "Failed to share card")
+        val reason = e.message?.takeIf { it.isNotBlank() } ?: "error"
+        snackbarHostState.showSnackbar(context.getString(R.string.share_error_share_reason, reason))
+      } finally {
+        mainHandler.removeCallbacksAndMessages(null)
+        isExportingImage = false
+        imageExportActionIsSave = false
+        imageExportStatusText = null
+        imageExportProgressPercent = null
+      }
+    }
+  }
+
+  fun performSaveToPhotos() {
+    if (isExporting) return
+    if (isVideoMode && activeData.startSura > 0 && activeData.startAyah > 0) {
+      enqueueStudioVideoExport(VideoExportAction.SAVE_TO_PHOTOS_AND_ARCHIVE, null)
+      return
+    }
+    stopAudioPreview()
+    isExportingImage = true
+    imageExportActionIsSave = true
+    imageExportStatusText = context.getString(R.string.share_preparing)
+    imageExportProgressPercent = null
+    scope.launch {
+      try {
+        val highRes = withContext(Dispatchers.Default) {
+          renderCardBitmap(
+            cardData = activeData,
+            widthPx = imageExportWidthPx,
+            photoBg = activePhotoBitmap?.takeIf { !it.isRecycled },
+            transparentBg = false
+          )
+        }
+        val saved = try {
+          withContext(Dispatchers.IO) {
+            ShareMediaStoreHelper.saveBitmapToGallery(context, highRes, activeData)
+          }
+        } finally {
+          highRes.recycle()
+        }
+        snackbarHostState.showSnackbar(
+          context.getString(if (saved) R.string.share_saved_photos else R.string.share_error_save)
+        )
+      } catch (e: Throwable) {
+        if (e is CancellationException) throw e
+        Timber.e(e, "Failed to save card")
+        val reason = e.message?.takeIf { it.isNotBlank() } ?: "error"
+        snackbarHostState.showSnackbar(context.getString(R.string.share_error_save_reason, reason))
+      } finally {
+        mainHandler.removeCallbacksAndMessages(null)
+        isExportingImage = false
+        imageExportActionIsSave = false
+        imageExportStatusText = null
+        imageExportProgressPercent = null
+      }
+    }
+  }
+
+  fun saveToPhotos() {
+    if (isExporting) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      val permission = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+      if (ContextCompat.checkSelfPermission(context, permission) !=
+        PackageManager.PERMISSION_GRANTED
+      ) {
+        storagePermissionLauncher?.launch(permission)
+        return
+      }
+    }
+    performSaveToPhotos()
+  }
+
+  fun moveActiveExportToBackground() {
+    val job = activeVideoJob ?: return
+    notifPermissionLauncher?.let { launcher ->
+      requestPostNotificationsIfNeeded(
+        context = context,
+        forceAsk = true,
+        alreadyPrompted = promptedExportNotifPermission,
+        markPrompted = { promptedExportNotifPermission = true },
+        launcher = launcher
+      )
+    }
+    VideoExportCoordinator.moveToBackground(job.jobId)
+    activeStudioJobId = null
+    scope.launch {
+      snackbarHostState.showSnackbar(context.getString(R.string.share_export_bg_started))
+    }
+  }
+
+  fun cancelActiveExport() {
+    val job = activeVideoJob ?: return
+    VideoExportCoordinator.cancelJob(job.jobId)
+  }
+
+  fun handleCloseTapped() {
+    activeVideoJob?.let { VideoExportCoordinator.moveToBackground(it.jobId) }
+    onClose()
+  }
+
+  fun handleNoisyAudio() {
+    if (mediaPlayer != null && !isPreviewMuted) {
+      isPreviewMuted = true
+      runCatching { mediaPlayer?.volume = 0f }
+    }
+  }
+
+  fun dispose() {
+    photoDownloadJob?.cancel()
+    videoDownloadJob?.cancel()
+    stopAudioPreview()
+    mainHandler.removeCallbacksAndMessages(null)
+  }
+}

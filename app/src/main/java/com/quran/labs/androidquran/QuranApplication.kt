@@ -10,20 +10,39 @@ import com.quran.labs.androidquran.common.ui.LanguageEnforcer
 import com.quran.labs.androidquran.core.worker.QuranWorkerFactory
 import com.quran.labs.androidquran.di.component.application.ApplicationComponent
 import com.quran.labs.androidquran.di.component.application.DaggerApplicationComponent
+import com.quran.labs.androidquran.share.AppShareStudioDependencies
+import com.quran.labs.androidquran.translation.AppTranslationViewDependencies
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.util.RecordingLogTree
 import com.quran.labs.androidquran.widget.BookmarksWidgetSubscriber
 import com.quran.mobile.di.QuranApplicationComponent
 import com.quran.mobile.di.QuranApplicationComponentProvider
+import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
+import com.quran.mobile.feature.sharestudio.ShareStudioHost
+import com.quran.mobile.feature.translationview.TranslationViewDependencies
+import com.quran.mobile.feature.translationview.TranslationViewHost
 import timber.log.Timber
 import java.util.Locale
 import javax.inject.Inject
 
-open class QuranApplication : Application(), QuranApplicationComponentProvider, LanguageEnforcer {
+open class QuranApplication :
+  Application(),
+  QuranApplicationComponentProvider,
+  LanguageEnforcer,
+  ShareStudioHost,
+  TranslationViewHost {
   lateinit var applicationComponent: ApplicationComponent
 
   @Inject lateinit var quranWorkerFactory: QuranWorkerFactory
   @Inject lateinit var bookmarksWidgetSubscriber: BookmarksWidgetSubscriber
+  @Inject lateinit var appShareStudioDependencies: AppShareStudioDependencies
+  @Inject lateinit var appTranslationViewDependencies: AppTranslationViewDependencies
+
+  override val shareStudioDependencies: ShareStudioDependencies
+    get() = appShareStudioDependencies
+
+  override val translationViewDependencies: TranslationViewDependencies
+    get() = appTranslationViewDependencies
 
   override fun provideQuranApplicationComponent(): QuranApplicationComponent {
     return applicationComponent

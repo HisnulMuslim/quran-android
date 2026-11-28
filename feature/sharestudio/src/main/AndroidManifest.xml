@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+  <application>
+    <activity
+        android:name="com.quran.mobile.feature.sharestudio.ShareAyahImageActivity"
+        android:configChanges="keyboardHidden|orientation|screenSize|screenLayout"
+        android:exported="false"
+        android:theme="@style/Theme.ShareStudio" />
+    <activity
+        android:name="com.quran.mobile.feature.sharestudio.GeneratedVideosActivity"
+        android:configChanges="keyboardHidden|orientation|screenSize|screenLayout"
+        android:exported="false"
+        android:theme="@style/Theme.ShareStudio" />
+    <service
+        android:name="com.quran.mobile.feature.sharestudio.VideoExportService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
+  </application>
+
+</manifest>
