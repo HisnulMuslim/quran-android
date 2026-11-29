@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,11 +36,16 @@ class ShareAyahImageActivity : ComponentActivity() {
 
   internal var onVolumeUpAction: (() -> Unit)? = null
 
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+  override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+    RecitationMilestoneTracker.recordUserInteraction(this)
+    return super.dispatchTouchEvent(ev)
+  }
+
+  override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
       onVolumeUpAction?.invoke()
     }
-    return super.dispatchKeyEvent(event)
+    return super.onKeyDown(keyCode, event)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +71,7 @@ class ShareAyahImageActivity : ComponentActivity() {
       }
     )
     super.onCreate(savedInstanceState)
+    RecitationMilestoneTracker.resetSessionStudioChoices(this)
     window.decorView.setBackgroundColor(
       if (initialDarkTheme) {
         android.graphics.Color.rgb(0x12, 0x12, 0x12)
@@ -95,6 +102,14 @@ class ShareAyahImageActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  override fun onDestroy() {
+    onVolumeUpAction = null
+    if (isFinishing) {
+      RecitationMilestoneTracker.resetSessionStudioChoices(this)
+    }
+    super.onDestroy()
   }
 
   companion object {

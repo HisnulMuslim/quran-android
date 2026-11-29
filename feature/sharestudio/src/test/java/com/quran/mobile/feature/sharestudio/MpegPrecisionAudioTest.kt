@@ -233,4 +233,52 @@ class MpegPrecisionAudioTest {
     val recoverDelta = MpegPrecisionAudio.computeBoundaryAdjustmentMs(earlyPauseBins, snapToSpeechOnset = true)
     assertThat(recoverDelta).isIn(-600..-400)
   }
+
+  @Test
+  fun pcmFadeOutTailBuffer_keepsPrefixUntouchedAndAttenuatesTailToZero() {
+    // 100 stereo 16-bit frames (400 bytes), keeping trailing 40 frames (160 bytes) for fade-out.
+    val channels = 2
+    val bytesPerFrame = channels * 2
+    val tailFrames = 40
+    val buffer = MpegPrecisionAudio.PcmFadeOutTailBuffer(tailFrames * bytesPerFrame, channels)
+
+    fun makeConstantPcm(frameCount: Int, amplitude: Short): ByteArray {
+      val out = ByteArray(frameCount * bytesPerFrame)
+      val lo = (amplitude.toInt() and 0xFF).toByte()
+      val hi = ((amplitude.toInt() ushr 8) and 0xFF).toByte()
+      for (f in 0 until frameCount) {
+        val base = f * bytesPerFrame
+        for (c in 0 until channels) {
+          out[base + c * 2] = lo
+          out[base + c * 2 + 1] = hi
+        }
+      }
+      return out
+    }
+
+    fun readSample(pcm: ByteArray, frame: Int, ch: Int = 0): Short {
+      val idx = frame * bytesPerFrame + ch * 2
+      return ((pcm[idx].toInt() and 0xFF) or (pcm[idx + 1].toInt() shl 8)).toShort()
+    }
+
+    val chunk1 = makeConstantPcm(60, 10000)
+    val chunk2 = makeConstantPcm(40, 10000)
+    val pushed1 = buffer.push(chunk1)
+    assertThat(pushed1.size).isEqualTo(20 * bytesPerFrame)
+    // Early frames emitted before the tail window must remain bit-exact untouched.
+    assertThat(readSample(pushed1, 0, 0).toInt()).isEqualTo(10000)
+    assertThat(readSample(pushed1, 19, 1).toInt()).isEqualTo(10000)
+
+    val pushed2 = buffer.push(chunk2)
+    assertThat(pushed2.size).isEqualTo(40 * bytesPerFrame)
+    assertThat(readSample(pushed2, 39, 1).toInt()).isEqualTo(10000)
+
+    val fadedTail = buffer.finishWithFadeOut()
+    assertThat(fadedTail.size).isEqualTo(tailFrames * bytesPerFrame)
+    // Smooth raised-cosine fade starts at full amplitude and ends at silent 0.
+    assertThat(readSample(fadedTail, 0, 0).toInt()).isEqualTo(10000)
+    assertThat(readSample(fadedTail, tailFrames / 2, 0).toInt()).isIn(4500..5500)
+    assertThat(readSample(fadedTail, tailFrames - 1, 0).toInt()).isEqualTo(0)
+    assertThat(readSample(fadedTail, tailFrames - 1, 1).toInt()).isEqualTo(0)
+  }
 }

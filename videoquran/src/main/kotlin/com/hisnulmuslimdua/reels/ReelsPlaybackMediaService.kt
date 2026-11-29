@@ -1,5 +1,6 @@
 package com.hisnulmuslimdua.reels
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -184,10 +186,12 @@ class ReelsPlaybackMediaService : Service() {
     observerJob = null
     serviceScope.cancel()
     mediaSession?.run {
+      setCallback(null)
       isActive = false
       release()
     }
     mediaSession = null
+    cachedArtwork = null
     super.onDestroy()
   }
 
@@ -220,7 +224,9 @@ class ReelsPlaybackMediaService : Service() {
     val notification = buildNotification(state, title, subtitle)
     if (startForegroundNow) {
       promoteToForeground(notification)
-    } else {
+    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    ) {
       runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
     }
   }

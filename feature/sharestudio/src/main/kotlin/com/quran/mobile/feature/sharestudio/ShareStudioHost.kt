@@ -43,6 +43,8 @@ interface ShareStudioDependencies {
   @get:DrawableRes
   val brandIconResId: Int?
     get() = null
+  val brandDisplayName: String
+    get() = "Video Quran"
 
   fun getAvailableQaris(): List<ShareStudioQari>
   fun getDefaultQariId(): Int

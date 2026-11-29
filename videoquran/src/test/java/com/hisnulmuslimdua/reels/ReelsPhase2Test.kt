@@ -8,7 +8,10 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
+import com.quran.mobile.feature.sharestudio.VideoExportAction
+import com.quran.mobile.feature.sharestudio.VideoExportEvent
 import com.quran.mobile.feature.translationview.TranslationHighlightTypes
 import com.quran.mobile.feature.translationview.TranslationViewHost
 import com.quran.mobile.feature.translationview.TranslationViewStyleSettings
@@ -505,5 +508,134 @@ class ReelsPhase2Test {
     assertThat(progressState.downloadStatus).isEqualTo("Downloading audio… 42%")
     player.stop(notify = false)
     testScope.cancel()
+  }
+
+  @Test
+  fun juzInterleavedIndexOrdersAll30JuzHeadersAnd114Surahs() {
+    assertThat(ReelsQuranRepository.buildJuzInterleavedIndex(emptyList())).isEmpty()
+
+    val surahs = ReelsQuranRepository.loadSurahList(context)
+    val entries = ReelsQuranRepository.buildJuzInterleavedIndex(surahs)
+
+    assertThat(entries).hasSize(30 + 114)
+
+    val headers = entries.filterIsInstance<ReelsIndexEntry.JuzHeader>()
+    val surahItems = entries.filterIsInstance<ReelsIndexEntry.SurahItem>()
+    assertThat(headers.map { it.juzNumber }).containsExactlyElementsIn((1..30).toList()).inOrder()
+    assertThat(surahItems.map { it.surah.number }).containsExactlyElementsIn((1..114).toList()).inOrder()
+
+    // Keys must be unique for Compose LazyColumn stability.
+    assertThat(entries.map { it.key }.toSet()).hasSize(entries.size)
+
+    // Verify canonical Juz boundaries matching Madani mushaf pages & start ayahs.
+    assertThat(headers[0].startPage).isEqualTo(1)
+    assertThat(headers[0].startSura).isEqualTo(1)
+    assertThat(headers[0].startAyah).isEqualTo(1)
+
+    assertThat(headers[1].startPage).isEqualTo(22)
+    assertThat(headers[1].startSura).isEqualTo(2)
+    assertThat(headers[1].startAyah).isEqualTo(142)
+
+    assertThat(headers[2].startPage).isEqualTo(42)
+    assertThat(headers[2].startSura).isEqualTo(2)
+    assertThat(headers[2].startAyah).isEqualTo(253)
+
+    // Juz' 2 header sits directly before Juz' 3 header because Surah 3 starts at page 50.
+    val juz2Index = entries.indexOf(headers[1])
+    assertThat(entries[juz2Index + 1]).isEqualTo(headers[2])
+    val surah3Item = entries[juz2Index + 2] as ReelsIndexEntry.SurahItem
+    assertThat(surah3Item.surah.number).isEqualTo(3)
+    assertThat(surah3Item.startPage).isEqualTo(50)
+    assertThat(surah3Item.startJuz).isEqualTo(3)
+
+    assertThat(headers[29].startPage).isEqualTo(582)
+    assertThat(headers[29].startSura).isEqualTo(78)
+    assertThat(headers[29].startAyah).isEqualTo(1)
+
+    // Continue Reading Juz display lookup matches canonical boundaries.
+    assertThat(ReelsQuranRepository.getJuzDisplayFromSuraAyah(1, 1)).isEqualTo(1)
+    assertThat(ReelsQuranRepository.getJuzDisplayFromSuraAyah(2, 142)).isEqualTo(2)
+    assertThat(ReelsQuranRepository.getJuzDisplayFromSuraAyah(2, 255)).isEqualTo(3)
+    assertThat(ReelsQuranRepository.getJuzDisplayFromSuraAyah(114, 6)).isEqualTo(30)
+  }
+
+  @Test
+  fun clearUiCallbacksDetachesClosuresWithoutStoppingPlayer() {
+    val testScope = kotlinx.coroutines.CoroutineScope(
+      kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined
+    )
+    val player = ReelsAudioPlayer(context, testScope)
+    val initialQari = player.currentQariId()
+    val callbackFieldNames = listOf(
+      "onActiveAyahCallback",
+      "onLoadingCallback",
+      "onFinishedCallback",
+      "onErrorCallback"
+    )
+    val fields = callbackFieldNames.map { name ->
+      ReelsAudioPlayer::class.java.getDeclaredField(name).apply { isAccessible = true }
+    }
+    // Simulate UI closures attached to the singleton player
+    fields[0].set(player, { _: Int, _: Int -> })
+    fields[1].set(player, { _: Boolean -> })
+    fields[2].set(player, { })
+    fields[3].set(player, { })
+
+    player.clearUiCallbacks()
+
+    fields.forEach { field ->
+      assertThat(field.get(player)).isNull()
+    }
+    assertThat(player.currentQariId()).isEqualTo(initialQari)
+    player.stop(notify = false)
+    testScope.cancel()
+  }
+
+  @Test
+  fun previewAudioControllerStopAndReleaseClearsMilestoneTickerAndState() {
+    val deps = (context as ReelsApplication).shareStudioDependencies
+    RecitationMilestoneTracker.setAudioPlaying(context, "preview_feed", true)
+    val controller = PreviewAudioController(context, deps)
+
+    controller.stopAndRelease()
+
+    val sourcesField = RecitationMilestoneTracker::class.java.getDeclaredField("activeAudioSources")
+      .apply { isAccessible = true }
+    val tickerField = RecitationMilestoneTracker::class.java.getDeclaredField("tickerJob")
+      .apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val activeSources = sourcesField.get(RecitationMilestoneTracker) as Set<String>
+    assertThat(activeSources).doesNotContain("preview_feed")
+    assertThat(tickerField.get(RecitationMilestoneTracker)).isNull()
+    assertThat(controller.state.value.isPlaying).isFalse()
+    assertThat(controller.state.value.isBuffering).isFalse()
+    assertThat(controller.state.value.activeWord).isNull()
+  }
+
+  @Test
+  fun reelsAnalyticsCallsAreSafeNoOpsInDebugAndRobolectric() {
+    ReelsAnalytics.initialize(context)
+    ReelsAnalytics.logTabSelected(context, "quran")
+    ReelsAnalytics.logDailyReminderToggled(context, true)
+    ReelsAnalytics.logNotificationOpened(context, "preview")
+    ReelsAnalytics.logVideoExportEvent(
+      context,
+      VideoExportEvent.Failed(
+        jobId = "job_1",
+        sourceTag = "studio",
+        action = VideoExportAction.SAVE_TO_PHOTOS_AND_ARCHIVE,
+        title = "Al-Fatihah: 1",
+        message = "Encoder failed",
+        wasBackgrounded = false
+      )
+    )
+    ReelsAnalytics.logVideoExportEvent(
+      context,
+      VideoExportEvent.Cancelled(
+        jobId = "job_2",
+        sourceTag = "preview",
+        wasBackgrounded = true
+      )
+    )
   }
 }

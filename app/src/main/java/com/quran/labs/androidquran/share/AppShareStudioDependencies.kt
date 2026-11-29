@@ -35,6 +35,8 @@ class AppShareStudioDependencies @Inject constructor(
   override val useDebugBackgroundCatalog: Boolean = BuildConfig.DEBUG
 
   override val brandIconResId: Int = R.mipmap.ic_launcher
+  override val brandDisplayName: String
+    get() = appContext.getString(R.string.app_name)
 
   override fun getAvailableQaris(): List<ShareStudioQari> {
     return audioUtils.getQariList(appContext).map { qari ->

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -122,6 +124,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -163,6 +166,7 @@ import com.quran.mobile.feature.sharestudio.AyahShareCardData
 import com.quran.mobile.feature.sharestudio.GeneratedVideosTabContent
 import com.quran.mobile.feature.sharestudio.R as ShareStudioR
 import com.quran.mobile.feature.sharestudio.ShareAyahImageActivity
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.VideoExportCoordinator
 import com.quran.mobile.feature.sharestudio.VideoExportJobState
@@ -203,6 +207,21 @@ class ReelsMainActivity : AppCompatActivity() {
   private val pendingNotificationState = mutableStateOf<PendingNotificationRequest?>(null)
   private val openActivePlaybackTrigger = mutableIntStateOf(0)
   private var appliedSystemBars: Pair<Boolean, Boolean>? = null
+
+  override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+    RecitationMilestoneTracker.recordUserInteraction(this)
+    return super.dispatchTouchEvent(ev)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    RecitationMilestoneTracker.setAppForeground(this, true)
+  }
+
+  override fun onPause() {
+    RecitationMilestoneTracker.setAppForeground(this, false)
+    super.onPause()
+  }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
@@ -270,6 +289,11 @@ class ReelsMainActivity : AppCompatActivity() {
       openActivePlaybackTrigger.intValue += 1
     }
   }
+
+  override fun onDestroy() {
+    onPreviewVolumeUpAction = null
+    super.onDestroy()
+  }
 }
 
 @Composable
@@ -291,10 +315,10 @@ private fun ReelsAppRoot(
   }
 
   var catalog by remember {
-    mutableStateOf(ReelsTranslationCatalog.loadCachedOrDefaultCatalog(context))
+    mutableStateOf(ReelsTranslationCatalog.defaultCatalog())
   }
   var dailyVerseFeed by remember {
-    mutableStateOf(ReelsDailyVerseCatalog.loadCachedOrBundledFeed(context))
+    mutableStateOf(ReelsDailyVerseCatalog.defaultFeed())
   }
   var showOnboarding by remember {
     mutableStateOf(!ReelsPreferences.hasCompletedOnboarding(context))
@@ -302,6 +326,7 @@ private fun ReelsAppRoot(
   var showTranslationsSheet by remember { mutableStateOf(false) }
   var showDisplaySheet by remember { mutableStateOf(false) }
   var showAudioManagerSheet by remember { mutableStateOf(false) }
+  var showReadingJournalSheet by rememberSaveable { mutableStateOf(false) }
   var showSurahPicker by remember { mutableStateOf(false) }
   var showJumpDialog by remember { mutableStateOf(false) }
   val rootScope = rememberCoroutineScope()
@@ -313,6 +338,9 @@ private fun ReelsAppRoot(
   var pendingAutoPlayVideoSura by rememberSaveable { mutableStateOf<Int?>(null) }
   var pendingAutoPlayVideoAyah by rememberSaveable { mutableStateOf<Int?>(null) }
   var selectedHomeTab by rememberSaveable { mutableStateOf(ReelsHomeTab.QURAN) }
+  LaunchedEffect(selectedHomeTab) {
+    ReelsAnalytics.logTabSelected(context, selectedHomeTab.name.lowercase())
+  }
   val previewShuffleSeed by rememberSaveable {
     mutableIntStateOf(ForYouReelsCatalog.nextSessionShuffleSeed())
   }
@@ -385,6 +413,13 @@ private fun ReelsAppRoot(
 
   LaunchedEffect(Unit) {
     withContext(Dispatchers.IO) {
+      val cachedCatalog = ReelsTranslationCatalog.loadCachedOrDefaultCatalog(context)
+      val cachedDailyFeed = ReelsDailyVerseCatalog.loadCachedOrBundledFeed(context)
+      app.shareStudioDependencies.getAvailableQaris()
+      withContext(Dispatchers.Main) {
+        catalog = cachedCatalog
+        dailyVerseFeed = cachedDailyFeed
+      }
       ReelsTranslationCatalog.ensureBundledTranslationExtracted(context)
       val remoteCatalog = ReelsTranslationCatalog.fetchAndCacheCatalog(context, okHttpClient)
       val remoteDailyFeed = ReelsDailyVerseCatalog.fetchAndCacheFeed(context, okHttpClient)
@@ -401,6 +436,7 @@ private fun ReelsAppRoot(
   LaunchedEffect(pendingNotificationRequest, surahs) {
     val req = pendingNotificationRequest ?: return@LaunchedEffect
     onConsumeNotificationRequest()
+    ReelsAnalytics.logNotificationOpened(context, req.action)
     when (req.action) {
       ReelsDailyNotificationManager.ACTION_SHARE_VIDEO,
       ReelsDailyNotificationManager.ACTION_SHARE_IMAGE -> {
@@ -539,7 +575,8 @@ private fun ReelsAppRoot(
         val useDarkIcons = !palette.isDark && !useImmersivePreviewChrome
         onSystemBarStylesRequested(useDarkIcons, useDarkIcons)
       }
-      val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet || showAudioManagerSheet
+      val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet ||
+        showAudioManagerSheet || showReadingJournalSheet
       val homeTabStateHolder = rememberSaveableStateHolder()
       Column(
         modifier = Modifier
@@ -563,6 +600,7 @@ private fun ReelsAppRoot(
                   onOpenJumpDialog = { showJumpDialog = true },
                   onOpenTranslations = { showTranslationsSheet = true },
                   onOpenDisplaySettings = { showDisplaySheet = true },
+                  onOpenReadingJournal = { showReadingJournalSheet = true },
                   onDailyNotificationChanged = { notifRevision++ },
                   onPlayDailyVerseInPreview = openEntryInPreview,
                   onOpenSurah = { surah, targetAyah ->
@@ -647,7 +685,14 @@ private fun ReelsAppRoot(
         },
         onDailyNotificationChanged = { notifRevision++ },
         onOpenAudioManager = { showAudioManagerSheet = true },
+        onOpenReadingJournal = { showReadingJournalSheet = true },
         onDismiss = { showDisplaySheet = false }
+      )
+    }
+
+    if (showReadingJournalSheet) {
+      QuranReadingJournalSheet(
+        onDismiss = { showReadingJournalSheet = false }
       )
     }
 
@@ -737,6 +782,7 @@ private fun ReelsIndexShell(
   onOpenJumpDialog: () -> Unit,
   onOpenTranslations: () -> Unit,
   onOpenDisplaySettings: () -> Unit,
+  onOpenReadingJournal: () -> Unit,
   onDailyNotificationChanged: () -> Unit,
   onPlayDailyVerseInPreview: (ReelsDailyVerseEntry) -> Unit,
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -775,7 +821,7 @@ private fun ReelsIndexShell(
       .fillMaxSize()
       .background(palette.background)
   ) {
-    // 1. Calm :app-style Toolbar (#FFFDF9 light / #0A1A14 dark)
+    // 1. Branded Video Quran Toolbar (obsidian-emerald crest + obsidian/ivory chrome)
     Surface(color = palette.toolbarBg) {
       Row(
         modifier = Modifier
@@ -843,15 +889,34 @@ private fun ReelsIndexShell(
             }
           }
         } else {
-          Text(
-            text = stringResource(R.string.app_name),
-            color = palette.textPrimary,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-          )
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = palette.emeraldDeep,
+              border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
+              modifier = Modifier.size(26.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                PreviewStudioCardIcon(
+                  tint = if (palette.isDark) palette.goldAccent else Color(0xFFE6C275),
+                  selected = true,
+                  modifier = Modifier.size(15.dp)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+              text = stringResource(R.string.app_name),
+              color = palette.textPrimary,
+              fontSize = 18.5.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
 
           IconButton(
             onClick = onOpenJumpDialog,
@@ -933,6 +998,21 @@ private fun ReelsIndexShell(
               onDismissRequest = { showMoreMenu = false },
               containerColor = palette.cardSurface
             ) {
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_journal_title), color = palette.textPrimary) },
+                leadingIcon = {
+                  Icon(
+                    Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = palette.goldAccent
+                  )
+                },
+                onClick = {
+                  showMoreMenu = false
+                  onOpenReadingJournal()
+                }
+              )
+              HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.reels_rate_app_title), color = palette.textPrimary) },
                 leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, tint = palette.emeraldAccent) },
@@ -1136,7 +1216,7 @@ private fun ReelsHomeTabItem(
 ) {
   val palette = LocalReelsPalette.current
   val contentTint = when {
-    immersiveDark && selected -> Color(0xFF80CBC4)
+    immersiveDark && selected -> Color(0xFF34C98E)
     immersiveDark -> Color.White.copy(alpha = 0.72f)
     selected -> palette.emeraldAccent
     else -> palette.textSecondary
@@ -1704,59 +1784,71 @@ private fun ReelsSurahsIndexContent(
   val lastReadInfo = remember(surahs, dataRevision) {
     val saved = ReelsPreferences.getLastRead(context) ?: return@remember null
     val surah = surahs.firstOrNull { it.number == saved.first } ?: return@remember null
-    surah to saved.second
+    val juz = ReelsQuranRepository.getJuzDisplayFromSuraAyah(surah.number, saved.second)
+    Triple(surah, saved.second, juz)
   }
 
-  val displayedSurahs = remember(surahs, searchQuery) {
+  val indexEntries = remember(surahs, searchQuery) {
     val q = searchQuery.trim()
-    if (q.isEmpty()) surahs
-    else surahs.filter { info ->
-      info.number.toString() == q ||
-        info.name.contains(q, ignoreCase = true) ||
-        info.meaningName.contains(q, ignoreCase = true) ||
-        info.arabicName.contains(q)
+    if (q.isEmpty()) {
+      ReelsQuranRepository.buildJuzInterleavedIndex(surahs)
+    } else {
+      surahs.filter { info ->
+        info.number.toString() == q ||
+          info.name.contains(q, ignoreCase = true) ||
+          info.meaningName.contains(q, ignoreCase = true) ||
+          info.arabicName.contains(q)
+      }.map { info ->
+        ReelsIndexEntry.SurahItem(
+          surah = info,
+          startPage = ReelsQuranRepository.quranInfo.getPageNumberForSura(info.number),
+          startJuz = ReelsQuranRepository.getJuzDisplayFromSuraAyah(info.number, 1)
+        )
+      }
     }
   }
+  val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
 
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
-      .background(palette.rowSurface)
+      .background(palette.background),
+    contentPadding = PaddingValues(bottom = 12.dp)
   ) {
     if (lastReadInfo != null && searchQuery.isBlank()) {
-      val (lastSurah, lastAyah) = lastReadInfo
+      val (lastSurah, lastAyah, lastJuz) = lastReadInfo
       item(key = "continue_reading") {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .background(palette.rowSurface)
+            .background(palette.background)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
         ) {
           Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = palette.continueBg,
-            border = BorderStroke(1.dp, palette.continueStroke),
             modifier = Modifier
               .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
               .clickable { onOpenSurah(lastSurah, lastAyah) }
           ) {
             Row(
-              modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+              modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text = stringResource(R.string.reels_continue_reading).uppercase(),
-                  color = palette.textSecondary,
+                  color = palette.goldAccent,
                   fontSize = 10.5.sp,
                   fontWeight = FontWeight.Bold,
                   letterSpacing = 0.8.sp
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                  text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah",
+                  text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah · ${stringResource(R.string.reels_juz_title, lastJuz)}",
                   color = palette.textPrimary,
-                  fontSize = 15.5.sp,
+                  fontSize = 15.sp,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
@@ -1765,7 +1857,7 @@ private fun ReelsSurahsIndexContent(
               Icon(
                 Icons.Filled.NorthEast,
                 contentDescription = stringResource(R.string.reels_continue_reading),
-                tint = palette.textSecondary,
+                tint = palette.goldAccent,
                 modifier = Modifier.size(20.dp)
               )
             }
@@ -1788,97 +1880,166 @@ private fun ReelsSurahsIndexContent(
           onOpenSurah = onOpenSurah
         )
       }
+    }
 
-      item(key = "all_surahs_header") {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = stringResource(R.string.reels_all_surahs),
-            color = palette.textPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+    itemsIndexed(
+      items = indexEntries,
+      key = { _, entry -> entry.key },
+      contentType = { _, entry ->
+        when (entry) {
+          is ReelsIndexEntry.JuzHeader -> "juz_hdr"
+          is ReelsIndexEntry.SurahItem -> "surah_row"
+        }
+      }
+    ) { index, entry ->
+      when (entry) {
+        is ReelsIndexEntry.JuzHeader -> {
+          val targetSurah = surahsByNumber[entry.startSura]
+          ReelsJuzSectionHeaderRow(
+            header = entry,
+            palette = palette,
+            onClick = {
+              if (targetSurah != null) {
+                onOpenSurah(targetSurah, entry.startAyah)
+              }
+            }
           )
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = palette.badgeBg
-          ) {
-            Text(
-              text = "${surahs.size}",
-              color = palette.badgeText,
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-            )
-          }
+        }
+        is ReelsIndexEntry.SurahItem -> {
+          val showBottomDivider = indexEntries.getOrNull(index + 1) is ReelsIndexEntry.SurahItem
+          ReelsSurahIndexRow(
+            item = entry,
+            arabicFont = arabicFont,
+            palette = palette,
+            showBottomDivider = showBottomDivider,
+            onClick = { onOpenSurah(entry.surah, null) }
+          )
         }
       }
     }
+  }
+}
 
-    items(displayedSurahs, key = { "sura_${it.number}" }) { surah ->
-      val origin = if (surah.isMakki) {
-        stringResource(R.string.reels_makki)
-      } else {
-        stringResource(R.string.reels_madani)
-      }
-      val metadata = "$origin • ${stringResource(R.string.reels_verses_count, surah.ayahCount)}"
+@Composable
+private fun ReelsJuzSectionHeaderRow(
+  header: ReelsIndexEntry.JuzHeader,
+  palette: ReelsUiPalette,
+  onClick: () -> Unit
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(palette.background)
+      .clickable(onClick = onClick)
+      .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Box(
+      modifier = Modifier
+        .width(3.dp)
+        .height(13.dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(palette.goldAccent)
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = stringResource(R.string.reels_juz_title, header.juzNumber),
+      color = palette.goldAccent,
+      fontSize = 12.5.sp,
+      fontWeight = FontWeight.Bold,
+      letterSpacing = 0.3.sp
+    )
+    Spacer(modifier = Modifier.weight(1f))
+    if (header.startAyah > 1) {
+      Text(
+        text = "${header.startSurahName} ${header.startSura}:${header.startAyah}",
+        color = palette.textSecondary,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
 
-      Row(
+@Composable
+private fun ReelsSurahIndexRow(
+  item: ReelsIndexEntry.SurahItem,
+  arabicFont: androidx.compose.ui.text.font.FontFamily,
+  palette: ReelsUiPalette,
+  showBottomDivider: Boolean,
+  onClick: () -> Unit
+) {
+  val surah = item.surah
+  val origin = if (surah.isMakki) {
+    stringResource(R.string.reels_makki)
+  } else {
+    stringResource(R.string.reels_madani)
+  }
+  val metadata = "$origin • ${stringResource(R.string.reels_verses_count, surah.ayahCount)}"
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(palette.cardSurface)
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Box(
         modifier = Modifier
-          .fillMaxWidth()
-          .background(palette.rowSurface)
-          .clickable { onOpenSurah(surah, null) }
-          .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+          .size(36.dp)
+          .clip(CircleShape)
+          .background(palette.badgeBg),
+        contentAlignment = Alignment.Center
       ) {
-        Box(
-          modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.badgeBg),
-          contentAlignment = Alignment.Center
-        ) {
-          Text(
-            text = surah.number.toString(),
-            color = palette.badgeText,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-          )
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = surah.name,
-            color = palette.textPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = metadata,
-            color = palette.textSecondary,
-            fontSize = 13.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        }
-        if (surah.arabicName.isNotBlank()) {
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = surah.arabicName,
-            fontFamily = arabicFont,
-            color = palette.textPrimary,
-            fontSize = 19.sp
-          )
-        }
+        Text(
+          text = surah.number.toString(),
+          color = palette.badgeText,
+          fontSize = 13.5.sp,
+          fontWeight = FontWeight.Bold
+        )
       }
-      HorizontalDivider(color = palette.rowDivider, thickness = 0.5.dp)
+      Spacer(modifier = Modifier.width(14.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = surah.name,
+          color = palette.textPrimary,
+          fontSize = 15.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = metadata,
+          color = palette.textSecondary,
+          fontSize = 12.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+      if (surah.arabicName.isNotBlank()) {
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+          text = surah.arabicName,
+          fontFamily = arabicFont,
+          color = palette.textPrimary,
+          fontSize = 19.sp
+        )
+      }
+    }
+    if (showBottomDivider) {
+      HorizontalDivider(
+        modifier = Modifier.padding(start = 66.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = palette.rowDivider
+      )
     }
   }
 }
@@ -2073,7 +2234,6 @@ private fun DailyVerseCard(
             Surface(
               shape = CircleShape,
               color = palette.surfaceElevated,
-              border = BorderStroke(1.dp, palette.cardStroke),
               modifier = Modifier
                 .size(32.dp)
                 .clickable { onPlayInPreview(spec) }
@@ -2091,7 +2251,7 @@ private fun DailyVerseCard(
             Surface(
               shape = CircleShape,
               color = if (notifEnabled) palette.badgeBg else palette.surfaceElevated,
-              border = BorderStroke(1.dp, if (notifEnabled) palette.emeraldAccent else palette.cardStroke),
+              border = if (notifEnabled) BorderStroke(1.dp, palette.emeraldAccent) else null,
               modifier = Modifier
                 .size(32.dp)
                 .clickable {
@@ -2123,7 +2283,6 @@ private fun DailyVerseCard(
             Surface(
               shape = CircleShape,
               color = palette.surfaceElevated,
-              border = BorderStroke(1.dp, palette.cardStroke),
               modifier = Modifier
                 .size(32.dp)
                 .clickable {
@@ -2518,8 +2677,15 @@ private fun MushafPageReaderScreen(
     qaris.firstOrNull { it.id == defaultId } ?: qaris.firstOrNull()
   }
   val activeQariName = activeQariObj?.name ?: context.getString(R.string.reels_reciter_label)
-  val qariSupportsWordSync = remember(activeQariObj?.id, activeQariObj?.databasePath, playbackState.phase) {
-    ReelsWordTimingEngine.supportsWordSync(context, activeQariObj)
+  val qariSupportsWordSync by produceState(
+    initialValue = false,
+    key1 = activeQariObj?.id,
+    key2 = activeQariObj?.databasePath,
+    key3 = playbackState.phase
+  ) {
+    value = withContext(Dispatchers.IO) {
+      ReelsWordTimingEngine.supportsWordSync(context, activeQariObj)
+    }
   }
   var lastSyncedReaderQariId by remember {
     mutableIntStateOf(ReelsPreferences.getDefaultQariId(context))
@@ -2577,7 +2743,7 @@ private fun MushafPageReaderScreen(
       if (targetPage == latestDisplayedPage) {
         visibleSuraAyah = SuraAyah(s, clampedAyah)
       }
-      ReelsPreferences.saveLastRead(context, s, clampedAyah)
+      ReelsPreferences.saveLastRead(app, s, clampedAyah)
       if (!latestIsVideoMode) {
         val targetView = pageViews[targetPage]
         val id = quranInfo.getAyahId(s, clampedAyah)
@@ -2597,7 +2763,7 @@ private fun MushafPageReaderScreen(
     }
     val onError: () -> Unit = {
       pageViews.values.forEach { it.unhighlightAyat(TranslationHighlightTypes.AUDIO) }
-      Toast.makeText(context, R.string.reels_audio_error, Toast.LENGTH_SHORT).show()
+      Toast.makeText(app, R.string.reels_audio_error, Toast.LENGTH_SHORT).show()
     }
     if (continuous) {
       audioPlayer.playContinuousFrom(
@@ -2689,6 +2855,7 @@ private fun MushafPageReaderScreen(
       }
     }
     onDispose {
+      audioPlayer.clearUiCallbacks()
       deps.onJumpToAyahHandler = null
       deps.onRefreshPagesHandler = null
       pageViews.clear()
@@ -2956,6 +3123,13 @@ private fun MushafPageReaderScreen(
           effectiveBottomChromePadPx.hashCode()
           pendingScrollTarget.hashCode()
           pagerAdapter.syncAllAttachedPages()
+        },
+        onRelease = { pager ->
+          pager.clearOnPageChangeListeners()
+          pager.adapter = null
+          if (readerPagerView === pager) {
+            readerPagerView = null
+          }
         }
       )
 

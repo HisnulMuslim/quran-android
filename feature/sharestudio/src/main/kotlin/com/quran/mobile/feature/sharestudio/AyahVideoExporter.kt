@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
+import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -74,6 +75,7 @@ class AyahVideoExporter(private val context: Context) {
     val startMs: Long,
     val endMs: Long,
     val transitionGroupId: Int = 0,
+    val transitionDurationMs: Long = DEFAULT_SLIDE_CROSSFADE_MS,
     val renderBitmap: (targetWidth: Int, targetHeight: Int) -> Bitmap
   )
 
@@ -750,6 +752,9 @@ class AyahVideoExporter(private val context: Context) {
     backgroundVideoFile: File? = null,
     backgroundVideoScale: Float = 1.0f,
     slideFactory: (resolvedCues: List<AyahAudioCue>, targetWidth: Int, targetHeight: Int) -> List<TimedSlideSource>,
+    audioFadeOutMs: Long = 0L,
+    trailingSilenceMs: Long = 0L,
+    closingDuaSlideRenderer: ((targetWidth: Int, targetHeight: Int) -> Bitmap)? = null,
     recycleProducedBitmaps: Boolean = true,
     requestedQuality: AyahVideoExportQuality? = null,
     isCancelled: () -> Boolean = { false },
@@ -783,8 +788,41 @@ class AyahVideoExporter(private val context: Context) {
 
     throwIfExportCancelled(isCancelled)
     onProgress?.invoke(VideoExportProgress(context.getString(R.string.share_encoding_audio), 0))
-    val encoded = transcodeAudioToAac(segment, isCancelled, onProgress)
+    val effectiveFadeOutMs = if (closingDuaSlideRenderer != null && audioFadeOutMs <= 0L) {
+      ClosingDuaConfig.AUDIO_FADE_OUT_MS
+    } else {
+      audioFadeOutMs
+    }
+    val effectiveTrailingSilenceMs = if (closingDuaSlideRenderer != null && trailingSilenceMs <= 0L) {
+      ClosingDuaConfig.DURATION_MS
+    } else {
+      trailingSilenceMs
+    }
+    val encoded = transcodeAudioToAac(
+      segment = segment,
+      audioFadeOutMs = effectiveFadeOutMs,
+      trailingSilenceMs = effectiveTrailingSilenceMs,
+      isCancelled = isCancelled,
+      onProgress = onProgress
+    )
     val safeDurationUs = maxOf(encoded.durationUs, 1_000_000L)
+
+    fun assembleSlides(targetWidth: Int, targetHeight: Int): List<TimedSlideSource> {
+      val coreSlides = slideFactory(encoded.ayahCues, targetWidth, targetHeight)
+      if (closingDuaSlideRenderer == null) return coreSlides
+      val outroStartMs = (encoded.recitationDurationUs / 1000L).coerceAtLeast(1L)
+      val nextGroupId = (coreSlides.maxOfOrNull { it.transitionGroupId } ?: -1) + 1
+      val clampedCore = coreSlides.map { slide ->
+        if (slide.endMs > outroStartMs) slide.copy(endMs = outroStartMs) else slide
+      }
+      return clampedCore + TimedSlideSource(
+        startMs = outroStartMs,
+        endMs = Long.MAX_VALUE,
+        transitionGroupId = nextGroupId,
+        transitionDurationMs = OUTRO_CROSSFADE_MS,
+        renderBitmap = closingDuaSlideRenderer
+      )
+    }
 
     throwIfExportCancelled(isCancelled)
     onProgress?.invoke(VideoExportProgress(context.getString(R.string.share_creating_video), 0))
@@ -796,7 +834,7 @@ class AyahVideoExporter(private val context: Context) {
     val isLowRam = am?.isLowRamDevice == true
     val totalRam = memInfo.totalMem
 
-    val provisionalSlides = slideFactory(encoded.ayahCues, 720, 720)
+    val provisionalSlides = assembleSlides(720, 720)
     val isMultiSlide = provisionalSlides.size > 1
     val profiles = buildExportProfileChain(
       hasVideoBg = hasVideoBg,
@@ -819,7 +857,7 @@ class AyahVideoExporter(private val context: Context) {
         widthAlignment = profile.widthAlignment,
         heightAlignment = profile.heightAlignment
       )
-      val slides = slideFactory(encoded.ayahCues, targetWidth, targetHeight)
+      val slides = assembleSlides(targetWidth, targetHeight)
       require(slides.isNotEmpty()) { "At least one slide is required for video export" }
 
       try {
@@ -837,6 +875,7 @@ class AyahVideoExporter(private val context: Context) {
           profile = profile,
           preferredCodecName = encoderCaps.codecName,
           maxHighProfileLevel = encoderCaps.maxHighProfileLevel,
+          useByteBufferInput = false,
           isCancelled = isCancelled,
           onProgress = onProgress
         )
@@ -858,7 +897,51 @@ class AyahVideoExporter(private val context: Context) {
           profile.bitRate,
           if (hasFallback) "; retrying lower tier" else ""
         )
-        if (!hasFallback) throw t
+        if (!hasFallback) {
+          // Software / emulator codecs (e.g., API 29 c2.android.avc.encoder) can reject Surface input
+          // via GraphicBufferSource; retry once with offscreen PBuffer + YUV420Flexible ByteBuffer input.
+          if (t is MediaCodec.CodecException || t is IllegalStateException) {
+            val fbProfile = profiles.last()
+            val (fbW, fbH) = alignVideoDimensions(
+              baseWidth = baseWidth,
+              baseHeight = baseHeight,
+              maxWidth = fbProfile.maxWidth,
+              widthAlignment = maxOf(16, fbProfile.widthAlignment),
+              heightAlignment = maxOf(16, fbProfile.heightAlignment)
+            )
+            val fbSlides = assembleSlides(fbW, fbH)
+            try {
+              Timber.w("Retrying video export with YUV420 ByteBuffer fallback at %dx%d @ %dfps", fbW, fbH, fbProfile.fps)
+              muxVideoAndAudio(
+                slides = fbSlides,
+                recycleProducedBitmaps = recycleProducedBitmaps,
+                width = fbW,
+                height = fbH,
+                durationUs = safeDurationUs,
+                backgroundVideoFile = backgroundVideoFile,
+                backgroundVideoScale = backgroundVideoScale,
+                aacFormat = encoded.format,
+                aacFrames = encoded.frames,
+                outFile = outFile,
+                profile = fbProfile,
+                preferredCodecName = encoderCaps.codecName,
+                maxHighProfileLevel = encoderCaps.maxHighProfileLevel,
+                useByteBufferInput = true,
+                isCancelled = isCancelled,
+                onProgress = onProgress
+              )
+              return outFile
+            } catch (fbErr: Throwable) {
+              outFile.delete()
+              if (fbErr is InterruptedException || fbErr is java.util.concurrent.CancellationException) {
+                throw fbErr
+              }
+              Timber.w(fbErr, "YUV420 ByteBuffer fallback also failed at %dx%d", fbW, fbH)
+              throw t
+            }
+          }
+          throw t
+        }
       }
     }
     throw (lastError ?: IllegalStateException("Video export failed"))
@@ -868,11 +951,14 @@ class AyahVideoExporter(private val context: Context) {
     val format: MediaFormat,
     val frames: List<Pair<ByteArray, MediaCodec.BufferInfo>>,
     val durationUs: Long,
+    val recitationDurationUs: Long,
     val ayahCues: List<AyahAudioCue>
   )
 
   private fun transcodeAudioToAac(
     segment: AudioSegment,
+    audioFadeOutMs: Long = 0L,
+    trailingSilenceMs: Long = 0L,
     isCancelled: () -> Boolean = { false },
     onProgress: ((VideoExportProgress) -> Unit)? = null
   ): EncodedAudio {
@@ -905,7 +991,9 @@ class AyahVideoExporter(private val context: Context) {
     var lastAudioPct = 0
     var encSampleRate = 44100
     var encChannelCount = 1
-    var totalPcmBytes = 0L
+    var decodedPcmBytes = 0L
+    var fedPcmBytes = 0L
+    var tailBuffer: MpegPrecisionAudio.PcmFadeOutTailBuffer? = null
 
     val encInfo = MediaCodec.BufferInfo()
     val resolvedCues = mutableListOf<AyahAudioCue>()
@@ -941,6 +1029,26 @@ class AyahVideoExporter(private val context: Context) {
       }
     }
 
+    fun feedPcmChunk(pcmBytes: ByteArray) {
+      val activeEncoder = encoder ?: return
+      if (pcmBytes.isEmpty()) return
+      var offset = 0
+      while (offset < pcmBytes.size) {
+        throwIfExportCancelled(isCancelled)
+        val encInIdx = activeEncoder.dequeueInputBuffer(5_000)
+        if (encInIdx >= 0) {
+          val encInBuf = activeEncoder.getInputBuffer(encInIdx)!!
+          val toCopy = minOf(pcmBytes.size - offset, encInBuf.remaining())
+          val ptsUs = (fedPcmBytes * 1_000_000L) / bytesPerSec()
+          encInBuf.put(pcmBytes, offset, toCopy)
+          activeEncoder.queueInputBuffer(encInIdx, 0, toCopy, ptsUs, 0)
+          fedPcmBytes += toCopy
+          offset += toCopy
+        }
+        drainAvailableEncoder(waitForEos = false)
+      }
+    }
+
     try {
       parts.forEachIndexed { partIdx, part ->
         val startUs = part.startMs * 1000L
@@ -959,13 +1067,10 @@ class AyahVideoExporter(private val context: Context) {
           val decInfo = MediaCodec.BufferInfo()
           var extractorDone = false
           var decoderDone = false
-          var pendingPcm: ByteArray? = null
-          var pendingOffset = 0
-          var pendingPtsUs = 0L
 
-          val partStartMs = (totalPcmBytes * 1000L) / bytesPerSec()
+          val partStartMs = (decodedPcmBytes * 1000L) / bytesPerSec()
 
-          while (!decoderDone || pendingPcm != null) {
+          while (!decoderDone) {
             throwIfExportCancelled(isCancelled)
             if (!extractorDone) {
               val inIdx = decoder.dequeueInputBuffer(0)
@@ -981,94 +1086,75 @@ class AyahVideoExporter(private val context: Context) {
               }
             }
 
-            if (!decoderDone && pendingPcm == null) {
-              val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000)
-              when {
-                outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                  val decFmt = decoder.outputFormat
-                  if (decFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                    partSampleRate = decFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                  }
-                  if (decFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                    partChannelCount = decFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                  }
+            val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000)
+            when {
+              outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                val decFmt = decoder.outputFormat
+                if (decFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                  partSampleRate = decFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 }
-                outIdx >= 0 -> {
-                  val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                  val trimmedBytes = if (decInfo.size > 0) {
-                    val outBuf = decoder.getOutputBuffer(outIdx)!!
-                    val rawBytes = ByteArray(decInfo.size)
-                    outBuf.position(decInfo.offset)
-                    outBuf.get(rawBytes)
-                    MpegPrecisionAudio.trimPcmToUsRange(
-                      pcm = rawBytes,
-                      bufStartUs = decInfo.presentationTimeUs,
-                      sampleRate = partSampleRate,
-                      channelCount = partChannelCount,
-                      rangeStartUs = startUs,
-                      rangeEndUs = endUs
-                    )
-                  } else {
-                    ByteArray(0)
-                  }
-
-                  if (trimmedBytes.isNotEmpty()) {
-                    if (encoder == null) {
-                      encSampleRate = partSampleRate
-                      encChannelCount = partChannelCount
-                      aacFormatReq = createAacFormat(encSampleRate, encChannelCount)
-                      encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
-                        configure(aacFormatReq, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                        start()
-                      }
-                    }
-
-                    val normalizedBytes = normalizeChannelCount(trimmedBytes, partChannelCount, encChannelCount)
-                    val samplePtsUs = (totalPcmBytes * 1_000_000L) / bytesPerSec()
-                    totalPcmBytes += normalizedBytes.size
-                    pendingPcm = normalizedBytes
-                    pendingOffset = 0
-                    pendingPtsUs = samplePtsUs
-
-                    if (expectedTotalUs > 0L && onProgress != null) {
-                      val pct = ((samplePtsUs * 100L) / expectedTotalUs).toInt().coerceIn(0, 99)
-                      if (pct != lastAudioPct) {
-                        lastAudioPct = pct
-                        onProgress(VideoExportProgress(context.getString(R.string.share_encoding_audio), pct))
-                      }
-                    }
-                  }
-                  decoder.releaseOutputBuffer(outIdx, false)
-                  if (isEos) {
-                    decoderDone = true
-                  }
+                if (decFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                  partChannelCount = decFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 }
               }
-            }
+              outIdx >= 0 -> {
+                val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                val trimmedBytes = if (decInfo.size > 0) {
+                  val outBuf = decoder.getOutputBuffer(outIdx)!!
+                  val rawBytes = ByteArray(decInfo.size)
+                  outBuf.position(decInfo.offset)
+                  outBuf.get(rawBytes)
+                  MpegPrecisionAudio.trimPcmToUsRange(
+                    pcm = rawBytes,
+                    bufStartUs = decInfo.presentationTimeUs,
+                    sampleRate = partSampleRate,
+                    channelCount = partChannelCount,
+                    rangeStartUs = startUs,
+                    rangeEndUs = endUs
+                  )
+                } else {
+                  ByteArray(0)
+                }
+                decoder.releaseOutputBuffer(outIdx, false)
 
-            val activeEncoder = encoder
-            if (activeEncoder != null) {
-              if (pendingPcm != null) {
-                val encInIdx = activeEncoder.dequeueInputBuffer(5_000)
-                if (encInIdx >= 0) {
-                  val encInBuf = activeEncoder.getInputBuffer(encInIdx)!!
-                  val remaining = pendingPcm.size - pendingOffset
-                  val toCopy = minOf(remaining, encInBuf.remaining())
-                  encInBuf.put(pendingPcm, pendingOffset, toCopy)
-                  activeEncoder.queueInputBuffer(encInIdx, 0, toCopy, pendingPtsUs, 0)
-                  pendingOffset += toCopy
-                  pendingPtsUs += (toCopy.toLong() * 1_000_000L) / bytesPerSec()
-                  if (pendingOffset >= pendingPcm.size) {
-                    pendingPcm = null
-                    pendingOffset = 0
+                if (trimmedBytes.isNotEmpty()) {
+                  if (encoder == null) {
+                    encSampleRate = partSampleRate
+                    encChannelCount = partChannelCount
+                    aacFormatReq = createAacFormat(encSampleRate, encChannelCount)
+                    encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
+                      configure(aacFormatReq, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                      start()
+                    }
+                    if (audioFadeOutMs > 0L) {
+                      val tailBytes = ((audioFadeOutMs * bytesPerSec()) / 1000L).toInt()
+                      tailBuffer = MpegPrecisionAudio.PcmFadeOutTailBuffer(tailBytes, encChannelCount)
+                    }
+                  }
+
+                  val normalizedBytes = normalizeChannelCount(trimmedBytes, partChannelCount, encChannelCount)
+                  val decodedPtsUs = (decodedPcmBytes * 1_000_000L) / bytesPerSec()
+                  decodedPcmBytes += normalizedBytes.size
+
+                  val toFeed = tailBuffer?.push(normalizedBytes) ?: normalizedBytes
+                  feedPcmChunk(toFeed)
+
+                  if (expectedTotalUs > 0L && onProgress != null) {
+                    val pct = ((decodedPtsUs * 100L) / expectedTotalUs).toInt().coerceIn(0, 99)
+                    if (pct != lastAudioPct) {
+                      lastAudioPct = pct
+                      onProgress(VideoExportProgress(context.getString(R.string.share_encoding_audio), pct))
+                    }
                   }
                 }
+                if (isEos) {
+                  decoderDone = true
+                }
               }
-              drainAvailableEncoder(waitForEos = false)
             }
           }
 
-          val partEndMs = (totalPcmBytes * 1000L) / bytesPerSec()
+          val partEndMs = (decodedPcmBytes * 1000L) / bytesPerSec()
           val rawPartCues = segment.ayahCues.filter { it.partIndex == partIdx }
           if (rawPartCues.size == 1 && part.startMs == 0L && part.endMs == Long.MAX_VALUE) {
             val cue = rawPartCues[0]
@@ -1103,11 +1189,34 @@ class AyahVideoExporter(private val context: Context) {
         }
       }
 
+      tailBuffer?.finishWithFadeOut()?.let { fadedTail ->
+        feedPcmChunk(fadedTail)
+      }
+
+      if (encoder != null && trailingSilenceMs > 0L) {
+        val frameAlign = (encChannelCount * 2).coerceAtLeast(2)
+        val totalSilenceBytes = (((trailingSilenceMs * bytesPerSec()) / 1000L) / frameAlign) * frameAlign
+        val zeroBlockSize = 8192 - (8192 % frameAlign)
+        val silenceChunk = ByteArray(zeroBlockSize)
+        var writtenSilence = 0L
+        while (writtenSilence < totalSilenceBytes) {
+          val remaining = (totalSilenceBytes - writtenSilence).toInt()
+          if (remaining >= silenceChunk.size) {
+            feedPcmChunk(silenceChunk)
+            writtenSilence += silenceChunk.size
+          } else {
+            feedPcmChunk(ByteArray(remaining))
+            writtenSilence += remaining
+          }
+        }
+      }
+
       val activeEncoder = encoder
       if (activeEncoder != null) {
+        val eosPtsUs = (fedPcmBytes * 1_000_000L) / bytesPerSec()
         val encInIdx = activeEncoder.dequeueInputBuffer(10_000)
         if (encInIdx >= 0) {
-          activeEncoder.queueInputBuffer(encInIdx, 0, 0, lastPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+          activeEncoder.queueInputBuffer(encInIdx, 0, 0, eosPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         }
         drainAvailableEncoder(waitForEos = true)
       }
@@ -1124,12 +1233,17 @@ class AyahVideoExporter(private val context: Context) {
 
     val encodedDurationUs = maxOf(
       lastPtsUs + 23_220L,
-      (totalPcmBytes * 1_000_000L) / bytesPerSec()
+      (fedPcmBytes * 1_000_000L) / bytesPerSec()
+    )
+    val recitationDurationUs = maxOf(
+      1L,
+      (decodedPcmBytes * 1_000_000L) / bytesPerSec()
     )
     return EncodedAudio(
       format = outputFormat ?: aacFormatReq ?: createAacFormat(44100, 1),
       frames = frames,
       durationUs = encodedDurationUs,
+      recitationDurationUs = recitationDurationUs,
       ayahCues = resolvedCues
     )
   }
@@ -1331,6 +1445,7 @@ class AyahVideoExporter(private val context: Context) {
     profile: VideoExportProfile,
     preferredCodecName: String?,
     maxHighProfileLevel: Int?,
+    useByteBufferInput: Boolean = false,
     isCancelled: () -> Boolean = { false },
     onProgress: ((VideoExportProgress) -> Unit)? = null
   ) {
@@ -1340,21 +1455,45 @@ class AyahVideoExporter(private val context: Context) {
     val frameTimestampsUs = buildFrameTimestampsUs(durationUs, fps, slides, hasVideoBg)
     val totalFrames = frameTimestampsUs.size
 
-    fun createAndConfigureEncoder(useHighProfile: Boolean): MediaCodec {
+    fun createAndConfigureEncoder(useHighProfile: Boolean): Pair<MediaCodec, Int> {
       val codec = preferredCodecName?.let {
         runCatching { MediaCodec.createByCodecName(it) }.getOrNull()
       } ?: MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
       val targetHighLevel = selectHighProfileLevel(width, height, maxHighProfileLevel)
+      val supportedColorFormats = runCatching {
+        codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).colorFormats
+      }.getOrNull() ?: intArrayOf()
+      val colorFormat = if (useByteBufferInput) {
+        when {
+          MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible in supportedColorFormats ->
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+          MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar in supportedColorFormats ->
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+          MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar in supportedColorFormats ->
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+          else -> MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+        }
+      } else {
+        MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+      }
+      if (useByteBufferInput) {
+        Timber.d(
+          "ByteBuffer encoder=%s colorFormat=%d supported=%s",
+          codec.name,
+          colorFormat,
+          supportedColorFormats.joinToString(",")
+        )
+      }
       val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
         setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
           // Non-realtime offline priority lets hardware encoders allocate full quality lookahead.
           setInteger(MediaFormat.KEY_PRIORITY, 1)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && maxOf(width, height) >= 720) {
+        if (!useByteBufferInput && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && maxOf(width, height) >= 720) {
           setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
           setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
           setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
@@ -1375,14 +1514,14 @@ class AyahVideoExporter(private val context: Context) {
       }
       try {
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        return codec
+        return codec to colorFormat
       } catch (t: Throwable) {
         runCatching { codec.release() }
         throw t
       }
     }
 
-    val videoEncoder = if (profile.preferHighProfile && maxHighProfileLevel != null) {
+    val (videoEncoder, configuredColorFormat) = if (profile.preferHighProfile && maxHighProfileLevel != null) {
       try {
         createAndConfigureEncoder(useHighProfile = true)
       } catch (t: Throwable) {
@@ -1392,11 +1531,20 @@ class AyahVideoExporter(private val context: Context) {
     } else {
       createAndConfigureEncoder(useHighProfile = false)
     }
-    val inputSurface = videoEncoder.createInputSurface()
+    val inputSurface = if (useByteBufferInput) null else videoEncoder.createInputSurface()
     videoEncoder.start()
 
     val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    val eglRenderer = EglCompositorSurfaceRenderer(inputSurface, hasVideoBg)
+    val eglRenderer = EglCompositorSurfaceRenderer(
+      surface = inputSurface,
+      pbufferWidth = width,
+      pbufferHeight = height,
+      hasVideoBackground = hasVideoBg
+    )
+    val rgbaReadBuffer = if (useByteBufferInput) {
+      ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+    } else null
+    val rgbaReadBytes = if (useByteBufferInput) ByteArray(width * height * 4) else null
     val videoBgDecoder = if (backgroundVideoFile != null) {
       LoopingVideoDecoder(
         videoFile = backgroundVideoFile,
@@ -1467,7 +1615,8 @@ class AyahVideoExporter(private val context: Context) {
           activeTransitionGroupId = nextSlide.transitionGroupId
           if (isAyahTransition) {
             crossfadeStartMs = nextSlide.startMs
-            crossfadeEndMs = minOf(nextSlide.startMs + 280L, nextSlide.endMs)
+            val fadeMs = nextSlide.transitionDurationMs.coerceAtLeast(DEFAULT_SLIDE_CROSSFADE_MS)
+            crossfadeEndMs = minOf(nextSlide.startMs + fadeMs, nextSlide.endMs)
           } else if (ptsMs >= crossfadeEndMs) {
             crossfadeEndMs = -1L
           }
@@ -1509,11 +1658,36 @@ class AyahVideoExporter(private val context: Context) {
           lastVideoPct = pct
           onProgress?.invoke(VideoExportProgress(context.getString(R.string.share_creating_video), pct))
         }
-        drainEncoder(waitForEos = false)
+        if (useByteBufferInput) {
+          val readBuf = requireNotNull(rgbaReadBuffer)
+          val readArr = requireNotNull(rgbaReadBytes)
+          eglRenderer.readPixelsRgba(width, height, readBuf)
+          readBuf.get(readArr)
+          queueRgbaFrameToEncoder(
+            videoEncoder = videoEncoder,
+            configuredColorFormat = configuredColorFormat,
+            rgbaBottomUp = readArr,
+            width = width,
+            height = height,
+            ptsUs = ptsUs,
+            drainOutput = { drainEncoder(waitForEos = false) },
+            isCancelled = isCancelled
+          )
+        } else {
+          drainEncoder(waitForEos = false)
+        }
       }
 
       onProgress?.invoke(VideoExportProgress(context.getString(R.string.share_creating_video), 95))
-      videoEncoder.signalEndOfInputStream()
+      if (useByteBufferInput) {
+        signalByteBufferEndOfStream(
+          videoEncoder = videoEncoder,
+          drainOutput = { drainEncoder(waitForEos = false) },
+          isCancelled = isCancelled
+        )
+      } else {
+        videoEncoder.signalEndOfInputStream()
+      }
       drainEncoder(waitForEos = true)
 
       if (muxerStarted && audioTrack >= 0) {
@@ -1528,12 +1702,180 @@ class AyahVideoExporter(private val context: Context) {
       runCatching { eglRenderer.release() }
       runCatching { videoEncoder.stop() }
       runCatching { videoEncoder.release() }
-      runCatching { inputSurface.release() }
+      runCatching { inputSurface?.release() }
       if (muxerStarted) {
         runCatching { muxer.stop() }
       }
       runCatching { muxer.release() }
     }
+  }
+
+  private fun queueRgbaFrameToEncoder(
+    videoEncoder: MediaCodec,
+    configuredColorFormat: Int,
+    rgbaBottomUp: ByteArray,
+    width: Int,
+    height: Int,
+    ptsUs: Long,
+    drainOutput: () -> Unit,
+    isCancelled: () -> Boolean
+  ) {
+    while (true) {
+      throwIfExportCancelled(isCancelled)
+      val inIdx = videoEncoder.dequeueInputBuffer(10_000L)
+      if (inIdx >= 0) {
+        val inFmt = runCatching { videoEncoder.inputFormat }.getOrNull()
+        val byteCount = if (
+          configuredColorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ||
+          configuredColorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+        ) {
+          val buf = videoEncoder.getInputBuffer(inIdx)
+            ?: throw IllegalStateException("Encoder did not provide InputBuffer for colorFormat=$configuredColorFormat")
+          val stride = if (inFmt?.containsKey(MediaFormat.KEY_STRIDE) == true) {
+            inFmt.getInteger(MediaFormat.KEY_STRIDE).coerceAtLeast(width)
+          } else {
+            width
+          }
+          val sliceHeight = if (inFmt?.containsKey(MediaFormat.KEY_SLICE_HEIGHT) == true) {
+            inFmt.getInteger(MediaFormat.KEY_SLICE_HEIGHT).coerceAtLeast(height)
+          } else {
+            height
+          }
+          val semiPlanar = configuredColorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+          writeRgbaBottomUpToLinearYuvBuffer(
+            rgbaBottomUp = rgbaBottomUp,
+            width = width,
+            height = height,
+            buffer = buf,
+            stride = stride,
+            sliceHeight = sliceHeight,
+            semiPlanar = semiPlanar
+          )
+        } else {
+          val image = videoEncoder.getInputImage(inIdx)
+            ?: throw IllegalStateException("Encoder did not provide InputImage for YUV420Flexible")
+          try {
+            writeRgbaBottomUpToYuv420Image(rgbaBottomUp, width, height, image)
+          } finally {
+            image.close()
+          }
+        }
+        videoEncoder.queueInputBuffer(inIdx, 0, byteCount, ptsUs, 0)
+        drainOutput()
+        return
+      }
+      drainOutput()
+    }
+  }
+
+  private fun signalByteBufferEndOfStream(
+    videoEncoder: MediaCodec,
+    drainOutput: () -> Unit,
+    isCancelled: () -> Boolean
+  ) {
+    while (true) {
+      throwIfExportCancelled(isCancelled)
+      val inIdx = videoEncoder.dequeueInputBuffer(10_000L)
+      if (inIdx >= 0) {
+        videoEncoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        return
+      }
+      drainOutput()
+    }
+  }
+
+  private fun writeRgbaBottomUpToLinearYuvBuffer(
+    rgbaBottomUp: ByteArray,
+    width: Int,
+    height: Int,
+    buffer: ByteBuffer,
+    stride: Int,
+    sliceHeight: Int,
+    semiPlanar: Boolean
+  ): Int {
+    buffer.clear()
+    val yOffset = 0
+    val yPlaneBytes = stride * sliceHeight
+    val uvHeight = sliceHeight / 2
+    val uOffset: Int
+    val vOffset: Int
+    val uRowStride: Int
+    val vRowStride: Int
+    val uvPixelStride: Int
+    val totalBytes: Int
+    if (semiPlanar) {
+      uOffset = yPlaneBytes
+      vOffset = yPlaneBytes + 1
+      uRowStride = stride
+      vRowStride = stride
+      uvPixelStride = 2
+      totalBytes = yPlaneBytes + stride * uvHeight
+    } else {
+      uRowStride = stride / 2
+      vRowStride = stride / 2
+      uvPixelStride = 1
+      uOffset = yPlaneBytes
+      vOffset = yPlaneBytes + uRowStride * uvHeight
+      totalBytes = vOffset + vRowStride * uvHeight
+    }
+    buffer.position(yOffset)
+    val yView = buffer.slice()
+    buffer.position(uOffset)
+    val uView = buffer.slice()
+    buffer.position(vOffset)
+    val vView = buffer.slice()
+    buffer.position(0)
+    writeRgbaBottomUpToYuv420Planes(
+      rgbaBottomUp = rgbaBottomUp,
+      width = width,
+      height = height,
+      yBuf = yView,
+      yRowStride = stride,
+      yPixelStride = 1,
+      uBuf = uView,
+      uRowStride = uRowStride,
+      uPixelStride = uvPixelStride,
+      vBuf = vView,
+      vRowStride = vRowStride,
+      vPixelStride = uvPixelStride
+    )
+    val outBytes = minOf(totalBytes, buffer.capacity())
+    buffer.limit(outBytes)
+    return outBytes
+  }
+
+  private fun writeRgbaBottomUpToYuv420Image(
+    rgbaBottomUp: ByteArray,
+    width: Int,
+    height: Int,
+    image: Image
+  ): Int {
+    val planes = image.planes
+    require(planes.size >= 3) { "Expected 3 YUV planes, got ${planes.size}" }
+    val yPlane = planes[0]
+    val uPlane = planes[1]
+    val vPlane = planes[2]
+    writeRgbaBottomUpToYuv420Planes(
+      rgbaBottomUp = rgbaBottomUp,
+      width = width,
+      height = height,
+      yBuf = yPlane.buffer,
+      yRowStride = yPlane.rowStride,
+      yPixelStride = yPlane.pixelStride,
+      uBuf = uPlane.buffer,
+      uRowStride = uPlane.rowStride,
+      uPixelStride = uPlane.pixelStride,
+      vBuf = vPlane.buffer,
+      vRowStride = vPlane.rowStride,
+      vPixelStride = vPlane.pixelStride
+    )
+    return calculateYuv420InputByteCount(
+      height = height,
+      yRowStride = yPlane.rowStride,
+      uRowStride = uPlane.rowStride,
+      vRowStride = vPlane.rowStride,
+      uPixelStride = uPlane.pixelStride
+    )
   }
 
   private fun findSlideIndexForTime(slides: List<TimedSlideSource>, ptsMs: Long): Int {
@@ -1543,7 +1885,7 @@ class AyahVideoExporter(private val context: Context) {
     return 0
   }
 
-  private fun buildFrameTimestampsUs(
+  internal fun buildFrameTimestampsUs(
     durationUs: Long,
     fps: Int,
     slides: List<TimedSlideSource>,
@@ -1556,18 +1898,34 @@ class AyahVideoExporter(private val context: Context) {
 
     val stepUs = 1_000_000L / fps
     val cueSet = sortedSetOf<Long>()
+    val transitionWindowsUs = mutableListOf<LongRange>()
+    var prevGroupId: Int? = null
     for (slide in slides) {
       val boundaryUs = slide.startMs * 1000L
       if (boundaryUs in 0L..durationUs) cueSet.add(boundaryUs)
+      val curGroup = slide.transitionGroupId
+      if (prevGroupId != null && curGroup != prevGroupId && boundaryUs in 0L..durationUs) {
+        val fadeUs = slide.transitionDurationMs.coerceAtLeast(DEFAULT_SLIDE_CROSSFADE_MS) * 1000L
+        transitionWindowsUs += boundaryUs..minOf(durationUs, boundaryUs + fadeUs)
+      }
+      prevGroupId = curGroup
     }
     cueSet.add(0L)
 
     val merged = sortedSetOf<Long>()
     merged.addAll(cueSet)
+    val smoothFadeStepUs = 40_000L // ~25 fps during static-background crossfades so outro fades stay silky
+    for (window in transitionWindowsUs) {
+      var ft = window.first
+      while (ft <= window.last) {
+        merged.add(ft)
+        ft += smoothFadeStepUs
+      }
+    }
     var t = 0L
     while (t < durationUs) {
-      val nearCue = cueSet.any { kotlin.math.abs(it - t) < 20_000L }
-      if (!nearCue) merged.add(t)
+      val nearExisting = merged.any { kotlin.math.abs(it - t) < 20_000L }
+      if (!nearExisting) merged.add(t)
       t += stepUs
     }
     if (merged.size < 2) merged.add(durationUs)
@@ -1719,9 +2077,12 @@ class AyahVideoExporter(private val context: Context) {
    * MediaCodec input [Surface] with explicit [EGLExt.eglPresentationTimeANDROID] timestamps.
    */
   private class EglCompositorSurfaceRenderer(
-    surface: Surface,
+    surface: Surface?,
+    pbufferWidth: Int = 0,
+    pbufferHeight: Int = 0,
     private val hasVideoBackground: Boolean
   ) {
+    private val isPbuffer = surface == null
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -1762,7 +2123,7 @@ class AyahVideoExporter(private val context: Context) {
         "Unable to initialize EGL14"
       }
 
-      val config = chooseEglConfig(eglDisplay)
+      val config = chooseEglConfig(eglDisplay, forPbuffer = isPbuffer)
       eglContext = EGL14.eglCreateContext(
         eglDisplay,
         config,
@@ -1772,14 +2133,28 @@ class AyahVideoExporter(private val context: Context) {
       )
       check(eglContext != EGL14.EGL_NO_CONTEXT) { "Unable to create EGL context" }
 
-      eglSurface = EGL14.eglCreateWindowSurface(
-        eglDisplay,
-        config,
-        surface,
-        intArrayOf(EGL14.EGL_NONE),
-        0
-      )
-      check(eglSurface != EGL14.EGL_NO_SURFACE) { "Unable to create EGL window surface" }
+      eglSurface = if (surface != null) {
+        EGL14.eglCreateWindowSurface(
+          eglDisplay,
+          config,
+          surface,
+          intArrayOf(EGL14.EGL_NONE),
+          0
+        )
+      } else {
+        check(pbufferWidth > 0 && pbufferHeight > 0) { "Invalid PBuffer dimensions ${pbufferWidth}x${pbufferHeight}" }
+        EGL14.eglCreatePbufferSurface(
+          eglDisplay,
+          config,
+          intArrayOf(
+            EGL14.EGL_WIDTH, pbufferWidth,
+            EGL14.EGL_HEIGHT, pbufferHeight,
+            EGL14.EGL_NONE
+          ),
+          0
+        )
+      }
+      check(eglSurface != EGL14.EGL_NO_SURFACE) { "Unable to create EGL surface" }
       check(EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
         "Unable to make EGL context current"
       }
@@ -1790,8 +2165,8 @@ class AyahVideoExporter(private val context: Context) {
       prevOverlayTextureId = textures[1]
       for (texId in textures) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
       }
@@ -1873,8 +2248,7 @@ class AyahVideoExporter(private val context: Context) {
         GLES20.glDisable(GLES20.GL_BLEND)
         drawOverlayQuad(overlayTextureId, 1f)
       }
-      EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1000L)
-      EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+      presentFrame(ptsUs)
     }
 
     fun renderCompositeFrame(
@@ -1920,8 +2294,21 @@ class AyahVideoExporter(private val context: Context) {
       }
       GLES20.glDisable(GLES20.GL_BLEND)
 
-      EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1000L)
-      EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+      presentFrame(ptsUs)
+    }
+
+    private fun presentFrame(ptsUs: Long) {
+      if (!isPbuffer) {
+        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsUs * 1000L)
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+      }
+    }
+
+    fun readPixelsRgba(width: Int, height: Int, targetBuffer: ByteBuffer) {
+      targetBuffer.clear()
+      GLES20.glFinish()
+      GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, targetBuffer)
+      targetBuffer.rewind()
     }
 
     private fun drawOverlayQuad(textureId: Int, alpha: Float) {
@@ -1990,20 +2377,32 @@ class AyahVideoExporter(private val context: Context) {
       eglContext = EGL14.EGL_NO_CONTEXT
     }
 
-    private fun chooseEglConfig(display: EGLDisplay): EGLConfig {
+    private fun chooseEglConfig(display: EGLDisplay, forPbuffer: Boolean): EGLConfig {
       val eglRecordableAndroid = 0x3142
-      val attribsWithRecordable = intArrayOf(
-        EGL14.EGL_RED_SIZE, 8,
-        EGL14.EGL_GREEN_SIZE, 8,
-        EGL14.EGL_BLUE_SIZE, 8,
-        EGL14.EGL_ALPHA_SIZE, 8,
-        EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-        eglRecordableAndroid, 1,
-        EGL14.EGL_NONE
-      )
+      val primaryAttribs = if (forPbuffer) {
+        intArrayOf(
+          EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+          EGL14.EGL_RED_SIZE, 8,
+          EGL14.EGL_GREEN_SIZE, 8,
+          EGL14.EGL_BLUE_SIZE, 8,
+          EGL14.EGL_ALPHA_SIZE, 8,
+          EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+          EGL14.EGL_NONE
+        )
+      } else {
+        intArrayOf(
+          EGL14.EGL_RED_SIZE, 8,
+          EGL14.EGL_GREEN_SIZE, 8,
+          EGL14.EGL_BLUE_SIZE, 8,
+          EGL14.EGL_ALPHA_SIZE, 8,
+          EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+          eglRecordableAndroid, 1,
+          EGL14.EGL_NONE
+        )
+      }
       val configs = arrayOfNulls<EGLConfig>(1)
       val numConfigs = IntArray(1)
-      if (EGL14.eglChooseConfig(display, attribsWithRecordable, 0, configs, 0, 1, numConfigs, 0) &&
+      if (EGL14.eglChooseConfig(display, primaryAttribs, 0, configs, 0, 1, numConfigs, 0) &&
         numConfigs[0] > 0 && configs[0] != null
       ) {
         return configs[0]!!
@@ -2109,7 +2508,8 @@ class AyahVideoExporter(private val context: Context) {
     val heightAlignment: Int,
     val supports1080p30: Boolean,
     val supports720p30: Boolean,
-    val maxHighProfileLevel: Int?
+    val maxHighProfileLevel: Int?,
+    val isSoftwareEncoder: Boolean = false
   )
 
   companion object {
@@ -2117,9 +2517,11 @@ class AyahVideoExporter(private val context: Context) {
     private const val AUDIO_AND_MUX_OVERHEAD_BPS = 160_000L
     private const val MIN_VIDEO_BITRATE_BPS = 1_500_000L
     private const val MIN_1080P_VIDEO_BITRATE_BPS = 3_600_000L
-    internal const val HIGH_TIER_MIN_RAM_BYTES = 5_500_000_000L
+    internal const val HIGH_TIER_MIN_RAM_BYTES = 4_800_000_000L
     internal const val MID_TIER_MIN_RAM_BYTES = 3_400_000_000L
     private const val WORD_HOLD_MAX_GAP_MS = 280L
+    internal const val DEFAULT_SLIDE_CROSSFADE_MS = 280L
+    internal const val OUTRO_CROSSFADE_MS = 520L
 
     /**
      * Subdivides a continuous ayah video window `[cueStartMs, cueEndMs]` into consecutive
@@ -2296,7 +2698,8 @@ class AyahVideoExporter(private val context: Context) {
           heightAlignment = hAlign,
           supports1080p30 = supports1080p30,
           supports720p30 = supports720p30,
-          maxHighProfileLevel = maxHighLevel
+          maxHighProfileLevel = maxHighLevel,
+          isSoftwareEncoder = selected != null && isSoftware(selected)
         )
       } catch (e: Exception) {
         Timber.w(e, "Unable to probe AVC encoder capabilities; using safe baseline")
@@ -2306,7 +2709,8 @@ class AyahVideoExporter(private val context: Context) {
           heightAlignment = 2,
           supports1080p30 = false,
           supports720p30 = false,
-          maxHighProfileLevel = null
+          maxHighProfileLevel = null,
+          isSoftwareEncoder = false
         )
       }
     }
@@ -2331,7 +2735,7 @@ class AyahVideoExporter(private val context: Context) {
         val static1080 = VideoExportProfile(
           maxWidth = 1080,
           fps = staticFps,
-          bitRate = minOf(6_000_000L, videoBudgetBps).toInt(),
+          bitRate = minOf(7_500_000L, videoBudgetBps).toInt(),
           preferHighProfile = preferHigh,
           widthAlignment = capabilities.widthAlignment,
           heightAlignment = capabilities.heightAlignment
@@ -2339,15 +2743,27 @@ class AyahVideoExporter(private val context: Context) {
         val static720 = VideoExportProfile(
           maxWidth = 720,
           fps = staticFps,
-          bitRate = minOf(4_000_000L, videoBudgetBps).toInt(),
+          bitRate = minOf(4_500_000L, videoBudgetBps).toInt(),
           preferHighProfile = preferHigh,
           widthAlignment = capabilities.widthAlignment,
           heightAlignment = capabilities.heightAlignment
         )
-        return if (requestedQuality == AyahVideoExportQuality.STANDARD_720P) {
+        val baseStatic = if (requestedQuality == AyahVideoExportQuality.STANDARD_720P) {
           listOf(static720)
         } else {
           listOf(static1080, static720)
+        }
+        return if (capabilities.isSoftwareEncoder) {
+          baseStatic + VideoExportProfile(
+            maxWidth = 480,
+            fps = staticFps,
+            bitRate = minOf(1_800_000L, videoBudgetBps).toInt(),
+            preferHighProfile = false,
+            widthAlignment = 16,
+            heightAlignment = 16
+          )
+        } else {
+          baseStatic
         }
       }
 
@@ -2367,7 +2783,7 @@ class AyahVideoExporter(private val context: Context) {
         chain += VideoExportProfile(
           maxWidth = 1080,
           fps = 30,
-          bitRate = minOf(6_200_000L, videoBudgetBps).toInt(),
+          bitRate = minOf(9_000_000L, videoBudgetBps).toInt(),
           preferHighProfile = preferHigh,
           widthAlignment = capabilities.widthAlignment,
           heightAlignment = capabilities.heightAlignment
@@ -2378,7 +2794,7 @@ class AyahVideoExporter(private val context: Context) {
         chain += VideoExportProfile(
           maxWidth = 720,
           fps = 30,
-          bitRate = minOf(4_500_000L, videoBudgetBps).toInt(),
+          bitRate = minOf(5_500_000L, videoBudgetBps).toInt(),
           preferHighProfile = preferHigh,
           widthAlignment = capabilities.widthAlignment,
           heightAlignment = capabilities.heightAlignment
@@ -2394,7 +2810,91 @@ class AyahVideoExporter(private val context: Context) {
         heightAlignment = capabilities.heightAlignment
       )
 
+      if (capabilities.isSoftwareEncoder) {
+        chain += VideoExportProfile(
+          maxWidth = 480,
+          fps = 24,
+          bitRate = minOf(2_000_000L, videoBudgetBps).toInt(),
+          preferHighProfile = false,
+          widthAlignment = 16,
+          heightAlignment = 16
+        )
+      }
+
       return chain.distinctBy { Triple(it.maxWidth, it.fps, it.preferHighProfile) }
+    }
+
+    internal fun calculateYuv420InputByteCount(
+      height: Int,
+      yRowStride: Int,
+      uRowStride: Int,
+      vRowStride: Int,
+      uPixelStride: Int
+    ): Int {
+      val uvHeight = height / 2
+      val yBytes = yRowStride * height
+      return if (uPixelStride >= 2) {
+        // Semi-planar NV12/NV21 interleaves U and V within the same uvHeight plane.
+        yBytes + maxOf(uRowStride, vRowStride) * uvHeight
+      } else {
+        yBytes + uRowStride * uvHeight + vRowStride * uvHeight
+      }
+    }
+
+    /**
+     * Converts bottom-up GL [glReadPixels] RGBA bytes into top-down BT.601 YUV420 planes.
+     */
+    internal fun writeRgbaBottomUpToYuv420Planes(
+      rgbaBottomUp: ByteArray,
+      width: Int,
+      height: Int,
+      yBuf: ByteBuffer,
+      yRowStride: Int,
+      yPixelStride: Int,
+      uBuf: ByteBuffer,
+      uRowStride: Int,
+      uPixelStride: Int,
+      vBuf: ByteBuffer,
+      vRowStride: Int,
+      vPixelStride: Int
+    ) {
+      require(width >= 2 && height >= 2 && (width and 1) == 0 && (height and 1) == 0) {
+        "YUV420 requires even dimensions >= 2x2, got ${width}x${height}"
+      }
+      val rowBytes = width shl 2
+      for (y in 0 until height) {
+        val srcRowOffset = (height - 1 - y) * rowBytes
+        val yRowOffset = y * yRowStride
+        val isEvenRow = (y and 1) == 0
+        val uvRowOffsetU = (y shr 1) * uRowStride
+        val uvRowOffsetV = (y shr 1) * vRowStride
+
+        for (x in 0 until width) {
+          val p = srcRowOffset + (x shl 2)
+          val r = rgbaBottomUp[p].toInt() and 0xFF
+          val g = rgbaBottomUp[p + 1].toInt() and 0xFF
+          val b = rgbaBottomUp[p + 2].toInt() and 0xFF
+          val yVal = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
+          yBuf.put(yRowOffset + x * yPixelStride, yVal.toByte())
+
+          if (isEvenRow && (x and 1) == 0) {
+            val p10 = p + 4
+            val p01 = p - rowBytes
+            val p11 = p01 + 4
+            val rAvg = (r + (rgbaBottomUp[p10].toInt() and 0xFF) +
+              (rgbaBottomUp[p01].toInt() and 0xFF) + (rgbaBottomUp[p11].toInt() and 0xFF)) shr 2
+            val gAvg = (g + (rgbaBottomUp[p10 + 1].toInt() and 0xFF) +
+              (rgbaBottomUp[p01 + 1].toInt() and 0xFF) + (rgbaBottomUp[p11 + 1].toInt() and 0xFF)) shr 2
+            val bAvg = (b + (rgbaBottomUp[p10 + 2].toInt() and 0xFF) +
+              (rgbaBottomUp[p01 + 2].toInt() and 0xFF) + (rgbaBottomUp[p11 + 2].toInt() and 0xFF)) shr 2
+            val uVal = (((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) shr 8) + 128).coerceIn(0, 255)
+            val vVal = (((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) shr 8) + 128).coerceIn(0, 255)
+            val uvCol = x shr 1
+            uBuf.put(uvRowOffsetU + uvCol * uPixelStride, uVal.toByte())
+            vBuf.put(uvRowOffsetV + uvCol * vPixelStride, vVal.toByte())
+          }
+        }
+      }
     }
   }
 }

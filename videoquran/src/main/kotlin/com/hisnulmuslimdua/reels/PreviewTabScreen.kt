@@ -135,6 +135,7 @@ import com.quran.mobile.feature.sharestudio.RemoteAyahBackgroundItem
 import com.quran.mobile.feature.sharestudio.RemoteBackgroundRepository
 import com.quran.mobile.feature.sharestudio.ShareAyahImageActivity
 import com.quran.mobile.feature.sharestudio.SharePreviewPlaybackPolicy
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
@@ -754,6 +755,7 @@ fun PreviewTabScreen(
           } else {
             null
           }
+          val milestoneSnap = RecitationMilestoneTracker.currentSnapshot(context)
           val request = VideoExportRequest(
             jobId = jobId,
             sourceTag = "preview",
@@ -777,7 +779,8 @@ fun PreviewTabScreen(
             backgroundPhotoUrl = photoUrl,
             backgroundPhotoCacheKey = photoCacheKey,
             preResolvedAudioSegment = segment,
-            shareCaptionText = AyahCardBitmapRenderer.SHARE_URL
+            shareCaptionText = AyahCardBitmapRenderer.SHARE_URL,
+            watermarkMode = milestoneSnap.effectiveWatermarkMode
           )
           activeQuickShareJobId = jobId
           VideoExportCoordinator.enqueue(context, request)

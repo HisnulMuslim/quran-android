@@ -403,6 +403,73 @@ object MpegPrecisionAudio {
   }
 
   /**
+   * Holds the trailing window of 16-bit PCM bytes while streaming so the final [maxTailBytes]
+   * of a recitation can receive a smooth fade-out envelope regardless of known total duration.
+   */
+  internal class PcmFadeOutTailBuffer(
+    rawMaxTailBytes: Int,
+    private val channelCount: Int
+  ) {
+    private val bytesPerFrame: Int = (channelCount.coerceAtLeast(1) * 2)
+    val maxTailBytes: Int = (rawMaxTailBytes.coerceAtLeast(0) / bytesPerFrame) * bytesPerFrame
+    private var tail = ByteArray(0)
+
+    fun push(chunk: ByteArray): ByteArray {
+      if (chunk.isEmpty()) return ByteArray(0)
+      if (maxTailBytes <= 0) return chunk
+
+      val combined = ByteArray(tail.size + chunk.size)
+      if (tail.isNotEmpty()) {
+        System.arraycopy(tail, 0, combined, 0, tail.size)
+      }
+      System.arraycopy(chunk, 0, combined, tail.size, chunk.size)
+
+      val flushRaw = (combined.size - maxTailBytes).coerceAtLeast(0)
+      val flushLen = (flushRaw / bytesPerFrame) * bytesPerFrame
+      if (flushLen <= 0) {
+        tail = combined
+        return ByteArray(0)
+      }
+      val flushBytes = combined.copyOfRange(0, flushLen)
+      tail = combined.copyOfRange(flushLen, combined.size)
+      return flushBytes
+    }
+
+    fun finishWithFadeOut(): ByteArray {
+      val remaining = tail
+      tail = ByteArray(0)
+      if (remaining.isEmpty()) return remaining
+      applyFadeOutToPcm16InPlace(remaining, channelCount)
+      return remaining
+    }
+  }
+
+  /**
+   * Applies a smooth monotonic gain envelope from `1.0` to `0.0` across 16-bit little-endian PCM frames.
+   */
+  fun applyFadeOutToPcm16InPlace(pcm: ByteArray, channelCount: Int) {
+    val safeChannels = channelCount.coerceAtLeast(1)
+    val bytesPerFrame = safeChannels * 2
+    val totalFrames = pcm.size / bytesPerFrame
+    if (totalFrames <= 0) return
+    val denom = (totalFrames - 1).coerceAtLeast(1).toDouble()
+    for (frame in 0 until totalFrames) {
+      val linear = 1.0 - (frame.toDouble() / denom)
+      // Raised-cosine curve preserves tail warmth without abrupt drops or trailing click.
+      val gain = (0.5 - 0.5 * kotlin.math.cos(Math.PI * linear)).coerceIn(0.0, 1.0)
+      val base = frame * bytesPerFrame
+      for (ch in 0 until safeChannels) {
+        val loIdx = base + ch * 2
+        val hiIdx = loIdx + 1
+        val raw = ((pcm[loIdx].toInt() and 0xFF) or (pcm[hiIdx].toInt() shl 8)).toShort().toInt()
+        val scaled = (raw * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        pcm[loIdx] = (scaled and 0xFF).toByte()
+        pcm[hiIdx] = ((scaled ushr 8) and 0xFF).toByte()
+      }
+    }
+  }
+
+  /**
    * Computes an offset adjustment (in ms) for a DB ayah boundary when [binsRms] (50 ms bins
    * spanning `[-950ms, +950ms]`) shows the timestamp sitting inside active recitation while a clear
    * `>=150ms` inter-ayah pause lies `200..900ms` away. Returns `0` when already aligned cleanly.

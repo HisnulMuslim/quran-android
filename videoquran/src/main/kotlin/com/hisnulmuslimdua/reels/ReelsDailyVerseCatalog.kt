@@ -51,6 +51,12 @@ object ReelsDailyVerseCatalog {
 
   private val isoDateRegex = Regex("""^\d{4}-\d{2}-\d{2}""")
 
+  fun defaultFeed(): ReelsDailyVerseFeed = ReelsDailyVerseFeed(
+    version = 1,
+    fridayEntry = ReelsDailyVerseEntry(sura = 18, startAyah = 10, endAyah = 10, tag = "friday"),
+    verses = builtInFallbackVerses
+  )
+
   fun loadCachedOrBundledFeed(context: Context): ReelsDailyVerseFeed {
     val bundled = loadBundledAssetFeed(context)
     val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
@@ -66,11 +72,7 @@ object ReelsDailyVerseCatalog {
       return bundled.withNonEmptyVerses()
     }
 
-    return ReelsDailyVerseFeed(
-      version = 1,
-      fridayEntry = ReelsDailyVerseEntry(sura = 18, startAyah = 10, endAyah = 10, tag = "friday"),
-      verses = builtInFallbackVerses
-    )
+    return defaultFeed()
   }
 
   private fun loadBundledAssetFeed(context: Context): ReelsDailyVerseFeed? {

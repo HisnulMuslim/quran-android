@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
+import com.quran.data.core.QuranConstants
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.data.model.VerseRange
@@ -29,6 +30,28 @@ data class ReelsSurahInfo(
   val isMakki: Boolean,
   val arabicName: String = ""
 )
+
+sealed interface ReelsIndexEntry {
+  val key: String
+
+  data class JuzHeader(
+    val juzNumber: Int,
+    val startPage: Int,
+    val startSura: Int,
+    val startAyah: Int,
+    val startSurahName: String
+  ) : ReelsIndexEntry {
+    override val key: String = "juz_hdr_$juzNumber"
+  }
+
+  data class SurahItem(
+    val surah: ReelsSurahInfo,
+    val startPage: Int,
+    val startJuz: Int
+  ) : ReelsIndexEntry {
+    override val key: String = "sura_${surah.number}"
+  }
+}
 
 data class ReelsAyahItem(
   val sura: Int,
@@ -133,6 +156,61 @@ object ReelsQuranRepository {
         arabicName = arabicNames?.getOrElse(index) { "" }.orEmpty()
       )
     }
+  }
+
+  /**
+   * Interleaves Juz' 1..30 section headers with the Surah list using Madani page boundaries,
+   * pairing each Juz' header with its exact starting Surah/Ayah and page for one-tap navigation.
+   */
+  fun buildJuzInterleavedIndex(surahs: List<ReelsSurahInfo>): List<ReelsIndexEntry> {
+    if (surahs.isEmpty()) return emptyList()
+    val ordered = if (surahs.zipWithNext().all { (a, b) -> a.number <= b.number }) {
+      surahs
+    } else {
+      surahs.sortedBy { it.number }
+    }
+    val nameByNumber = ordered.associate { it.number to it.name }
+    val entries = ArrayList<ReelsIndexEntry>(ordered.size + QuranConstants.JUZ2_COUNT)
+    var surahCursor = 0
+    for (juz in 1..QuranConstants.JUZ2_COUNT) {
+      val juzStartPage = quranInfo.getStartingPageForJuz(juz)
+      val startQuarter = quranInfo.getQuarterByIndex((juz - 1) * 8)
+      val startSurahName = nameByNumber[startQuarter.sura] ?: "Surah ${startQuarter.sura}"
+      entries.add(
+        ReelsIndexEntry.JuzHeader(
+          juzNumber = juz,
+          startPage = juzStartPage,
+          startSura = startQuarter.sura,
+          startAyah = startQuarter.ayah,
+          startSurahName = startSurahName
+        )
+      )
+      val nextJuzStartPage = if (juz == QuranConstants.JUZ2_COUNT) {
+        quranInfo.numberOfPages + 1
+      } else {
+        quranInfo.getStartingPageForJuz(juz + 1)
+      }
+      while (surahCursor < ordered.size) {
+        val candidate = ordered[surahCursor]
+        val startPage = quranInfo.getPageNumberForSura(candidate.number)
+        if (startPage >= nextJuzStartPage) break
+        entries.add(
+          ReelsIndexEntry.SurahItem(
+            surah = candidate,
+            startPage = startPage,
+            startJuz = juz
+          )
+        )
+        surahCursor++
+      }
+    }
+    return entries
+  }
+
+  fun getJuzDisplayFromSuraAyah(sura: Int, ayah: Int): Int {
+    val page = quranInfo.getPageFromSuraAyah(sura.coerceIn(1, 114), ayah.coerceAtLeast(1))
+      .coerceIn(1, quranInfo.numberOfPages)
+    return quranInfo.getJuzForDisplayFromPage(page)
   }
 
   fun resolveActiveTranslationItems(

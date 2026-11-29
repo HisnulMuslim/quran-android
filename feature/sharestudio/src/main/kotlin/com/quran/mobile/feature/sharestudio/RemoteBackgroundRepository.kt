@@ -152,7 +152,7 @@ class RemoteBackgroundRepository(context: Context) {
     return cacheKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
   }
 
-  private fun decodeBitmap(
+  internal fun decodeBitmap(
     file: File? = null,
     bytes: ByteArray? = null,
     maxDimensionPx: Int?
@@ -178,7 +178,9 @@ class RemoteBackgroundRepository(context: Context) {
     }
     val opts = BitmapFactory.Options().apply {
       inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.RGB_565
+      // Use full 32-bit ARGB_8888 for studio photos so dark/sky gradients don't band in 1440p PNG/1080p MP4;
+      // keep lightweight RGB_565 for small grid thumbnails.
+      inPreferredConfig = if (maxDimensionPx <= 320) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
     }
     return when {
       file != null -> BitmapFactory.decodeFile(file.absolutePath, opts)

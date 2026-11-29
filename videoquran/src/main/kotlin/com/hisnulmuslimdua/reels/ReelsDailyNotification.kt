@@ -336,6 +336,11 @@ object ReelsDailyNotificationManager {
       .addAction(0, appContext.getString(R.string.reels_create_card), imageIntent)
       .build()
 
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      return false
+    }
     NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID, notification)
     return true
   }

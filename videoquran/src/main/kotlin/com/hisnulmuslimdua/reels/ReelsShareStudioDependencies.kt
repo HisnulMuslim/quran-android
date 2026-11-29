@@ -28,6 +28,8 @@ class ReelsShareStudioDependencies(
 
   override val brandIconResId: Int = R.drawable.ic_brand_logo
 
+  private val audioRootDir: File by lazy { File(appContext.filesDir, "audio") }
+
   private data class VideoQariCatalogEntry(
     val id: Int,
     val nameResId: Int,
@@ -37,7 +39,7 @@ class ReelsShareStudioDependencies(
   )
 
   override fun getAvailableQaris(): List<ShareStudioQari> {
-    val audioRoot = File(appContext.filesDir, "audio")
+    val audioRoot = audioRootDir
     val baseQaris = defaultQaris.map { qari ->
       val override = QDC_QARI_OVERRIDES[qari.id]
       if (override != null) {

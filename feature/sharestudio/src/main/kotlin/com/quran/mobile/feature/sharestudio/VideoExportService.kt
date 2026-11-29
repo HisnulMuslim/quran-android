@@ -1,5 +1,6 @@
 package com.quran.mobile.feature.sharestudio
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,12 +8,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -136,6 +139,11 @@ class VideoExportService : Service() {
     statusText: String,
     percent: Int?
   ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      return
+    }
     runCatching {
       val notification = buildProgressNotification(jobId, title, statusText, percent)
       NotificationManagerCompat.from(this).notify(PROGRESS_NOTIFICATION_ID, notification)
@@ -212,8 +220,12 @@ class VideoExportService : Service() {
           .setAutoCancel(true)
           .setContentIntent(openGalleryIntent)
           .build()
-        runCatching {
-          NotificationManagerCompat.from(this).notify(event.jobId.hashCode(), notif)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+          runCatching {
+            NotificationManagerCompat.from(this).notify(event.jobId.hashCode(), notif)
+          }
         }
       }
       is VideoExportEvent.Cancelled -> Unit
@@ -248,8 +260,12 @@ class VideoExportService : Service() {
       .setContentIntent(viewIntent)
       .addAction(0, getString(R.string.share_gallery_action_share), shareActivityIntent)
       .build()
-    runCatching {
-      NotificationManagerCompat.from(this).notify(item.id.hashCode(), notif)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    ) {
+      runCatching {
+        NotificationManagerCompat.from(this).notify(item.id.hashCode(), notif)
+      }
     }
   }
 

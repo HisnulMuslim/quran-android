@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import com.quran.mobile.feature.sharestudio.VideoExportCoordinator
@@ -430,6 +432,7 @@ fun DisplaySettingsSheet(
   onContentModeChanged: () -> Unit = onStyleChanged,
   onDailyNotificationChanged: () -> Unit = {},
   onOpenAudioManager: () -> Unit = {},
+  onOpenReadingJournal: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -449,6 +452,7 @@ fun DisplaySettingsSheet(
   var includeTranslation by remember { mutableStateOf(ReelsPreferences.getIsIncludeTranslation(context)) }
   var translationBlockStyle by remember { mutableIntStateOf(ReelsPreferences.getTranslationBlockStyle(context)) }
   var selectedQariId by remember { mutableIntStateOf(ReelsPreferences.getDefaultQariId(context)) }
+  var showReciterPicker by remember { mutableStateOf(false) }
   var notifEnabled by remember { mutableStateOf(ReelsPreferences.isDailyNotificationEnabled(context)) }
   var wordHighlightEnabled by remember { mutableStateOf(ReelsPreferences.isWordByWordHighlightEnabled(context)) }
   var notifHour by remember { mutableIntStateOf(ReelsPreferences.getDailyNotificationHour(context)) }
@@ -457,8 +461,10 @@ fun DisplaySettingsSheet(
   var cacheSizeBytes by remember { mutableLongStateOf(0L) }
   var isClearingCache by remember { mutableStateOf(false) }
   val exportState by VideoExportCoordinator.state.collectAsState()
+  val journalSnapshot by RecitationMilestoneTracker.journalState.collectAsState()
 
   LaunchedEffect(Unit) {
+    RecitationMilestoneTracker.currentJournalSnapshot(context)
     cacheSizeBytes = withContext(Dispatchers.IO) {
       ReelsCacheManager.calculateCacheSizeBytes(context)
     }
@@ -471,6 +477,7 @@ fun DisplaySettingsSheet(
     ReelsPreferences.setDailyNotificationTime(context, h, m)
     ReelsPreferences.setDailyNotificationEnabled(context, true)
     ReelsDailyNotificationManager.scheduleDailyReminder(context)
+    ReelsAnalytics.logDailyReminderToggled(context, true)
     onDailyNotificationChanged()
     val formatted = ReelsDailyNotificationManager.formatReminderTime(h, m)
     Toast.makeText(
@@ -565,6 +572,17 @@ fun DisplaySettingsSheet(
         }
       )
 
+      if (openedFromHome) {
+        ReadingJournalEntryCard(
+          snapshot = journalSnapshot,
+          palette = palette,
+          onClick = {
+            onDismiss()
+            onOpenReadingJournal()
+          }
+        )
+      }
+
       val renderDailyReminderCard: @Composable () -> Unit = {
         DailyNotificationSettingsCard(
           enabled = notifEnabled,
@@ -580,6 +598,7 @@ fun DisplaySettingsSheet(
               notifEnabled = false
               ReelsPreferences.setDailyNotificationEnabled(context, false)
               ReelsDailyNotificationManager.cancelDailyReminder(context)
+              ReelsAnalytics.logDailyReminderToggled(context, false)
               onDailyNotificationChanged()
               Toast.makeText(context, R.string.reels_daily_notif_disabled_toast, Toast.LENGTH_SHORT).show()
             }
@@ -601,18 +620,88 @@ fun DisplaySettingsSheet(
       }
 
       val renderReciterSelector: @Composable () -> Unit = {
-        val offlineAudioBytes = remember(qaris) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
+        val offlineAudioBytes by produceState(initialValue = 0L, key1 = qaris) {
+          value = withContext(Dispatchers.IO) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
+        }
+        val activeQari = remember(qaris, selectedQariId) {
+          qaris.firstOrNull { it.id == selectedQariId } ?: qaris.firstOrNull()
+        }
+        val activeSupportsWordSync by produceState(
+          initialValue = false,
+          key1 = activeQari?.id,
+          key2 = activeQari?.databasePath
+        ) {
+          value = withContext(Dispatchers.IO) {
+            activeQari != null && ReelsWordTimingEngine.supportsWordSync(context, activeQari)
+          }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          ReciterSettingsRow(
-            qaris = qaris,
-            selectedQariId = selectedQariId,
-            palette = palette,
-            onSelect = { qari ->
-              selectedQariId = qari.id
-              ReelsPreferences.setDefaultQariId(context, qari.id)
-              onStyleChanged()
-            }
+          Text(
+            text = stringResource(R.string.reels_reciter_label),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textSecondary
           )
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(1.dp, palette.cardStroke),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(enabled = qaris.isNotEmpty()) { showReciterPicker = true }
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Text(
+                  text = activeQari?.name ?: stringResource(R.string.reels_audio_select_reciter),
+                  fontSize = 13.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = palette.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false)
+                )
+                if (activeSupportsWordSync) {
+                  Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.goldAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(0.75.dp, palette.goldAccent.copy(alpha = 0.4f))
+                  ) {
+                    Text(
+                      text = stringResource(R.string.reels_video_mode_word_sync),
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = palette.goldAccent,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                  }
+                }
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = palette.badgeBg
+              ) {
+                Text(
+                  text = stringResource(com.quran.mobile.feature.sharestudio.R.string.share_range_change),
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = palette.emeraldAccent,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+              }
+            }
+          }
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = palette.surfaceElevated,
@@ -875,6 +964,23 @@ fun DisplaySettingsSheet(
       Spacer(modifier = Modifier.height(10.dp))
     }
   }
+
+  if (showReciterPicker) {
+    ReciterPickerSheet(
+      selectedQariId = selectedQariId,
+      onQariSelected = { qari ->
+        selectedQariId = qari.id
+        ReelsPreferences.setDefaultQariId(context, qari.id)
+        onStyleChanged()
+      },
+      onOpenAudioManager = {
+        showReciterPicker = false
+        onDismiss()
+        onOpenAudioManager()
+      },
+      onDismiss = { showReciterPicker = false }
+    )
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1116,50 +1222,6 @@ private fun DailyNotificationSettingsCard(
               )
             }
           }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ReciterSettingsRow(
-  qaris: List<ShareStudioQari>,
-  selectedQariId: Int,
-  palette: ReelsUiPalette,
-  onSelect: (ShareStudioQari) -> Unit
-) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(
-      text = stringResource(R.string.reels_reciter_label),
-      fontSize = 12.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = palette.textSecondary
-    )
-    Row(
-      modifier = Modifier.horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      qaris.forEach { qari ->
-        val selected = selectedQariId == qari.id
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = if (selected) palette.emeraldAccent else palette.surfaceElevated,
-          border = if (selected) null else BorderStroke(1.dp, palette.cardStroke),
-          modifier = Modifier.clickable { onSelect(qari) }
-        ) {
-          Text(
-            text = qari.name,
-            color = if (selected) {
-              if (palette.isDark) Color(0xFF02241C) else Color.White
-            } else {
-              palette.textPrimary
-            },
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-          )
         }
       }
     }

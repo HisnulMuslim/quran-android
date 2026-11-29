@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.quran.mobile.feature.sharestudio.AyahVideoExporter
 import com.quran.mobile.feature.sharestudio.MpegPrecisionAudio
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
@@ -30,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -166,6 +169,17 @@ class ReelsAudioPlayer(
 ) {
   private val _state = MutableStateFlow(ReelsPlaybackUiState())
   val state: StateFlow<ReelsPlaybackUiState> = _state.asStateFlow()
+
+  init {
+    scope.launch {
+      state
+        .map { it.phase == ReelsPlaybackPhase.PLAYING }
+        .distinctUntilChanged()
+        .collect { playing ->
+          RecitationMilestoneTracker.setAudioPlaying(context, "reader_player", playing)
+        }
+    }
+  }
 
   private var exoPlayer: ExoPlayer? = null
   private var activePlayerListener: Player.Listener? = null
@@ -836,6 +850,13 @@ class ReelsAudioPlayer(
         allowSeamlessGapless = false
       )
     }
+  }
+
+  fun clearUiCallbacks() {
+    onActiveAyahCallback = null
+    onLoadingCallback = null
+    onFinishedCallback = null
+    onErrorCallback = null
   }
 
   fun stop(notify: Boolean = true, onFinished: (() -> Unit)? = null) {

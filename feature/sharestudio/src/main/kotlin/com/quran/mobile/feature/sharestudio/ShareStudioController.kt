@@ -62,7 +62,10 @@ internal data class SharePreviewRenderSignature(
   val showTranslation: Boolean,
   val showFootnotes: Boolean,
   val backgroundTint: Float,
-  val effectiveOverlayPhotoScale: Float
+  val effectiveOverlayPhotoScale: Float,
+  val watermarkMode: AyahCardWatermarkMode,
+  val closingDuaConfig: ClosingDuaConfig,
+  val previewingClosingDua: Boolean
 )
 
 @Stable
@@ -137,6 +140,10 @@ internal class ShareStudioController(
   var showFootnotes by mutableStateOf(false)
   var captionMode by mutableStateOf(AyahShareCaptionMode.LINK_ONLY)
 
+  var selectedTab by mutableStateOf(StudioCustomizationTab.STYLE)
+  var milestoneSnapshot by mutableStateOf(RecitationMilestoneTracker.currentSnapshot(context))
+  var previewingClosingDua by mutableStateOf(false)
+
   val hasMultiAyahSlides: Boolean
     get() = activeData.ayahSlides.size > 1
   var syncAyahWithAudio by mutableStateOf(isVideoMode && initialData.ayahSlides.size > 1)
@@ -165,7 +172,10 @@ internal class ShareStudioController(
   }
 
   var showCloudSheet by mutableStateOf(false)
+  var showReciterSheet by mutableStateOf(false)
+  var reciterOptions by mutableStateOf<List<StudioReciterOption>>(emptyList())
   var showColorPickerDialog by mutableStateOf(false)
+  var showNoBadgeSadaqahDialog by mutableStateOf(false)
   var isFullScreenPreview by mutableStateOf(false)
   var isExportingImage by mutableStateOf(false)
   var imageExportActionIsSave by mutableStateOf(false)
@@ -249,11 +259,17 @@ internal class ShareStudioController(
     get() = activeData.ayahSlides.map { it.sura to it.ayah }
 
   var highlightWordWithAudio by mutableStateOf(true)
-  val reciterSupportsWordHighlight by derivedStateOf {
-    isVideoMode && hostDeps.supportsWordHighlight(selectedQariId)
-  }
+  var reciterSupportsWordHighlight by mutableStateOf(false)
   val effectiveHighlightWords: Boolean
     get() = isVideoMode && highlightWordWithAudio && reciterSupportsWordHighlight
+
+  suspend fun refreshWordHighlightSupport() {
+    reciterSupportsWordHighlight = if (isVideoMode) {
+      withContext(Dispatchers.IO) { hostDeps.supportsWordHighlight(selectedQariId) }
+    } else {
+      false
+    }
+  }
 
   var activePreviewCues by mutableStateOf<List<AyahVideoExporter.AyahAudioCue>>(emptyList())
   var previewSlidePlans by mutableStateOf<List<AyahVideoExporter.ExportSlidePlan>>(emptyList())
@@ -426,7 +442,10 @@ internal class ShareStudioController(
       showTranslation = showTranslation,
       showFootnotes = showFootnotes,
       backgroundTint = backgroundTint,
-      effectiveOverlayPhotoScale = effectiveOverlayPhotoScale
+      effectiveOverlayPhotoScale = effectiveOverlayPhotoScale,
+      watermarkMode = milestoneSnapshot.effectiveWatermarkMode,
+      closingDuaConfig = milestoneSnapshot.closingDuaConfig,
+      previewingClosingDua = isVideoMode && previewingClosingDua && milestoneSnapshot.closingDuaConfig.isEnabledAndValid
     )
   }
 
@@ -438,28 +457,48 @@ internal class ShareStudioController(
     }
     val rendered = withContext(Dispatchers.Default) {
       try {
-        AyahCardBitmapRenderer.render(
-          context = context,
-          data = sig.displayedCardData,
-          theme = sig.selectedTheme,
-          aspectRatio = sig.selectedAspectRatio,
-          arabicFont = sig.selectedArabicFont,
-          translationFont = sig.selectedTranslationFont,
-          textColorScheme = sig.arabicColorScheme,
-          customArabicColor = sig.customArabicColorInt,
-          translationTextColorScheme = sig.translationColorScheme,
-          customTranslationColor = sig.customTranslationColorInt,
-          fontSizeScale = sig.fontSizeScale,
-          showArabic = sig.showArabic,
-          showTranslation = sig.showTranslation,
-          showFootnotes = sig.showFootnotes,
-          photoBackground = photoBmp?.takeIf { !it.isRecycled },
-          photoScale = sig.effectiveOverlayPhotoScale,
-          transparentBackground = sig.isLiveVideoBackground,
-          backgroundTint = sig.backgroundTint,
-          cardWidthPx = previewRenderWidthPx,
-          highlightCharRanges = sig.highlightRanges
-        )
+        if (sig.previewingClosingDua) {
+          AyahCardBitmapRenderer.renderClosingDuaFrame(
+            context = context,
+            config = sig.closingDuaConfig,
+            isKannada = sig.displayedCardData.isKannada,
+            theme = sig.selectedTheme,
+            aspectRatio = sig.selectedAspectRatio,
+            arabicFont = sig.selectedArabicFont,
+            translationFont = sig.selectedTranslationFont,
+            fontSizeScale = sig.fontSizeScale,
+            photoBackground = photoBmp?.takeIf { !it.isRecycled },
+            photoScale = sig.effectiveOverlayPhotoScale,
+            transparentBackground = sig.isLiveVideoBackground,
+            backgroundTint = sig.backgroundTint,
+            cardWidthPx = previewRenderWidthPx,
+            watermarkMode = sig.watermarkMode
+          )
+        } else {
+          AyahCardBitmapRenderer.render(
+            context = context,
+            data = sig.displayedCardData,
+            theme = sig.selectedTheme,
+            aspectRatio = sig.selectedAspectRatio,
+            arabicFont = sig.selectedArabicFont,
+            translationFont = sig.selectedTranslationFont,
+            textColorScheme = sig.arabicColorScheme,
+            customArabicColor = sig.customArabicColorInt,
+            translationTextColorScheme = sig.translationColorScheme,
+            customTranslationColor = sig.customTranslationColorInt,
+            fontSizeScale = sig.fontSizeScale,
+            showArabic = sig.showArabic,
+            showTranslation = sig.showTranslation,
+            showFootnotes = sig.showFootnotes,
+            photoBackground = photoBmp?.takeIf { !it.isRecycled },
+            photoScale = sig.effectiveOverlayPhotoScale,
+            transparentBackground = sig.isLiveVideoBackground,
+            backgroundTint = sig.backgroundTint,
+            cardWidthPx = previewRenderWidthPx,
+            highlightCharRanges = sig.highlightRanges,
+            watermarkMode = sig.watermarkMode
+          )
+        }
       } catch (t: Throwable) {
         if (t is CancellationException) throw t
         Timber.e(t, "Failed to render preview bitmap")
@@ -468,8 +507,12 @@ internal class ShareStudioController(
     }
     if (rendered != null) {
       previewBitmap = rendered
-      renderedPreviewSlideKey =
+      renderedPreviewSlideKey = if (sig.previewingClosingDua) {
+        val dua = sig.closingDuaConfig
+        "closing_dua:${dua.mode.id}:${dua.preset.id}:${dua.deceasedTemplate.id}:${dua.gender.id}:${dua.sanitizedName}"
+      } else {
         "${sig.displayedCardData.startSura}:${sig.displayedCardData.startAyah}:${sig.displayedCardData.endAyah}"
+      }
     }
   }
 
@@ -510,6 +553,50 @@ internal class ShareStudioController(
         startAudioPreview(isAutoPlay = true)
       }
     }
+  }
+
+  fun openReciterSheet() {
+    if (!isVideoMode || availableQaris.isEmpty()) return
+    showReciterSheet = true
+  }
+
+  suspend fun refreshReciterOptions() {
+    if (!isVideoMode) {
+      reciterOptions = emptyList()
+      return
+    }
+    val dataSnapshot = activeData
+    val endAyahSnapshot = targetEndAyah
+    val pairsSnapshot = ayahListPairs
+    val built = withContext(Dispatchers.IO) {
+      val exporter = AyahVideoExporter(context)
+      hostDeps.getAvailableQaris()
+        .map { qari ->
+          val cached = if (dataSnapshot.startSura > 0 && dataSnapshot.startAyah > 0) {
+            exporter.checkPreviewAudioEligibility(
+              sura = dataSnapshot.startSura,
+              startAyah = dataSnapshot.startAyah,
+              endAyah = endAyahSnapshot,
+              qariId = qari.id,
+              ayahList = pairsSnapshot
+            ).isCachedLocally
+          } else {
+            false
+          }
+          StudioReciterOption(
+            id = qari.id,
+            name = qari.name,
+            isGapless = qari.isGapless,
+            supportsWordSync = hostDeps.supportsWordHighlight(qari.id),
+            isCachedForActiveRange = cached
+          )
+        }
+        .sortedWith(
+          compareByDescending<StudioReciterOption> { it.supportsWordSync }
+            .thenByDescending { it.isCachedForActiveRange }
+        )
+    }
+    reciterOptions = built
   }
 
   fun onQariSelected(qId: Int, qName: String) {
@@ -724,6 +811,11 @@ internal class ShareStudioController(
       player.prepare()
       player.playWhenReady = true
 
+      val pollDelayMs = if (effectiveHighlightWords || (cuesInPart.size > 1 && activeData.ayahSlides.isNotEmpty())) {
+        45L
+      } else {
+        200L
+      }
       while (!completed && mediaPlayer === player && previewSessionToken == sessionToken) {
         val state = player.playbackState
         val posMs = runCatching { player.currentPosition.coerceAtLeast(startSeek) }.getOrDefault(startSeek)
@@ -749,7 +841,7 @@ internal class ShareStudioController(
         if (activePreviewHighlightRanges != nextHighlightRanges) {
           activePreviewHighlightRanges = nextHighlightRanges
         }
-        delay(45L)
+        delay(pollDelayMs)
       }
     } finally {
       activePreviewHighlightRanges = emptyList()
@@ -928,6 +1020,83 @@ internal class ShareStudioController(
     }
   }
 
+  fun selectTab(tab: StudioCustomizationTab) {
+    selectedTab = tab
+    if (tab != StudioCustomizationTab.ATTRIBUTION && previewingClosingDua) {
+      previewingClosingDua = false
+    }
+  }
+
+  fun selectWatermarkMode(mode: AyahCardWatermarkMode) {
+    if (mode == AyahCardWatermarkMode.NONE) {
+      if (!milestoneSnapshot.isCleanUnlocked) {
+        showLockedWatermarkSnackbar(mode)
+      } else {
+        showNoBadgeSadaqahDialog = true
+      }
+      return
+    }
+    applyWatermarkSelection(mode)
+  }
+
+  fun applyWatermarkSelection(mode: AyahCardWatermarkMode) {
+    showNoBadgeSadaqahDialog = false
+    val accepted = RecitationMilestoneTracker.selectWatermarkMode(context, mode)
+    if (!accepted) {
+      showLockedWatermarkSnackbar(mode)
+    }
+  }
+
+  private fun showLockedWatermarkSnackbar(mode: AyahCardWatermarkMode) {
+    val targetSeconds = when (mode) {
+      AyahCardWatermarkMode.MINIMAL_TEXT -> RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS
+      AyahCardWatermarkMode.NONE -> RecitationMilestoneTracker.CLEAN_UNLOCK_POINTS
+      AyahCardWatermarkMode.FULL_BADGE -> 0
+    }
+    val label = RecitationMilestoneTracker.formatDurationCompact(targetSeconds)
+    scope.launch {
+      snackbarHostState.showSnackbar(
+        context.getString(R.string.share_watermark_locked_message, label, mode.displayName(context))
+      )
+    }
+  }
+
+  fun updateClosingDuaMode(mode: ClosingDuaMode) {
+    val next = milestoneSnapshot.closingDuaConfig.copy(mode = mode)
+    RecitationMilestoneTracker.updateClosingDuaConfig(context, next)
+    if (mode == ClosingDuaMode.OFF || !next.isValid) {
+      previewingClosingDua = false
+    }
+  }
+
+  fun updateClosingDuaName(raw: String) {
+    val capped = if (raw.length > ClosingDuaConfig.MAX_NAME_LENGTH * 2) {
+      raw.substring(0, ClosingDuaConfig.MAX_NAME_LENGTH * 2)
+    } else {
+      raw
+    }
+    val next = milestoneSnapshot.closingDuaConfig.copy(deceasedName = capped)
+    RecitationMilestoneTracker.updateClosingDuaConfig(context, next)
+    if (!next.isValid) {
+      previewingClosingDua = false
+    }
+  }
+
+  fun updateClosingDuaGender(gender: DeceasedGender) {
+    val next = milestoneSnapshot.closingDuaConfig.copy(gender = gender)
+    RecitationMilestoneTracker.updateClosingDuaConfig(context, next)
+  }
+
+  fun updateClosingDuaPreset(preset: ClosingDuaPreset) {
+    val next = milestoneSnapshot.closingDuaConfig.copy(preset = preset)
+    RecitationMilestoneTracker.updateClosingDuaConfig(context, next)
+  }
+
+  fun updateDeceasedDuaTemplate(template: DeceasedDuaTemplate) {
+    val next = milestoneSnapshot.closingDuaConfig.copy(deceasedTemplate = template)
+    RecitationMilestoneTracker.updateClosingDuaConfig(context, next)
+  }
+
   private fun renderCardBitmap(
     cardData: AyahShareCardData,
     widthPx: Int,
@@ -957,40 +1126,38 @@ internal class ShareStudioController(
       backgroundTint = backgroundTint,
       cardWidthPx = widthPx,
       cardHeightPxOverride = heightPxOverride,
-      highlightCharRanges = highlightCharRanges
+      highlightCharRanges = highlightCharRanges,
+      watermarkMode = milestoneSnapshot.effectiveWatermarkMode
     )
   }
 
   private fun buildShareCaptionText(): String? = when (captionMode) {
     AyahShareCaptionMode.IMAGE_ONLY -> null
     AyahShareCaptionMode.LINK_ONLY -> AyahCardBitmapRenderer.SHARE_URL
-    AyahShareCaptionMode.FULL_TEXT -> buildString {
-      if (showArabic && activeData.arabicText.isNotBlank()) {
-        append(activeData.arabicText)
-        append("\n\n")
+    AyahShareCaptionMode.FULL_TEXT -> AyahCardBitmapRenderer.buildFullCaptionText(
+      data = activeData,
+      showArabic = showArabic,
+      showTranslation = showTranslation,
+      showFootnotes = showFootnotes
+    )
+  }
+
+  private fun validateClosingDuaForVideoExport(): Boolean {
+    if (!isVideoMode) return true
+    val dua = milestoneSnapshot.closingDuaConfig
+    if (dua.mode == ClosingDuaMode.CUSTOM_DECEASED && !dua.isValid) {
+      selectedTab = StudioCustomizationTab.ATTRIBUTION
+      scope.launch {
+        snackbarHostState.showSnackbar(context.getString(R.string.share_dua_name_required))
       }
-      if (showTranslation && activeData.translationText.isNotBlank()) {
-        val trans = if (showFootnotes && activeData.footnotes.isNotEmpty()) {
-          activeData.translationText
-        } else {
-          AyahCardBitmapRenderer.stripFootnoteMarkers(activeData.translationText)
-        }
-        append(trans)
-        append("\n\n")
-      }
-      if (showFootnotes && activeData.footnotes.isNotEmpty()) {
-        append(AyahCardBitmapRenderer.formatNumberedFootnotes(activeData.footnotes))
-        append("\n\n")
-      }
-      if (activeData.referenceText.isNotBlank()) {
-        append("[${activeData.referenceText}]\n")
-      }
-      append(AyahCardBitmapRenderer.SHARE_URL)
+      return false
     }
+    return true
   }
 
   private fun enqueueStudioVideoExport(action: VideoExportAction, captionText: String?) {
     if (isExporting) return
+    if (!validateClosingDuaForVideoExport()) return
     stopAudioPreview()
     notifPermissionLauncher?.let { launcher ->
       requestPostNotificationsIfNeeded(
@@ -1008,6 +1175,8 @@ internal class ShareStudioController(
     val remoteVideo = selectedRemoteVideoItem
     val shouldHighlightWords = highlightWordWithAudio && hostDeps.supportsWordHighlight(selectedQariId)
     val shouldSyncSlides = syncAyahWithAudio && activeData.ayahSlides.size > 1
+    val watermarkMode = milestoneSnapshot.effectiveWatermarkMode
+    val closingDua = milestoneSnapshot.closingDuaConfig
     scope.launch {
       val stagedPath = if (bgMode == 1 || (bgMode == 2 && remoteVideo?.videoUrl.isNullOrBlank())) {
         withContext(Dispatchers.IO) {
@@ -1046,7 +1215,9 @@ internal class ShareStudioController(
         backgroundPhotoUrl = if (bgMode == 1) remotePhoto?.imageUrl else null,
         backgroundPhotoCacheKey = if (bgMode == 1) remotePhoto?.let { "full_${it.id}" } else null,
         stagedPhotoPath = stagedPath,
-        shareCaptionText = captionText
+        shareCaptionText = captionText,
+        watermarkMode = watermarkMode,
+        closingDuaConfig = closingDua
       )
       activeStudioJobId = jobId
       VideoExportCoordinator.enqueue(context, request)
@@ -1220,5 +1391,8 @@ internal class ShareStudioController(
     videoDownloadJob?.cancel()
     stopAudioPreview()
     mainHandler.removeCallbacksAndMessages(null)
+    previewHandler.removeCallbacksAndMessages(null)
+    notifPermissionLauncher = null
+    storagePermissionLauncher = null
   }
 }

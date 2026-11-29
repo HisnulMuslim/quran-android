@@ -25,6 +25,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import com.quran.mobile.feature.sharestudio.AyahVideoExporter
 import com.quran.mobile.feature.sharestudio.MpegPrecisionAudio
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import timber.log.Timber
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -710,6 +713,17 @@ class PreviewAudioController(
   private val _state = MutableStateFlow(PreviewAudioUiState())
   val state: StateFlow<PreviewAudioUiState> = _state.asStateFlow()
 
+  init {
+    scope.launch {
+      state
+        .map { it.isPlaying }
+        .distinctUntilChanged()
+        .collect { playing ->
+          RecitationMilestoneTracker.setAudioPlaying(appContext, "preview_feed", playing)
+        }
+    }
+  }
+
   private val _playbackProgress = MutableStateFlow(0f)
   val playbackProgress: StateFlow<Float> = _playbackProgress.asStateFlow()
 
@@ -939,6 +953,8 @@ class PreviewAudioController(
     loadJob?.cancel()
     progressTickerJob?.cancel()
     releasePlayerOnly()
+    RecitationMilestoneTracker.setAudioPlaying(appContext, "preview_feed", false)
+    _state.value = _state.value.copy(isPlaying = false, isBuffering = false, activeWord = null)
     scope.cancel()
   }
 

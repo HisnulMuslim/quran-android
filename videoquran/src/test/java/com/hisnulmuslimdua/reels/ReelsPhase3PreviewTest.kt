@@ -434,7 +434,7 @@ class ReelsPhase3PreviewTest {
     assertThat(sliceSeg.ayahCues.single().relativeStartMs).isEqualTo(0L)
     assertThat(sliceSeg.ayahCues.single().relativeEndMs).isEqualTo(45_500L)
 
-    val dummyUri = android.net.Uri.parse("content://com.hisnulmuslimdua.quran.fileprovider/shared/test.mp4")
+    val dummyUri = android.net.Uri.parse("content://com.quran.video.fileprovider/shared/test.mp4")
     val quickShareIntent = buildQuickShareVideoIntent(dummyUri)
     assertThat(quickShareIntent.type).isEqualTo("video/mp4")
     assertThat(quickShareIntent.hasExtra(android.content.Intent.EXTRA_TEXT)).isFalse()
@@ -1269,9 +1269,9 @@ class ReelsPhase3PreviewTest {
 
   @Test
   fun appInfoActionsBuildSupportEmailStoreAndSourceCreditsCleanly() {
-    assertThat(ReelsAppInfoActions.productionPackageId(context)).isEqualTo("com.hisnulmuslimdua.quran")
+    assertThat(ReelsAppInfoActions.productionPackageId(context)).isEqualTo("com.quran.video")
     assertThat(ReelsAppInfoActions.playStoreWebUrl(context))
-      .isEqualTo("https://play.google.com/store/apps/details?id=com.hisnulmuslimdua.quran")
+      .isEqualTo("https://play.google.com/store/apps/details?id=com.quran.video")
     assertThat(ReelsAppInfoActions.buildShareAppText(context))
       .contains("https://quran.hisnulmuslimdua.com/")
     assertThat(ReelsAppInfoActions.moreAppsMarketUrl())

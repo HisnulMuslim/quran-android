@@ -20,6 +20,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +36,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,18 +45,22 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -65,11 +72,14 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
@@ -84,6 +94,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -95,6 +107,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,7 +121,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -124,11 +139,18 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -426,9 +448,7 @@ internal fun StudioFontColorAndContentControls(
   onShowTranslationChange: (Boolean) -> Unit,
   hasFootnotes: Boolean,
   showFootnotes: Boolean,
-  onShowFootnotesChange: (Boolean) -> Unit,
-  captionMode: AyahShareCaptionMode,
-  onSelectCaptionMode: (AyahShareCaptionMode) -> Unit
+  onShowFootnotesChange: (Boolean) -> Unit
 ) {
   val context = LocalContext.current
   val palette = LocalShareStudioPalette.current
@@ -662,8 +682,15 @@ internal fun StudioFontColorAndContentControls(
       }
     }
   }
+}
 
-  // 7. Accompanying Text Mode
+@Composable
+internal fun StudioCaptionModeControls(
+  captionMode: AyahShareCaptionMode,
+  onSelectCaptionMode: (AyahShareCaptionMode) -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalShareStudioPalette.current
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -1147,6 +1174,104 @@ internal fun CustomColorPickerDialog(
 }
 
 @Composable
+private fun NoBadgeSadaqahJariyahDialog(
+  onKeepMinimal: () -> Unit,
+  onKeepFull: () -> Unit,
+  onHideAnyway: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  val palette = LocalShareStudioPalette.current
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = palette.surface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textSecondary,
+    icon = {
+      Box(
+        modifier = Modifier
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(palette.accentSolid.copy(alpha = if (palette.isDark) 0.22f else 0.12f)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.Share,
+          contentDescription = null,
+          tint = palette.accentContent,
+          modifier = Modifier.size(22.dp)
+        )
+      }
+    },
+    title = {
+      Text(
+        text = stringResource(R.string.share_no_badge_dialog_title),
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.share_no_badge_dialog_message),
+          fontSize = 13.5.sp,
+          lineHeight = 19.sp,
+          color = palette.textSecondary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+          onClick = onKeepMinimal,
+          shape = RoundedCornerShape(10.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = palette.primaryCta,
+            contentColor = Color.White
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = stringResource(R.string.share_no_badge_keep_minimal),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+          )
+        }
+        OutlinedButton(
+          onClick = onKeepFull,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, palette.subtleBorder),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = stringResource(R.string.share_no_badge_keep_full),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+          )
+        }
+        TextButton(
+          onClick = onHideAnyway,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = stringResource(R.string.share_no_badge_hide_anyway),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textMuted,
+            maxLines = 1
+          )
+        }
+      }
+    },
+    confirmButton = {}
+  )
+}
+
+@Composable
 private fun RemoteBackgroundGridCell(
   item: RemoteAyahBackgroundItem,
   isKannada: Boolean,
@@ -1561,6 +1686,7 @@ fun LoopingBackgroundVideoView(
     AndroidView(
       factory = { ctx ->
         TextureView(ctx).apply {
+          clipToOutline = true
           addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             playerState.applyTransform(this)
           }
@@ -1594,6 +1720,7 @@ fun LoopingBackgroundVideoView(
                 mp.prepareAsync()
               } catch (e: Exception) {
                 Timber.e(e, "Failed to start preview video player")
+                playerState.release()
               }
             }
 
@@ -1616,6 +1743,10 @@ fun LoopingBackgroundVideoView(
         playerState.applyTransform(tv)
         playerState.syncPlayState()
       },
+      onRelease = { tv ->
+        tv.surfaceTextureListener = null
+        playerState.release()
+      },
       modifier = modifier
     )
   }
@@ -1627,6 +1758,38 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
   val context = controller.context
   LaunchedEffect(controller) {
     controller.loadRecommendedQuality()
+  }
+  LaunchedEffect(controller, controller.isVideoMode, controller.selectedQariId) {
+    controller.refreshWordHighlightSupport()
+  }
+  LaunchedEffect(controller) {
+    RecitationMilestoneTracker.initialize(context)
+    RecitationMilestoneTracker.state.collect { snapshot ->
+      controller.milestoneSnapshot = snapshot
+      when {
+        snapshot.newlyUnlockedClean -> {
+          RecitationMilestoneTracker.consumePendingCelebrations(context)
+          controller.snackbarHostState.showSnackbar(
+            context.getString(
+              R.string.share_watermark_unlocked_celebration,
+              AyahCardWatermarkMode.NONE.displayName(context)
+            )
+          )
+        }
+        snapshot.newlyUnlockedMinimal -> {
+          RecitationMilestoneTracker.consumePendingCelebrations(context)
+          controller.snackbarHostState.showSnackbar(
+            context.getString(
+              R.string.share_watermark_unlocked_celebration,
+              AyahCardWatermarkMode.MINIMAL_TEXT.displayName(context)
+            )
+          )
+        }
+      }
+    }
+  }
+  LaunchedEffect(controller.isPlayingAudioPreview) {
+    RecitationMilestoneTracker.setAudioPlaying(context, "studio_preview", controller.isPlayingAudioPreview)
   }
   LaunchedEffect(controller) {
     VideoExportCoordinator.state.collect { controller.coordinatorState = it }
@@ -1703,12 +1866,14 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
         }
         Lifecycle.Event.ON_RESUME -> {
           controller.isLifecycleResumed = true
+          RecitationMilestoneTracker.setAppForeground(context, true)
           if (!controller.userUnmutedInSession && !SharePreviewPlaybackPolicy.isSharePreviewMuted(context)) {
             controller.isPreviewMuted = SharePreviewPlaybackPolicy.shouldStartPreviewMuted(context, false)
           }
         }
         Lifecycle.Event.ON_PAUSE -> {
           controller.isLifecycleResumed = false
+          RecitationMilestoneTracker.setAppForeground(context, false)
           controller.stopAudioPreview()
         }
         Lifecycle.Event.ON_STOP -> {
@@ -1736,6 +1901,8 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
     }
 
     onDispose {
+      RecitationMilestoneTracker.setAudioPlaying(context, "studio_preview", false)
+      RecitationMilestoneTracker.setAppForeground(context, false)
       VideoExportCoordinator.setGenerationScreenVisible("studio", false)
       hostActivity?.onVolumeUpAction = null
       lifecycleOwner?.lifecycle?.removeObserver(observer)
@@ -2028,12 +2195,20 @@ private fun StudioPreviewStage(
               )
               .clickable { controller.isFullScreenPreview = true }
           ) {
+            val pauseLivePreview = !controller.isLifecycleResumed ||
+              controller.isExporting ||
+              controller.isFullScreenPreview ||
+              controller.showCloudSheet ||
+              controller.showReciterSheet ||
+              controller.showAyahRangeSheet ||
+              controller.showColorPickerDialog
             StudioLiveCardCanvas(
               bitmap = bmp,
               slideKey = controller.renderedPreviewSlideKey,
               activeVideoFile = controller.downloadedCloudVideoFile,
               isLiveVideoBackground = controller.isLiveVideoBackground && !controller.isFullScreenPreview,
               photoScale = controller.photoScale,
+              isPaused = pauseLivePreview,
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -2233,77 +2408,664 @@ private fun StudioCustomizationColumn(
   controller: ShareStudioController,
   modifier: Modifier = Modifier
 ) {
-  Column(
-    modifier = modifier
-      .verticalScroll(rememberScrollState())
-      .padding(vertical = 12.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp)
+  val palette = LocalShareStudioPalette.current
+  val context = controller.context
+  val tabs = remember(controller.isVideoMode) {
+    if (controller.isVideoMode) {
+      listOf(
+        StudioCustomizationTab.STYLE,
+        StudioCustomizationTab.AUDIO_AND_RANGE,
+        StudioCustomizationTab.ATTRIBUTION
+      )
+    } else {
+      listOf(
+        StudioCustomizationTab.STYLE,
+        StudioCustomizationTab.ATTRIBUTION
+      )
+    }
+  }
+  val effectiveTab = if (controller.selectedTab in tabs) {
+    controller.selectedTab
+  } else {
+    StudioCustomizationTab.STYLE
+  }
+
+  Column(modifier = modifier) {
+    // 3-Tab Strip (Video: Style | Audio & Range | Attribution; Image: Style | Attribution)
+    Surface(
+      color = palette.surface,
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        tabs.forEach { tab ->
+          val selected = effectiveTab == tab
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) palette.accentSolid else palette.surfaceElevated,
+            border = if (selected) null else BorderStroke(1.dp, palette.subtleBorder),
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { controller.selectTab(tab) }
+          ) {
+            Text(
+              text = tab.displayName(context),
+              fontSize = 12.sp,
+              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+              color = if (selected) Color.White else palette.textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+            )
+          }
+        }
+      }
+    }
+    HorizontalDivider(color = palette.divider)
+
+    val styleScrollState = rememberScrollState()
+    val audioScrollState = rememberScrollState()
+    val attributionScrollState = rememberScrollState()
+    val activeScrollState = when (effectiveTab) {
+      StudioCustomizationTab.STYLE -> styleScrollState
+      StudioCustomizationTab.AUDIO_AND_RANGE -> audioScrollState
+      StudioCustomizationTab.ATTRIBUTION -> attributionScrollState
+    }
+
+    LaunchedEffect(
+      controller.isVideoMode,
+      controller.activeData.startSura,
+      controller.activeData.startAyah,
+      controller.targetEndAyah,
+      controller.showReciterSheet
+    ) {
+      controller.refreshReciterOptions()
+    }
+
+    val closingDuaMode = controller.milestoneSnapshot.closingDuaConfig.mode
+    var prevDuaMode by remember { mutableStateOf(closingDuaMode) }
+    LaunchedEffect(effectiveTab, closingDuaMode) {
+      if (effectiveTab == StudioCustomizationTab.ATTRIBUTION &&
+        prevDuaMode == ClosingDuaMode.OFF &&
+        closingDuaMode != ClosingDuaMode.OFF
+      ) {
+        val targetScroll = (attributionScrollState.value + 280)
+          .coerceAtMost(attributionScrollState.maxValue)
+        attributionScrollState.animateScrollTo(targetScroll)
+      }
+      prevDuaMode = closingDuaMode
+    }
+
+    Column(
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth()
+        .verticalScroll(activeScrollState)
+        .padding(vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+      if (controller.isVideoMode && controller.isLoadingAudioPreview) {
+        VideoProgressBanner(
+          statusText = controller.previewAudioStatusText ?: stringResource(R.string.share_downloading_audio),
+          percent = controller.previewAudioPercent,
+          modifier = Modifier.padding(horizontal = 16.dp)
+        )
+      }
+      if (controller.isVideoMode && controller.isLoadingRemoteVideo) {
+        VideoProgressBanner(
+          statusText = stringResource(R.string.share_downloading_bg_video),
+          percent = controller.remoteVideoProgress,
+          modifier = Modifier.padding(horizontal = 16.dp)
+        )
+      }
+
+      when (effectiveTab) {
+        StudioCustomizationTab.STYLE -> {
+          StudioAspectAndBackgroundControls(
+            isVideoMode = controller.isVideoMode,
+            isKannada = controller.isKn,
+            selectedAspectRatio = controller.selectedAspectRatio,
+            onSelectAspectRatio = { controller.selectedAspectRatio = it },
+            backgroundMode = controller.backgroundMode,
+            onSelectBackgroundMode = { controller.selectBackgroundMode(it) },
+            selectedTheme = controller.selectedTheme,
+            onSelectTheme = { controller.selectedTheme = it },
+            inlineVideoCatalogItems = controller.inlineVideoCatalogItems,
+            inlinePhotoCatalogItems = controller.inlinePhotoCatalogItems,
+            selectedRemoteVideoItem = controller.selectedRemoteVideoItem,
+            selectedRemotePhotoItem = controller.selectedRemotePhotoItem,
+            downloadedVideoIdSet = controller.downloadedVideoIdSet,
+            downloadedPhotoIdSet = controller.downloadedPhotoIdSet,
+            isLoadingRemoteVideo = controller.isLoadingRemoteVideo,
+            isLoadingRemoteImage = controller.isLoadingRemoteImage,
+            isLoadingCatalog = controller.isLoadingCatalog,
+            repository = controller.repository,
+            isLiveVideoBackground = controller.isLiveVideoBackground,
+            activePhotoBitmap = controller.activePhotoBitmap,
+            downloadedCloudPhoto = controller.downloadedCloudPhoto,
+            photoScale = controller.photoScale,
+            onPhotoScaleChange = { controller.photoScale = it },
+            backgroundTint = controller.backgroundTint,
+            onBackgroundTintChange = { controller.backgroundTint = it },
+            fontSizeScale = controller.fontSizeScale,
+            onFontSizeScaleChange = { controller.fontSizeScale = it },
+            onBrowseCloudSheet = { tab ->
+              controller.cloudSheetTab = tab
+              controller.showCloudSheet = true
+            },
+            onSelectCloudPhotoItem = { controller.selectCloudPhotoItem(it) },
+            onSelectCloudVideoItem = { controller.selectCloudVideoItem(it) }
+          )
+
+          StudioFontColorAndContentControls(
+            colorTarget = controller.colorTarget,
+            onSelectColorTarget = { controller.colorTarget = it },
+            selectedArabicFont = controller.selectedArabicFont,
+            onSelectArabicFont = { controller.selectedArabicFont = it },
+            selectedTranslationFont = controller.selectedTranslationFont,
+            onSelectTranslationFont = { controller.selectedTranslationFont = it },
+            arabicColorScheme = controller.arabicColorScheme,
+            onSelectArabicColorScheme = { controller.arabicColorScheme = it },
+            translationColorScheme = controller.translationColorScheme,
+            onSelectTranslationColorScheme = { controller.translationColorScheme = it },
+            activeColorScheme = controller.activeColorScheme,
+            customArabicColorInt = controller.customArabicColorInt,
+            customTranslationColorInt = controller.customTranslationColorInt,
+            onOpenColorPicker = { controller.showColorPickerDialog = true },
+            showArabic = controller.showArabic,
+            onShowArabicChange = { controller.showArabic = it },
+            showTranslation = controller.showTranslation,
+            onShowTranslationChange = { controller.showTranslation = it },
+            hasFootnotes = controller.activeData.footnotes.isNotEmpty(),
+            showFootnotes = controller.showFootnotes,
+            onShowFootnotesChange = { controller.showFootnotes = it }
+          )
+        }
+
+        StudioCustomizationTab.AUDIO_AND_RANGE -> {
+          StudioRangeShortcutCard(controller)
+          StudioVideoOptionsSection(controller)
+        }
+
+        StudioCustomizationTab.ATTRIBUTION -> {
+          StudioWatermarkMilestonesCard(controller)
+          if (controller.isVideoMode) {
+            StudioClosingDuaSection(controller)
+          }
+          StudioCaptionModeControls(
+            captionMode = controller.captionMode,
+            onSelectCaptionMode = { controller.captionMode = it }
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+    }
+  }
+}
+
+@Composable
+private fun StudioRangeShortcutCard(controller: ShareStudioController) {
+  if (controller.surahAyahCount <= 0 || controller.activeData.startSura <= 0) return
+  val palette = LocalShareStudioPalette.current
+  val rangeText = if (controller.targetEndAyah > controller.activeData.startAyah) {
+    "${controller.activeData.referenceText} (${controller.activeData.startSura}:${controller.activeData.startAyah}–${controller.targetEndAyah})"
+  } else {
+    "${controller.activeData.referenceText} (${controller.activeData.startSura}:${controller.activeData.startAyah})"
+  }
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(enabled = !controller.isExporting && !controller.isUpdatingAyahRange) {
+        controller.openAyahRangeSheet()
+      }
   ) {
-    StudioVideoOptionsSection(controller)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.share_range_row_title),
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Medium,
+          color = palette.textPrimary
+        )
+        Text(
+          text = rangeText,
+          fontSize = 12.sp,
+          color = palette.textMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+      Spacer(modifier = Modifier.width(8.dp))
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+      ) {
+        Text(
+          text = stringResource(R.string.share_range_change),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.accentContent,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+      }
+    }
+  }
+}
 
-    StudioAspectAndBackgroundControls(
-      isVideoMode = controller.isVideoMode,
-      isKannada = controller.isKn,
-      selectedAspectRatio = controller.selectedAspectRatio,
-      onSelectAspectRatio = { controller.selectedAspectRatio = it },
-      backgroundMode = controller.backgroundMode,
-      onSelectBackgroundMode = { controller.selectBackgroundMode(it) },
-      selectedTheme = controller.selectedTheme,
-      onSelectTheme = { controller.selectedTheme = it },
-      inlineVideoCatalogItems = controller.inlineVideoCatalogItems,
-      inlinePhotoCatalogItems = controller.inlinePhotoCatalogItems,
-      selectedRemoteVideoItem = controller.selectedRemoteVideoItem,
-      selectedRemotePhotoItem = controller.selectedRemotePhotoItem,
-      downloadedVideoIdSet = controller.downloadedVideoIdSet,
-      downloadedPhotoIdSet = controller.downloadedPhotoIdSet,
-      isLoadingRemoteVideo = controller.isLoadingRemoteVideo,
-      isLoadingRemoteImage = controller.isLoadingRemoteImage,
-      isLoadingCatalog = controller.isLoadingCatalog,
-      repository = controller.repository,
-      isLiveVideoBackground = controller.isLiveVideoBackground,
-      activePhotoBitmap = controller.activePhotoBitmap,
-      downloadedCloudPhoto = controller.downloadedCloudPhoto,
-      photoScale = controller.photoScale,
-      onPhotoScaleChange = { controller.photoScale = it },
-      backgroundTint = controller.backgroundTint,
-      onBackgroundTintChange = { controller.backgroundTint = it },
-      fontSizeScale = controller.fontSizeScale,
-      onFontSizeScaleChange = { controller.fontSizeScale = it },
-      onBrowseCloudSheet = { tab ->
-        controller.cloudSheetTab = tab
-        controller.showCloudSheet = true
-      },
-      onSelectCloudPhotoItem = { controller.selectCloudPhotoItem(it) },
-      onSelectCloudVideoItem = { controller.selectCloudVideoItem(it) }
-    )
+@Composable
+private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val context = controller.context
+  val snapshot = controller.milestoneSnapshot
+  val nextTarget = snapshot.nextTargetPoints
 
-    StudioFontColorAndContentControls(
-      colorTarget = controller.colorTarget,
-      onSelectColorTarget = { controller.colorTarget = it },
-      selectedArabicFont = controller.selectedArabicFont,
-      onSelectArabicFont = { controller.selectedArabicFont = it },
-      selectedTranslationFont = controller.selectedTranslationFont,
-      onSelectTranslationFont = { controller.selectedTranslationFont = it },
-      arabicColorScheme = controller.arabicColorScheme,
-      onSelectArabicColorScheme = { controller.arabicColorScheme = it },
-      translationColorScheme = controller.translationColorScheme,
-      onSelectTranslationColorScheme = { controller.translationColorScheme = it },
-      activeColorScheme = controller.activeColorScheme,
-      customArabicColorInt = controller.customArabicColorInt,
-      customTranslationColorInt = controller.customTranslationColorInt,
-      onOpenColorPicker = { controller.showColorPickerDialog = true },
-      showArabic = controller.showArabic,
-      onShowArabicChange = { controller.showArabic = it },
-      showTranslation = controller.showTranslation,
-      onShowTranslationChange = { controller.showTranslation = it },
-      hasFootnotes = controller.activeData.footnotes.isNotEmpty(),
-      showFootnotes = controller.showFootnotes,
-      onShowFootnotesChange = { controller.showFootnotes = it },
-      captionMode = controller.captionMode,
-      onSelectCaptionMode = { controller.captionMode = it }
-    )
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = stringResource(R.string.share_watermark_section_title),
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textPrimary,
+          modifier = Modifier.weight(1f)
+        )
+        if (snapshot.isFridayMultiplierActive) {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = palette.accentSolid.copy(alpha = if (palette.isDark) 0.25f else 0.14f),
+            border = BorderStroke(1.dp, palette.accentContent.copy(alpha = 0.45f))
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = null,
+                tint = palette.accentContent,
+                modifier = Modifier.size(11.dp)
+              )
+              Text(
+                text = stringResource(R.string.share_watermark_friday_badge),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.accentContent
+              )
+            }
+          }
+        }
+      }
 
-    Spacer(modifier = Modifier.height(12.dp))
+      Text(
+        text = stringResource(R.string.share_watermark_section_subtitle),
+        fontSize = 12.sp,
+        color = palette.textMuted
+      )
+
+      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        val statusText = if (nextTarget == null) {
+          stringResource(R.string.share_watermark_all_unlocked)
+        } else {
+          stringResource(
+            R.string.share_watermark_progress_format,
+            RecitationMilestoneTracker.formatDurationCompact(snapshot.milestonePoints),
+            RecitationMilestoneTracker.formatDurationCompact(nextTarget)
+          )
+        }
+        Text(
+          text = statusText,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+          color = palette.accentContent
+        )
+        LinearProgressIndicator(
+          progress = { snapshot.progressFractionToNext },
+          color = palette.accentSolid,
+          trackColor = palette.surfaceElevated,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(999.dp))
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        AyahCardWatermarkMode.entries.forEach { mode ->
+          val unlocked = when (mode) {
+            AyahCardWatermarkMode.FULL_BADGE -> true
+            AyahCardWatermarkMode.MINIMAL_TEXT -> snapshot.isMinimalUnlocked
+            AyahCardWatermarkMode.NONE -> snapshot.isCleanUnlocked
+          }
+          val selected = snapshot.effectiveWatermarkMode == mode
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = when {
+              selected -> palette.accentSolid
+              unlocked -> palette.surfaceElevated
+              else -> palette.surfaceElevated.copy(alpha = 0.65f)
+            },
+            border = if (selected) null else BorderStroke(1.dp, palette.subtleBorder),
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { controller.selectWatermarkMode(mode) }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+              horizontalArrangement = Arrangement.Center,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              if (!unlocked) {
+                Icon(
+                  imageVector = Icons.Default.Lock,
+                  contentDescription = null,
+                  tint = palette.textMuted,
+                  modifier = Modifier.size(11.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+              }
+              Text(
+                text = mode.displayName(context),
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = when {
+                  selected -> Color.White
+                  unlocked -> palette.textPrimary
+                  else -> palette.textMuted
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+      }
+
+      if (snapshot.effectiveWatermarkMode == AyahCardWatermarkMode.NONE) {
+        Text(
+          text = stringResource(R.string.share_watermark_clean_nudge),
+          fontSize = 11.5.sp,
+          color = palette.textMuted
+        )
+      }
+
+      if (controller.hostDeps.useDebugBackgroundCatalog) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          PillChip(
+            text = "+15m",
+            selected = false,
+            onClick = { RecitationMilestoneTracker.addDebugBonusPoints(context, 15 * 60) }
+          )
+          PillChip(
+            text = "+1h",
+            selected = false,
+            onClick = { RecitationMilestoneTracker.addDebugBonusPoints(context, 60 * 60) }
+          )
+          PillChip(
+            text = "Jumu'ah 2x",
+            selected = snapshot.isDebugFridayForced,
+            onClick = { RecitationMilestoneTracker.toggleDebugFridayForced(context) }
+          )
+          PillChip(
+            text = stringResource(R.string.share_reset),
+            selected = false,
+            onClick = { RecitationMilestoneTracker.resetDebugProgress(context) }
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudioClosingDuaSection(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val context = controller.context
+  val config = controller.milestoneSnapshot.closingDuaConfig
+  val previewLines = remember(config, controller.isKn) {
+    config.buildLines(context, controller.isKn)
+  }
+
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.share_dua_section_title),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = stringResource(R.string.share_dua_section_subtitle),
+            fontSize = 12.sp,
+            color = palette.textMuted
+          )
+        }
+        if (config.isEnabledAndValid && config.resolvedDurationMs > 0L) {
+          Spacer(modifier = Modifier.width(8.dp))
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+          ) {
+            val secStr = String.format(java.util.Locale.US, "%.1fs", config.resolvedDurationMs / 1000.0)
+            Text(
+              text = secStr,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.accentContent,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+          }
+        }
+      }
+
+      SegmentedControlRow(
+        options = ClosingDuaMode.entries.map { it.displayName(context) },
+        selectedIndex = ClosingDuaMode.entries.indexOf(config.mode).coerceAtLeast(0),
+        onSelect = { idx ->
+          controller.updateClosingDuaMode(ClosingDuaMode.entries.getOrElse(idx) { ClosingDuaMode.OFF })
+        }
+      )
+
+      AnimatedVisibility(visible = config.mode == ClosingDuaMode.PARENTS_AND_ALL) {
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          ClosingDuaPreset.entries.forEach { preset ->
+            PillChip(
+              text = preset.displayName(context),
+              selected = config.preset == preset,
+              onClick = { controller.updateClosingDuaPreset(preset) }
+            )
+          }
+        }
+      }
+
+      AnimatedVisibility(visible = config.mode == ClosingDuaMode.CUSTOM_DECEASED) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            DeceasedDuaTemplate.entries.forEach { template ->
+              PillChip(
+                text = template.displayName(context),
+                selected = config.deceasedTemplate == template,
+                onClick = { controller.updateDeceasedDuaTemplate(template) }
+              )
+            }
+          }
+
+          OutlinedTextField(
+            value = config.deceasedName,
+            onValueChange = { controller.updateClosingDuaName(it) },
+            singleLine = true,
+            label = { Text(stringResource(R.string.share_dua_name_label)) },
+            placeholder = { Text(stringResource(R.string.share_dua_name_hint)) },
+            keyboardOptions = KeyboardOptions(
+              capitalization = KeyboardCapitalization.Words,
+              imeAction = ImeAction.Done
+            ),
+            supportingText = {
+              val cleanLen = config.sanitizedName.length
+              Text(
+                text = if (config.isValid) {
+                  "$cleanLen/${ClosingDuaConfig.MAX_NAME_LENGTH}"
+                } else {
+                  stringResource(R.string.share_dua_name_required)
+                }
+              )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = palette.accentContent,
+              unfocusedBorderColor = palette.border,
+              focusedLabelColor = palette.accentContent,
+              unfocusedLabelColor = palette.textMuted,
+              focusedTextColor = palette.textPrimary,
+              unfocusedTextColor = palette.textPrimary
+            ),
+            modifier = Modifier.fillMaxWidth()
+          )
+
+          SegmentedControlRow(
+            options = DeceasedGender.entries.map { it.displayName(context) },
+            selectedIndex = DeceasedGender.entries.indexOf(config.gender).coerceAtLeast(0),
+            onSelect = { idx ->
+              controller.updateClosingDuaGender(
+                DeceasedGender.entries.getOrElse(idx) { DeceasedGender.MALE }
+              )
+            }
+          )
+        }
+      }
+
+      if (previewLines != null) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = palette.surfaceElevated,
+          border = BorderStroke(1.dp, palette.subtleBorder),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text(
+              text = previewLines.headerLabel,
+              color = palette.textMuted,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth()
+            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+              Text(
+                text = previewLines.composeArabicText,
+                color = palette.accentContent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                style = TextStyle(textDirection = TextDirection.Rtl),
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+            if (previewLines.translationText.isNotBlank()) {
+              Text(
+                text = previewLines.translationText,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = if (controller.previewingClosingDua) {
+                palette.accentSolid
+              } else {
+                palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+              },
+              modifier = Modifier
+                .padding(top = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { controller.previewingClosingDua = !controller.previewingClosingDua }
+            ) {
+              Text(
+                text = stringResource(
+                  if (controller.previewingClosingDua) {
+                    R.string.share_dua_back_to_verse
+                  } else {
+                    R.string.share_dua_preview_frame
+                  }
+                ),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (controller.previewingClosingDua) Color.White else palette.accentContent,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+              )
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -2313,55 +3075,96 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
   val palette = LocalShareStudioPalette.current
   val context = controller.context
 
-  if (controller.isLoadingAudioPreview) {
-    VideoProgressBanner(
-      statusText = controller.previewAudioStatusText ?: stringResource(R.string.share_downloading_audio),
-      percent = controller.previewAudioPercent,
-      modifier = Modifier.padding(horizontal = 16.dp)
-    )
-  }
-
-  if (controller.isLoadingRemoteVideo) {
-    VideoProgressBanner(
-      statusText = stringResource(R.string.share_downloading_bg_video),
-      percent = controller.remoteVideoProgress,
-      modifier = Modifier.padding(horizontal = 16.dp)
-    )
-  }
-
   if (controller.availableQaris.isNotEmpty()) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-      Text(
-        text = stringResource(R.string.share_reciter_label),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = palette.textSecondary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-      )
+    val activeOption = controller.reciterOptions.firstOrNull { it.id == controller.selectedQariId }
+    val activeQariLabel = activeOption?.name
+      ?: controller.selectedQariName
+      ?: stringResource(R.string.share_reciter_select_title)
+    val wordSyncSupported = activeOption?.supportsWordSync ?: controller.reciterSupportsWordHighlight
+    val cachedOffline = activeOption?.isCachedForActiveRange ?: controller.isAudioCachedForSelectedQari
+
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = palette.surface,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .clickable { controller.openReciterSheet() }
+    ) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .horizontalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
       ) {
-        controller.availableQaris.forEach { (qId, qName) ->
-          val selected = controller.selectedQariId == qId
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (selected) palette.accentSolid else palette.surface,
-            border = if (selected) null else BorderStroke(1.dp, palette.subtleBorder),
-            modifier = Modifier.clickable { controller.onQariSelected(qId, qName) }
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.share_reciter_label),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary
+          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = qName,
-              fontSize = 12.sp,
+              text = activeQariLabel,
+              fontSize = 12.5.sp,
               fontWeight = FontWeight.Medium,
-              color = if (selected) Color.White else palette.textPrimary,
+              color = palette.textMuted,
               maxLines = 1,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
             )
+            if (wordSyncSupported) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0x26D97706),
+                border = BorderStroke(0.75.dp, Color(0x66D97706))
+              ) {
+                Text(
+                  text = stringResource(R.string.share_reciter_word_sync),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color(0xFFD97706),
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+            if (cachedOffline) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = palette.accentContent.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+              ) {
+                Text(
+                  text = stringResource(R.string.share_reciter_cached),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = palette.accentContent,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
           }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+        ) {
+          Text(
+            text = stringResource(R.string.share_range_change),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.accentContent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+          )
         }
       }
     }
@@ -2453,6 +3256,29 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
     )
   }
 
+  if (controller.showReciterSheet && controller.isVideoMode && controller.availableQaris.isNotEmpty()) {
+    val fallbackOptions = remember(controller.availableQaris, controller.selectedQariId, controller.isAudioCachedForSelectedQari) {
+      controller.availableQaris.map { (id, name) ->
+        StudioReciterOption(
+          id = id,
+          name = name,
+          isGapless = true,
+          supportsWordSync = controller.hostDeps.supportsWordHighlight(id),
+          isCachedForActiveRange = id == controller.selectedQariId && controller.isAudioCachedForSelectedQari
+        )
+      }.sortedWith(compareByDescending<StudioReciterOption> { it.supportsWordSync }.thenByDescending { it.isCachedForActiveRange })
+    }
+    StudioReciterPickerModalSheet(
+      options = controller.reciterOptions.ifEmpty { fallbackOptions },
+      selectedQariId = controller.selectedQariId,
+      onSelectQari = { option ->
+        controller.onQariSelected(option.id, option.name)
+        controller.showReciterSheet = false
+      },
+      onDismiss = { controller.showReciterSheet = false }
+    )
+  }
+
   if (controller.showColorPickerDialog) {
     val initialColor = if (controller.colorTarget == AyahCardTextColorTarget.ARABIC) {
       controller.customArabicColorInt
@@ -2473,6 +3299,15 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
         }
         controller.showColorPickerDialog = false
       }
+    )
+  }
+
+  if (controller.showNoBadgeSadaqahDialog) {
+    NoBadgeSadaqahJariyahDialog(
+      onKeepMinimal = { controller.applyWatermarkSelection(AyahCardWatermarkMode.MINIMAL_TEXT) },
+      onKeepFull = { controller.applyWatermarkSelection(AyahCardWatermarkMode.FULL_BADGE) },
+      onHideAnyway = { controller.applyWatermarkSelection(AyahCardWatermarkMode.NONE) },
+      onDismiss = { controller.showNoBadgeSadaqahDialog = false }
     )
   }
 
@@ -2534,10 +3369,190 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
       previewQariName = controller.previewQariName,
       isAudioCachedForSelectedQari = controller.isAudioCachedForSelectedQari,
       isPreviewMuted = controller.isPreviewMuted,
+      isPaused = !controller.isLifecycleResumed || controller.isExporting,
       onToggleAudioPreview = { controller.toggleAudioPreview() },
       onToggleMute = { controller.togglePreviewMute() },
       onDismiss = { controller.isFullScreenPreview = false }
     )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StudioReciterPickerModalSheet(
+  options: List<StudioReciterOption>,
+  selectedQariId: Int,
+  onSelectQari: (StudioReciterOption) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val palette = LocalShareStudioPalette.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var query by remember { mutableStateOf("") }
+  val filtered = remember(options, query) {
+    val q = query.trim()
+    if (q.isEmpty()) options else options.filter { it.name.contains(q, ignoreCase = true) }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = palette.surface,
+    contentColor = palette.textPrimary
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .navigationBarsPadding(),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Text(
+        text = stringResource(R.string.share_reciter_select_title),
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.textPrimary
+      )
+
+      OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        singleLine = true,
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = palette.textMuted
+          )
+        },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(onClick = { query = "" }) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.share_close),
+                tint = palette.textMuted
+              )
+            }
+          }
+        },
+        placeholder = { Text(stringResource(R.string.share_reciter_search_hint)) },
+        colors = OutlinedTextFieldDefaults.colors(
+          focusedBorderColor = palette.accentContent,
+          unfocusedBorderColor = palette.border,
+          focusedTextColor = palette.textPrimary,
+          unfocusedTextColor = palette.textPrimary
+        ),
+        modifier = Modifier.fillMaxWidth()
+      )
+
+      if (filtered.isEmpty()) {
+        Text(
+          text = stringResource(R.string.share_reciter_no_results),
+          fontSize = 13.sp,
+          color = palette.textMuted,
+          modifier = Modifier.padding(vertical = 20.dp)
+        )
+      } else {
+        LazyColumn(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          lazyColumnItems(filtered, key = { it.id }) { option ->
+            val selected = option.id == selectedQariId
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (selected) {
+                palette.accentContent.copy(alpha = if (palette.isDark) 0.18f else 0.09f)
+              } else {
+                palette.surfaceElevated
+              },
+              border = BorderStroke(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) palette.accentContent else palette.subtleBorder
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelectQari(option) }
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    Text(
+                      text = option.name,
+                      fontSize = 14.sp,
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                      color = palette.textPrimary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (option.supportsWordSync) {
+                      Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0x26D97706),
+                        border = BorderStroke(0.75.dp, Color(0x66D97706))
+                      ) {
+                        Text(
+                          text = stringResource(R.string.share_reciter_word_sync),
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = Color(0xFFD97706),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+                    if (option.isCachedForActiveRange) {
+                      Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.accentContent.copy(alpha = if (palette.isDark) 0.2f else 0.12f)
+                      ) {
+                        Text(
+                          text = stringResource(R.string.share_reciter_cached),
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = palette.accentContent,
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+                  }
+                  Text(
+                    text = stringResource(
+                      if (option.isGapless) R.string.share_reciter_gapless else R.string.share_reciter_ayah_by_ayah
+                    ),
+                    fontSize = 11.5.sp,
+                    color = palette.textMuted
+                  )
+                }
+                if (selected) {
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = palette.accentContent,
+                    modifier = Modifier.size(18.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+    }
   }
 }
 
@@ -2649,6 +3664,7 @@ internal fun StudioLiveCardCanvas(
   activeVideoFile: File?,
   isLiveVideoBackground: Boolean,
   photoScale: Float,
+  isPaused: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   val cachedImages = remember { mutableStateMapOf<Any, ImageBitmap>() }
@@ -2660,12 +3676,15 @@ internal fun StudioLiveCardCanvas(
       .dropLast(1)
       .forEach { cachedImages.remove(it) }
   }
-  Box(modifier = modifier) {
+  Box(modifier = modifier.clipToBounds()) {
     if (isLiveVideoBackground && activeVideoFile != null) {
       LoopingBackgroundVideoView(
         videoFile = activeVideoFile,
         zoom = photoScale,
-        modifier = Modifier.fillMaxSize()
+        isPaused = isPaused,
+        modifier = Modifier
+          .fillMaxSize()
+          .clipToBounds()
       )
     }
     AnimatedContent(
@@ -2704,6 +3723,7 @@ internal fun FullScreenStudioPreviewOverlay(
   previewQariName: String?,
   isAudioCachedForSelectedQari: Boolean,
   isPreviewMuted: Boolean,
+  isPaused: Boolean = false,
   onToggleAudioPreview: () -> Unit,
   onToggleMute: () -> Unit,
   onDismiss: () -> Unit
@@ -2731,6 +3751,12 @@ internal fun FullScreenStudioPreviewOverlay(
     }
   }
 
+  val controlAlpha by animateFloatAsState(
+    targetValue = if (showControls) 1f else 0f,
+    animationSpec = tween(durationMillis = 160),
+    label = "fullscreen_controls_alpha"
+  )
+
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -2741,168 +3767,171 @@ internal fun FullScreenStudioPreviewOverlay(
         onClick = { showControls = !showControls }
       )
   ) {
-    BoxWithConstraints(
-      modifier = Modifier.fillMaxSize(),
-      contentAlignment = Alignment.Center
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
     ) {
-      val targetRatio = 1f / aspectRatio.heightRatio
-      val fittedWidth = (maxHeight * targetRatio).coerceAtMost(maxWidth)
-      val bmp = bitmap
-      if (bmp != null && !bmp.isRecycled) {
-        StudioLiveCardCanvas(
-          bitmap = bmp,
-          slideKey = slideKey,
-          activeVideoFile = activeVideoFile,
-          isLiveVideoBackground = isLiveVideoBackground,
-          photoScale = photoScale,
-          modifier = Modifier
-            .width(fittedWidth)
-            .aspectRatio(targetRatio)
-        )
-      } else {
-        CircularProgressIndicator(color = Color(0xFF80CBC4))
-      }
-    }
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .alpha(controlAlpha)
+          .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color.Black.copy(alpha = 0.58f),
+          border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f))
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            if (referenceText.isNotBlank()) {
+              Text(
+                text = referenceText,
+                color = Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            Text(
+              text = aspectRatio.displayName(context),
+              color = Color(0xFFEBD08A),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Medium
+            )
+          }
+        }
 
-    AnimatedVisibility(
-      visible = showControls,
-      enter = fadeIn(animationSpec = tween(160)),
-      exit = fadeOut(animationSpec = tween(160)),
-      modifier = Modifier.fillMaxSize()
-    ) {
-      Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+          shape = CircleShape,
+          color = Color.Black.copy(alpha = 0.58f),
+          border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable(enabled = showControls, onClick = onDismiss)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Default.FullscreenExit,
+              contentDescription = stringResource(R.string.share_preview_exit_fullscreen),
+              tint = Color.White,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+      }
+
+      BoxWithConstraints(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        val targetRatio = 1f / aspectRatio.heightRatio
+        val fittedWidth = (maxHeight * targetRatio).coerceAtMost(maxWidth)
+        val bmp = bitmap
+        if (bmp != null && !bmp.isRecycled) {
+          StudioLiveCardCanvas(
+            bitmap = bmp,
+            slideKey = slideKey,
+            activeVideoFile = activeVideoFile,
+            isLiveVideoBackground = isLiveVideoBackground,
+            photoScale = photoScale,
+            isPaused = isPaused,
+            modifier = Modifier
+              .width(fittedWidth)
+              .aspectRatio(targetRatio)
+          )
+        } else {
+          CircularProgressIndicator(color = Color(0xFF80CBC4))
+        }
+      }
+
+      if (isVideoMode) {
         Row(
           modifier = Modifier
-            .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
+            .alpha(controlAlpha)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically
         ) {
           Surface(
             shape = RoundedCornerShape(999.dp),
-            color = Color.Black.copy(alpha = 0.58f),
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f))
+            color = if (isPlayingAudioPreview) Color(0xFF0E5A47) else Color.Black.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+            modifier = Modifier.clickable(enabled = showControls, onClick = onToggleAudioPreview)
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-              if (referenceText.isNotBlank()) {
-                Text(
-                  text = referenceText,
+              if (isLoadingAudioPreview) {
+                CircularProgressIndicator(
                   color = Color.White,
-                  fontSize = 12.5.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
+                  strokeWidth = 2.dp,
+                  modifier = Modifier.size(14.dp)
+                )
+              } else {
+                Icon(
+                  imageVector = if (isPlayingAudioPreview) Icons.Default.Stop else Icons.Default.PlayArrow,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(16.dp)
                 )
               }
               Text(
-                text = aspectRatio.displayName(context),
-                color = Color(0xFFEBD08A),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium
+                text = resolveAudioPreviewPillLabel(
+                  context = context,
+                  isLoading = isLoadingAudioPreview,
+                  isPlaying = isPlayingAudioPreview,
+                  previewQariName = previewQariName,
+                  isAudioCachedForSelectedQari = isAudioCachedForSelectedQari
+                ),
+                color = Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
             }
           }
+
+          Spacer(modifier = Modifier.width(10.dp))
 
           Surface(
             shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.58f),
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
+            color = if (isPreviewMuted) Color(0xCCB45309) else Color.Black.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
             modifier = Modifier
               .size(38.dp)
               .clip(CircleShape)
-              .clickable(onClick = onDismiss)
+              .clickable(enabled = showControls, onClick = onToggleMute)
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
-                imageVector = Icons.Default.FullscreenExit,
-                contentDescription = stringResource(R.string.share_preview_exit_fullscreen),
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-          }
-        }
-
-        if (isVideoMode) {
-          Row(
-            modifier = Modifier
-              .align(Alignment.BottomCenter)
-              .navigationBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = if (isPlayingAudioPreview) Color(0xFF0E5A47) else Color.Black.copy(alpha = 0.65f),
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-              modifier = Modifier.clickable(onClick = onToggleAudioPreview)
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                if (isLoadingAudioPreview) {
-                  CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(14.dp)
-                  )
+                imageVector = if (isPreviewMuted) {
+                  Icons.AutoMirrored.Filled.VolumeOff
                 } else {
-                  Icon(
-                    imageVector = if (isPlayingAudioPreview) Icons.Default.Stop else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                  )
-                }
-                Text(
-                  text = resolveAudioPreviewPillLabel(
-                    context = context,
-                    isLoading = isLoadingAudioPreview,
-                    isPlaying = isPlayingAudioPreview,
-                    previewQariName = previewQariName,
-                    isAudioCachedForSelectedQari = isAudioCachedForSelectedQari
-                  ),
-                  color = Color.White,
-                  fontSize = 12.5.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-
-            Surface(
-              shape = CircleShape,
-              color = if (isPreviewMuted) Color(0xCCB45309) else Color.Black.copy(alpha = 0.65f),
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-              modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onToggleMute)
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = if (isPreviewMuted) {
-                    Icons.AutoMirrored.Filled.VolumeOff
-                  } else {
-                    Icons.AutoMirrored.Filled.VolumeUp
-                  },
-                  contentDescription = stringResource(
-                    if (isPreviewMuted) R.string.share_unmute_preview_desc else R.string.share_mute_preview_desc
-                  ),
-                  tint = Color.White,
-                  modifier = Modifier.size(18.dp)
-                )
-              }
+                  Icons.AutoMirrored.Filled.VolumeUp
+                },
+                contentDescription = stringResource(
+                  if (isPreviewMuted) R.string.share_unmute_preview_desc else R.string.share_mute_preview_desc
+                ),
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+              )
             }
           }
         }
