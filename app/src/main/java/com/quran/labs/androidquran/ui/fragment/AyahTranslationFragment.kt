@@ -267,6 +267,16 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
   }
 
   private fun shortNameForTranslation(translation: LocalTranslation): String {
+    val isTafseer = translation.filename.contains("tafseer", ignoreCase = true) ||
+      translation.filename.contains("tafsir", ignoreCase = true)
+    if (isTafseer) {
+      return when (translation.languageCode) {
+        "kn" -> "ತಫ್ಸೀರ್"
+        "en" -> "Tafseer"
+        "ar" -> "التفسير"
+        else -> translation.resolveTranslatorName()
+      }
+    }
     return when (translation.languageCode) {
       "kn" -> "ಕನ್ನಡ"
       "en" -> "English"

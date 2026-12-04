@@ -61,20 +61,18 @@ class AudioUtils @Inject constructor(
     return file.isDirectory && file.list()?.isNotEmpty() ?: false
   }
 
-  fun getQariUrl(qari: Qari): String {
-    return qari.url + if (qari.isGapless) {
-      "%03d$AUDIO_EXTENSION"
-    } else {
-      "%03d%03d$AUDIO_EXTENSION"
-    }
-  }
+  fun getQariUrl(qari: Qari): String = qari.urlPattern()
 
   fun getQariUrl(item: QariItem): String {
-    return item.url + if (item.isGapless) {
-      "%03d$AUDIO_EXTENSION"
-    } else {
-      "%03d%03d$AUDIO_EXTENSION"
-    }
+    item.urlPattern?.takeIf { it.isNotBlank() }?.let { return it }
+    return Qari(
+      id = item.id,
+      nameResource = 0,
+      url = item.url,
+      path = item.path,
+      hasGaplessAlternative = item.hasGaplessAlternative,
+      db = item.db
+    ).urlPattern()
   }
 
   fun getLocalQariUrl(item: QariItem): String? {

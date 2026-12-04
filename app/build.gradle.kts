@@ -220,9 +220,10 @@ dependencies {
   if (useFirebase) {
     releaseImplementation(project(":feature:firebase-analytics"))
 
-    // Add Firebase Remote Config for all build types
+    // Add Firebase Remote Config and Messaging for all build types
     implementation(libs.firebase.config.ktx)
     implementation(libs.firebase.analytics.ktx)
+    implementation(libs.firebase.messaging.ktx)
   } else {
     releaseImplementation(project(":feature:analytics-noop"))
   }

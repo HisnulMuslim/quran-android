@@ -6,10 +6,12 @@ import android.content.res.Resources
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.labs.androidquran.common.ui.LanguageEnforcer
 import com.quran.labs.androidquran.core.worker.QuranWorkerFactory
 import com.quran.labs.androidquran.di.component.application.ApplicationComponent
 import com.quran.labs.androidquran.di.component.application.DaggerApplicationComponent
+import com.quran.labs.androidquran.push.PushNotificationRouter
 import com.quran.labs.androidquran.share.AppShareStudioDependencies
 import com.quran.labs.androidquran.translation.AppTranslationViewDependencies
 import com.quran.labs.androidquran.util.QuranSettings
@@ -21,6 +23,11 @@ import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.translationview.TranslationViewDependencies
 import com.quran.mobile.feature.translationview.TranslationViewHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.util.Locale
 import javax.inject.Inject
@@ -37,6 +44,7 @@ open class QuranApplication :
   @Inject lateinit var bookmarksWidgetSubscriber: BookmarksWidgetSubscriber
   @Inject lateinit var appShareStudioDependencies: AppShareStudioDependencies
   @Inject lateinit var appTranslationViewDependencies: AppTranslationViewDependencies
+  @Inject lateinit var okHttpClient: OkHttpClient
 
   override val shareStudioDependencies: ShareStudioDependencies
     get() = appShareStudioDependencies
@@ -54,6 +62,9 @@ open class QuranApplication :
     applicationComponent = initializeInjector()
     applicationComponent.inject(this)
     initializeWorkManager()
+    PushNotificationRouter.ensureNotificationChannel(this)
+    PushNotificationRouter.initializeFirebaseMessaging()
+    refreshDynamicQariCatalogAsync()
     bookmarksWidgetSubscriber.subscribeBookmarksWidgetIfNecessary()
 
     applyAppTheme(
@@ -81,6 +92,16 @@ open class QuranApplication :
   open fun initializeInjector(): ApplicationComponent {
     return DaggerApplicationComponent.factory()
       .generate(this)
+  }
+
+  open fun refreshDynamicQariCatalogAsync() {
+    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      DynamicQariCatalog.fetchAndCache(
+        context = this@QuranApplication,
+        okHttpClient = okHttpClient,
+        isDebug = BuildConfig.DEBUG
+      )
+    }
   }
 
   open fun initializeWorkManager() {

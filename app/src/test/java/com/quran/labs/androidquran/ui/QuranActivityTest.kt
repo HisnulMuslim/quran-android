@@ -43,13 +43,13 @@ class QuranActivityTest {
     //when
     Espresso.onView(
         Matchers.allOf(
-            ViewMatchers.withText("Surah Al-Fātihah"), ViewMatchers.isCompletelyDisplayed()
+            ViewMatchers.withText("Surah Al-Fatihah"), ViewMatchers.isCompletelyDisplayed()
         )
     ).perform(ViewActions.click())
 
     //then
     Intents.intended(IntentMatchers.hasComponent(PagerActivity::class.java.name))
-    Espresso.onView(ViewMatchers.withText("Surah Al-Fātihah"))
+    Espresso.onView(ViewMatchers.withText("Surah Al-Fatihah"))
         .check(ViewAssertions.matches(ViewMatchers.isDisplayed()))
   }
 }

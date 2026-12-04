@@ -7,6 +7,7 @@ import com.quran.data.core.QuranInfo
 import com.quran.data.di.AppScope
 import com.quran.data.model.audio.Qari
 import com.quran.labs.androidquran.common.audio.model.download.AudioDownloadMetadata
+import com.quran.labs.androidquran.common.audio.util.resolveDisplayName
 import com.quran.labs.androidquran.service.QuranDownloadService
 import com.quran.labs.androidquran.util.AudioUtils
 import com.quran.mobile.common.download.Downloader
@@ -31,7 +32,7 @@ class DownloadStarter @Inject constructor(
     val basePath = fileManager.audioFileDirectory()
     val baseUri = basePath + qari.path
     val isGapless = qari.isGapless
-    val sheikhName = appContext.getString(qari.nameResource)
+    val sheikhName = qari.resolveDisplayName(appContext)
 
     val intent = ServiceIntentHelper.getDownloadIntent(
       appContext,

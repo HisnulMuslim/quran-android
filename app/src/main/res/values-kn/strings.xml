@@ -319,7 +319,7 @@
   <!-- Preferences End -->
 
   <!-- tafaseer -->
-  <string name="more_arabic" translatable="false">المزيد…</string>
+  <string name="more_arabic">ಇನ್ನಷ್ಟು ಓದಿ…</string>
   <string name="see_tafseer_of_verse">ಈ ಸೂಕ್ತಿಯ ತಫ್ಸೀರ್ ಅನ್ನು ಸೂಕ್ತಿ %d ರ ತಫ್ಸೀರ್‌ನೊಂದಿಗೆ ಸೇರಿಸಲಾಗಿದೆ(ವಿಸ್ತರಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ).</string>
 
   <!-- translation updates -->
@@ -463,6 +463,8 @@
   <!-- notification channel names [CHAR LIMIT=40] -->
   <string name="notification_channel_download">ಕುರ್‌ಆನ್ ಡೌನ್‌ಲೋಡ್‌ಗಳು</string>
   <string name="notification_channel_audio">ಕುರ್‌ಆನ್ ಪಠಣಗಳು</string>
+  <string name="notification_channel_general">ಅಪ್‌ಡೇಟ್‌ಗಳು ಮತ್ತು ಪ್ರಕಟಣೆಗಳು</string>
+  <string name="push_message_share">ಹಂಚಿಕೊಳ್ಳಿ</string>
 
   <!-- KQACR6 -->
   <!--<string name="prefs_language_title">ಅಪ್ಲಿಕೇಶನ್ ಭಾಷೆ</string>

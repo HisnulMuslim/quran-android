@@ -57,7 +57,9 @@ class GaplessDownloadStrategy(
 
         val url = String.format(Locale.US, audioUrlFormat, sura)
         Timber.d("gapless asking to download %s to %s", url, destDir)
-        val filename = url.substringAfterLast("/")
+        // Always persist gapless surah MP3s with 3-digit names (`001.mp3`) so local players
+        // and download scanners stay compatible even when remote CDNs use `%d.mp3` (e.g. QDC).
+        val filename = String.format(Locale.US, "%03d.mp3", sura)
         val file = File(destDir, filename)
         if (file.exists() || downloaderLambda(url, destDir, filename, details)) {
           notifier.notifyFileDownloaded(details, filename)

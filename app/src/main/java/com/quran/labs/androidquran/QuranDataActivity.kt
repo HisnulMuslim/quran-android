@@ -23,6 +23,7 @@ import androidx.work.WorkManager
 import com.quran.common.upgrade.PreferencesUpgrade
 import com.quran.data.model.QuranDataStatus
 import com.quran.labs.androidquran.presenter.data.QuranDataPresenter
+import com.quran.labs.androidquran.push.PushNotificationRouter
 import com.quran.labs.androidquran.service.QuranDownloadService
 import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver
 import com.quran.labs.androidquran.service.util.DefaultDownloadReceiver.SimpleDownloadListener
@@ -595,10 +596,11 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
 
   private fun runListView() {
     val returnToPage = intent.getIntExtra(EXTRA_RETURN_TO_PAGE, -1)
+    val hasPushRoute = PushNotificationRouter.parseRoute(intent?.extras) != null
     scope.launch {
       try {
         // Wait for splash/loading UI on normal startup
-        if (returnToPage <= 0) {
+        if (returnToPage <= 0 && !hasPushRoute) {
           delay(2000)
         }
 
@@ -609,6 +611,7 @@ class QuranDataActivity : AppCompatActivity(), SimpleDownloadListener, OnRequest
             QuranActivity.EXTRA_SHOW_TRANSLATION_UPGRADE,
             quranSettings.haveUpdatedTranslations()
           )
+          PushNotificationRouter.copyRouteExtras(intent, homeIntent)
           if (returnToPage > 0) {
             val pagerIntent = Intent(this@QuranDataActivity, com.quran.labs.androidquran.ui.PagerActivity::class.java).apply {
               putExtra("page", returnToPage)

@@ -13,8 +13,13 @@ object Constants {
   const val DEFAULT_TEXT_SIZE = 18
   const val DEFAULT_TRANSLATION_TEXT_SIZE = 20
 
-  // 24 hour in ms
+  // 24 hour in ms (fallback default when translations.json omits cacheTtlHours)
   const val MIN_TRANSLATION_REFRESH_TIME = 24 * 60 * 60 * 1000
+  const val DEFAULT_TRANSLATION_CACHE_TTL_HOURS = 24
+  const val DEFAULT_AUDIO_UPDATE_CACHE_TTL_HOURS = 168
+  const val MIN_API_CACHE_TTL_HOURS = 1
+  const val MAX_TRANSLATION_CACHE_TTL_HOURS = 168
+  const val MAX_AUDIO_UPDATE_CACHE_TTL_HOURS = 720
 
   // Pages
   const val PAGES_FIRST = QuranConstants.PAGES_FIRST
@@ -35,10 +40,12 @@ object Constants {
   const val NOTIFICATION_ID_DOWNLOADING_ERROR = 3
   const val NOTIFICATION_ID_AUDIO_PLAYBACK = 4
   const val NOTIFICATION_ID_AUDIO_UPDATE = 5
+  const val NOTIFICATION_ID_PUSH_BASE = 1000
 
   // Notification channels
   const val AUDIO_CHANNEL = "quran_audio_playback"
   const val DOWNLOAD_CHANNEL = "quran_download_progress"
+  const val GENERAL_UPDATES_CHANNEL = "quran_general_updates"
 
   // Unique work names
   const val AUDIO_UPDATE_UNIQUE_WORK = "audio_update_unique_work"
@@ -72,6 +79,8 @@ object Constants {
   const val PREF_PREFER_STREAMING = "preferStreaming"
   const val PREF_DOWNLOAD_AMOUNT = "preferredDownloadAmount"
   const val PREF_LAST_UPDATED_TRANSLATIONS = "lastTranslationsUpdate"
+  const val PREF_TRANSLATION_CACHE_TTL_HOURS = "translationCacheTtlHours"
+  const val PREF_AUDIO_UPDATE_CACHE_TTL_HOURS = "audioUpdateCacheTtlHours"
   const val PREF_HAVE_UPDATED_TRANSLATIONS = "haveUpdatedTranslations"
   const val PREF_USE_NEW_BACKGROUND = "useNewBackground"
   const val PREF_USE_VOLUME_KEY_NAV = "volumeKeyNavigation"

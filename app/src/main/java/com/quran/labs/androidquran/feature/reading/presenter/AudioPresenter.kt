@@ -177,6 +177,7 @@ constructor(private val quranDisplayData: QuranDisplayData,
     if (!qari.isGapless || qari.databaseName == null) {
       return null
     }
+    qari.databaseZipUrl?.takeIf { it.isNotBlank() }?.let { return it }
 
     val dbName = qari.databaseName + AudioUtils.ZIP_EXTENSION
     return quranFileUtils.gaplessDatabaseRootUrl + dbName

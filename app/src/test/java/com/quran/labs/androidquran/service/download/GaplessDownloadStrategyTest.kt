@@ -47,6 +47,23 @@ class GaplessDownloadStrategyTest {
   }
 
   @Test
+  fun testDownloadFilesUsesThreeDigitLocalFilenamesEvenWithUnpaddedRemotePattern() {
+    val startSura = SuraAyah(1, 1)
+    val endSura = SuraAyah(12, 1)
+    val requestedDownloads = mutableListOf<Pair<String, String>>()
+    val strategy = strategy(startSura, endSura, false) { url, _, outputFile, _ ->
+      requestedDownloads.add(url to outputFile)
+      true
+    }
+
+    assertThat(strategy.downloadFiles()).isTrue()
+    assertThat(requestedDownloads.first())
+      .isEqualTo("https://test.quran.com/audio/sheikh/1.mp3" to "001.mp3")
+    assertThat(requestedDownloads.last())
+      .isEqualTo("https://test.quran.com/audio/sheikh/12.mp3" to "012.mp3")
+  }
+
+  @Test
   fun testDownloadFilesWithDatabase() {
     val startSura = SuraAyah(1, 1)
     val endSura = SuraAyah(114, 6)
