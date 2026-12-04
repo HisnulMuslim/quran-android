@@ -1,6 +1,7 @@
 package com.hisnulmuslimdua.reels
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -21,6 +22,7 @@ data class ReelsDailyVerseEntry(
 
 data class ReelsDailyVerseFeed(
   val version: Int = 1,
+  val cacheTtlHours: Int? = null,
   val pinned: ReelsDailyVerseEntry? = null,
   val pinnedExpiresAt: String? = null,
   val fridayEntry: ReelsDailyVerseEntry? = null,
@@ -51,28 +53,44 @@ object ReelsDailyVerseCatalog {
 
   private val isoDateRegex = Regex("""^\d{4}-\d{2}-\d{2}""")
 
+  @Volatile
+  private var memoryFeed: ReelsDailyVerseFeed? = null
+
+  fun peekMemoryFeed(): ReelsDailyVerseFeed? = memoryFeed
+
+  @VisibleForTesting
+  internal fun clearMemoryFeedForTesting() {
+    memoryFeed = null
+  }
+
   fun defaultFeed(): ReelsDailyVerseFeed = ReelsDailyVerseFeed(
     version = 1,
     fridayEntry = ReelsDailyVerseEntry(sura = 18, startAyah = 10, endAyah = 10, tag = "friday"),
     verses = builtInFallbackVerses
   )
 
-  fun loadCachedOrBundledFeed(context: Context): ReelsDailyVerseFeed {
-    val bundled = loadBundledAssetFeed(context)
+  private fun loadCachedOnly(context: Context): ReelsDailyVerseFeed? {
     val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
     if (cacheFile.exists() && cacheFile.length() > 0L) {
-      parseFeedJson(cacheFile.readText())?.let { cached ->
-        if (cached.verses.isNotEmpty() || cached.pinned != null || cached.previewVerses.isNotEmpty()) {
-          return cached.withNonEmptyVerses().withBundledPreviewFallback(bundled)
-        }
+      val parsed = runCatching { parseFeedJson(cacheFile.readText()) }.getOrNull()
+      if (parsed != null && (parsed.verses.isNotEmpty() || parsed.pinned != null || parsed.previewVerses.isNotEmpty())) {
+        return parsed
       }
     }
+    return null
+  }
 
-    if (bundled != null && (bundled.verses.isNotEmpty() || bundled.pinned != null || bundled.previewVerses.isNotEmpty())) {
-      return bundled.withNonEmptyVerses()
+  fun loadCachedOrBundledFeed(context: Context): ReelsDailyVerseFeed {
+    val bundled = loadBundledAssetFeed(context)
+    val resolved = loadCachedOnly(context)?.let { cached ->
+      cached.withNonEmptyVerses().withBundledPreviewFallback(bundled)
+    } ?: if (bundled != null && (bundled.verses.isNotEmpty() || bundled.pinned != null || bundled.previewVerses.isNotEmpty())) {
+      bundled.withNonEmptyVerses()
+    } else {
+      defaultFeed()
     }
-
-    return defaultFeed()
+    memoryFeed = resolved
+    return resolved
   }
 
   private fun loadBundledAssetFeed(context: Context): ReelsDailyVerseFeed? {
@@ -83,13 +101,31 @@ object ReelsDailyVerseCatalog {
 
   fun fetchAndCacheFeed(
     context: Context,
-    okHttpClient: OkHttpClient
+    okHttpClient: OkHttpClient,
+    forceRefresh: Boolean = false,
+    nowMs: Long = System.currentTimeMillis(),
+    urlsOverride: List<String>? = null
   ): ReelsDailyVerseFeed {
     val bundled = loadBundledAssetFeed(context)
-    val urls = if (BuildConfig.DEBUG) {
+    if (!forceRefresh) {
+      val cached = loadCachedOnly(context)
+      if (cached != null && !ReelsApiCachePolicy.shouldFetch(
+          context = context,
+          apiKey = ReelsApiCachePolicy.KEY_DAILY_VERSES,
+          forceRefresh = false,
+          nowMs = nowMs
+        )
+      ) {
+        return cached.withNonEmptyVerses().withBundledPreviewFallback(bundled).also {
+          memoryFeed = it
+        }
+      }
+    }
+
+    val urls = urlsOverride ?: if (BuildConfig.DEBUG) {
       listOf(CDN_TEST_URL, CDN_RELEASE_URL)
     } else {
-      listOf(CDN_RELEASE_URL, CDN_TEST_URL)
+      listOf(CDN_RELEASE_URL)
     }
 
     for (url in urls) {
@@ -100,8 +136,16 @@ object ReelsDailyVerseCatalog {
             val body = response.body?.string().orEmpty()
             val parsed = parseFeedJson(body)
             if (parsed != null && (parsed.verses.isNotEmpty() || parsed.pinned != null)) {
-              File(context.filesDir, CACHE_FILE_NAME).writeText(body)
-              return parsed.withNonEmptyVerses().withBundledPreviewFallback(bundled)
+              writeCacheAtomically(File(context.filesDir, CACHE_FILE_NAME), body)
+              ReelsApiCachePolicy.recordFetch(
+                context = context,
+                apiKey = ReelsApiCachePolicy.KEY_DAILY_VERSES,
+                cacheTtlHours = parsed.cacheTtlHours,
+                nowMs = nowMs
+              )
+              return parsed.withNonEmptyVerses().withBundledPreviewFallback(bundled).also {
+                memoryFeed = it
+              }
             }
           }
         }
@@ -117,6 +161,7 @@ object ReelsDailyVerseCatalog {
     return try {
       val root = JSONObject(rawJson)
       val version = root.optInt("version", 1)
+      val cacheTtlHours = ReelsApiCachePolicy.parseCacheTtlHours(root)
 
       val pinnedObj = root.optJSONObject("pinned")
       val pinned = pinnedObj?.takeIf { it.optBoolean("active", true) }
@@ -161,6 +206,7 @@ object ReelsDailyVerseCatalog {
 
       ReelsDailyVerseFeed(
         version = version,
+        cacheTtlHours = cacheTtlHours,
         pinned = pinned,
         pinnedExpiresAt = pinnedExpiresAt,
         fridayEntry = fridayEntry,
@@ -247,10 +293,23 @@ object ReelsDailyVerseCatalog {
     return todayIsoDate > match.value
   }
 
-  private fun formatIsoDate(calendar: Calendar): String {
+  internal fun formatIsoDate(calendar: Calendar): String {
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
       timeZone = calendar.timeZone
     }.format(calendar.time)
+  }
+
+  private fun writeCacheAtomically(targetFile: File, content: String) {
+    targetFile.parentFile?.mkdirs()
+    val tempFile = File.createTempFile("${targetFile.name}.", ".tmp", targetFile.parentFile)
+    try {
+      tempFile.writeText(content)
+      if (!tempFile.renameTo(targetFile)) {
+        targetFile.writeText(content)
+      }
+    } finally {
+      tempFile.delete()
+    }
   }
 
   private fun ReelsDailyVerseFeed.withNonEmptyVerses(): ReelsDailyVerseFeed {

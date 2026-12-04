@@ -8,9 +8,6 @@ val useFirebase = !project.hasProperty("disableFirebase") && file("google-servic
 
 if (useFirebase) {
   apply(plugin = "com.google.gms.google-services")
-}
-
-if (useFirebase && gradle.startParameter.taskRequests.toString().contains("Release")) {
   apply(plugin = "com.google.firebase.crashlytics")
 }
 
@@ -39,12 +36,19 @@ val hasReleaseSigning = resolvedStoreFile?.isFile == true &&
 
 android {
   namespace = "com.hisnulmuslimdua.reels"
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "com.quran.video"
     versionCode = 1
     versionName = "1.0.0"
     resValue("string", "file_authority", "com.quran.video.fileprovider")
+  }
+
+  bundle {
+    language {
+      enableSplit = false
+    }
   }
 
   buildFeatures.buildConfig = true
@@ -100,6 +104,7 @@ android {
 dependencies {
   implementation(project(":feature:sharestudio"))
   implementation(project(":feature:translationview"))
+  implementation(project(":feature:audio"))
   implementation(project(":common:audio"))
   implementation(project(":common:data"))
   implementation(project(":common:search"))

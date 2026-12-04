@@ -5,7 +5,25 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import androidx.annotation.ColorInt
 import androidx.appcompat.app.AppCompatDelegate
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
+import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.translationview.TranslationViewStyleSettings
+
+enum class PreviewLoopMode(val prefValue: String, val loopTargetCount: Int) {
+  AUTO_NEXT_1X("auto_next_1x", 1),
+  LOOP_3X_NEXT("loop_3x_next", 3),
+  LOOP_INFINITE("loop_infinite", -1);
+
+  fun next(): PreviewLoopMode = when (this) {
+    AUTO_NEXT_1X -> LOOP_3X_NEXT
+    LOOP_3X_NEXT -> LOOP_INFINITE
+    LOOP_INFINITE -> AUTO_NEXT_1X
+  }
+
+  companion object {
+    fun fromPrefValue(raw: String?): PreviewLoopMode? = entries.firstOrNull { it.prefValue == raw }
+  }
+}
 
 object ReelsPreferences {
   const val PREFS_NAME = "reels_prefs"
@@ -14,10 +32,14 @@ object ReelsPreferences {
   const val APP_THEME_LIGHT = 1
   const val APP_THEME_DARK = 2
 
+  const val DARK_STYLE_OBSIDIAN_EMERALD = 0
+  const val DARK_STYLE_SMOKED_ESPRESSO = 1
+
   private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
   private const val KEY_SELECTED_LANGUAGE = "selected_language"
   private const val KEY_ACTIVE_TRANSLATIONS = "active_translations"
   private const val KEY_APP_THEME = "app_theme"
+  private const val KEY_DARK_THEME_STYLE = "dark_theme_style"
   private const val KEY_READING_THEME = "reading_theme"
   private const val KEY_TRANSLATION_BLOCK_STYLE = "translation_block_style"
   private const val KEY_AYAH_TEXT_SIZE = "ayah_text_size"
@@ -37,13 +59,20 @@ object ReelsPreferences {
   private const val KEY_DAILY_NOTIF_NEXT_TRIGGER_MS = "daily_notif_next_trigger_ms"
   private const val KEY_DAILY_NOTIF_LAST_HANDLED_MS = "daily_notif_last_handled_ms"
   private const val KEY_PREVIEW_AUTO_NEXT = "preview_auto_next"
+  private const val KEY_PREVIEW_LOOP_MODE = "preview_loop_mode"
+  private const val KEY_PLAYBACK_SPEED = "reader_playback_speed"
   private const val KEY_PREVIEW_SHOW_TRANSLATION = "preview_show_translation"
   private const val KEY_PREVIEW_MUTED = "preview_muted"
   private const val KEY_PREVIEW_MID_AYAH_HINT_MS = "preview_mid_ayah_hint_ms"
   private const val KEY_VIDEO_MODE_SHOW_TRANSLATION = "video_mode_show_translation"
   private const val KEY_VIDEO_MODE_BACKGROUND_ID = "video_mode_background_id"
   private const val KEY_VIDEO_MODE_IMAGE_MOTION = "video_mode_image_motion"
+  private const val KEY_VIDEO_SILENT_FOCUS_MODE = "reels_video_silent_focus_mode"
+  private const val KEY_VIDEO_HIFZ_BLUR = "reels_video_hifz_blur"
   private const val KEY_WORD_BY_WORD_HIGHLIGHT = "word_by_word_highlight"
+  private const val KEY_TRANSLATION_VERSION_PREFIX = "translation_installed_ver_"
+  private const val KEY_AUDIO_UPDATE_REVISION = "audio_update_revision"
+  private const val KEY_AUDIO_UPDATE_LAST_CHECK_MS = "audio_update_last_check_ms"
   private const val MID_AYAH_HINT_COOLDOWN_MS = 24L * 60L * 60L * 1000L
 
   const val VIDEO_MODE_BG_GRADIENT_ONLY = "__gradient_only__"
@@ -54,6 +83,7 @@ object ReelsPreferences {
   const val DEFAULT_QARI_ID = 9 // Abdulaziz Az-Zahrani
   const val RETIRED_QARI_AYMAN_SUWAID_ID = 20
   const val PREVIEW_QARI_AUTO = -1
+  const val DEFAULT_AUDIO_UPDATE_REVISION = 40
   const val DEFAULT_DAILY_NOTIF_HOUR = 8
   const val DEFAULT_DAILY_NOTIF_MINUTE = 0
 
@@ -156,6 +186,24 @@ object ReelsPreferences {
       APP_THEME_LIGHT -> false
       else -> isSystemInDarkMode(context)
     }
+  }
+
+  fun getDarkThemeStyle(context: Context): Int =
+    prefs(context).getInt(KEY_DARK_THEME_STYLE, DARK_STYLE_OBSIDIAN_EMERALD).let { style ->
+      if (style == DARK_STYLE_SMOKED_ESPRESSO) {
+        DARK_STYLE_SMOKED_ESPRESSO
+      } else {
+        DARK_STYLE_OBSIDIAN_EMERALD
+      }
+    }
+
+  fun setDarkThemeStyle(context: Context, style: Int) {
+    val normalized = if (style == DARK_STYLE_SMOKED_ESPRESSO) {
+      DARK_STYLE_SMOKED_ESPRESSO
+    } else {
+      DARK_STYLE_OBSIDIAN_EMERALD
+    }
+    prefs(context).edit().putInt(KEY_DARK_THEME_STYLE, normalized).apply()
   }
 
   fun getReadingTheme(context: Context): Int =
@@ -269,9 +317,26 @@ object ReelsPreferences {
     prefs(context).edit().putBoolean(KEY_INCLUDE_TRANSLATION, includeTranslation).apply()
   }
 
+  /**
+   * Returns the user-saved default Qari ID only when explicitly chosen and not retired; returns null
+   * so callers can honor dynamic remote defaults until the user makes a manual selection.
+   */
+  fun getExplicitDefaultQariId(context: Context): Int? {
+    val p = prefs(context)
+    if (!p.contains(KEY_DEFAULT_QARI_ID)) return null
+    val saved = p.getInt(KEY_DEFAULT_QARI_ID, -1)
+    if (saved < 0 || saved == RETIRED_QARI_AYMAN_SUWAID_ID) return null
+    return saved
+  }
+
   fun getDefaultQariId(context: Context): Int {
-    val saved = prefs(context).getInt(KEY_DEFAULT_QARI_ID, DEFAULT_QARI_ID)
-    return if (saved == RETIRED_QARI_AYMAN_SUWAID_ID) DEFAULT_QARI_ID else saved
+    val host = context.applicationContext as? ShareStudioHost
+    if (host != null) {
+      return host.shareStudioDependencies.getDefaultQariId()
+    }
+    val snapshot = DynamicQariCatalog.loadCachedSnapshot(context)
+    val dynamicDefault = snapshot?.videoDefaultQariId ?: snapshot?.defaultQariId ?: DEFAULT_QARI_ID
+    return getExplicitDefaultQariId(context) ?: dynamicDefault
   }
 
   fun setDefaultQariId(context: Context, qariId: Int) {
@@ -311,11 +376,48 @@ object ReelsPreferences {
     prefs(context).edit().putBoolean(KEY_DAILY_NOTIF_ENABLED, enabled).apply()
   }
 
+  val SUPPORTED_PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f)
+
+  fun getPreviewLoopMode(context: Context): PreviewLoopMode {
+    val sp = prefs(context)
+    val explicit = PreviewLoopMode.fromPrefValue(sp.getString(KEY_PREVIEW_LOOP_MODE, null))
+    if (explicit != null) return explicit
+    return if (sp.getBoolean(KEY_PREVIEW_AUTO_NEXT, true)) {
+      PreviewLoopMode.AUTO_NEXT_1X
+    } else {
+      PreviewLoopMode.LOOP_INFINITE
+    }
+  }
+
+  fun setPreviewLoopMode(context: Context, mode: PreviewLoopMode) {
+    prefs(context).edit()
+      .putString(KEY_PREVIEW_LOOP_MODE, mode.prefValue)
+      .putBoolean(KEY_PREVIEW_AUTO_NEXT, mode != PreviewLoopMode.LOOP_INFINITE)
+      .apply()
+  }
+
   fun isPreviewAutoNextEnabled(context: Context): Boolean =
-    prefs(context).getBoolean(KEY_PREVIEW_AUTO_NEXT, true)
+    getPreviewLoopMode(context) != PreviewLoopMode.LOOP_INFINITE
 
   fun setPreviewAutoNextEnabled(context: Context, enabled: Boolean) {
-    prefs(context).edit().putBoolean(KEY_PREVIEW_AUTO_NEXT, enabled).apply()
+    setPreviewLoopMode(
+      context = context,
+      mode = if (enabled) PreviewLoopMode.AUTO_NEXT_1X else PreviewLoopMode.LOOP_INFINITE
+    )
+  }
+
+  fun normalizePlaybackSpeed(raw: Float): Float {
+    return SUPPORTED_PLAYBACK_SPEEDS.minByOrNull { kotlin.math.abs(it - raw) } ?: 1.0f
+  }
+
+  fun getPlaybackSpeed(context: Context): Float {
+    val saved = prefs(context).getFloat(KEY_PLAYBACK_SPEED, 1.0f)
+    return normalizePlaybackSpeed(saved)
+  }
+
+  fun setPlaybackSpeed(context: Context, speed: Float) {
+    val normalized = normalizePlaybackSpeed(speed)
+    prefs(context).edit().putFloat(KEY_PLAYBACK_SPEED, normalized).apply()
   }
 
   fun isPreviewTranslationEnabled(context: Context): Boolean =
@@ -409,7 +511,14 @@ object ReelsPreferences {
     prefs(context).edit()
       .putInt(KEY_DAILY_NOTIF_HOUR, hour.coerceIn(0, 23))
       .putInt(KEY_DAILY_NOTIF_MINUTE, minute.coerceIn(0, 59))
+      .remove(KEY_DAILY_NOTIF_LAST_HANDLED_MS)
       .apply()
+  }
+
+  fun clearDailyNotificationLastHandledMs(context: Context) {
+    synchronized(dailyNotifLock) {
+      prefs(context).edit().remove(KEY_DAILY_NOTIF_LAST_HANDLED_MS).apply()
+    }
   }
 
   fun getDailyNotificationNextTriggerMs(context: Context): Long =
@@ -431,7 +540,8 @@ object ReelsPreferences {
     if (triggerAtMs <= 0L) return true
     synchronized(dailyNotifLock) {
       val sp = prefs(context)
-      if (sp.getLong(KEY_DAILY_NOTIF_LAST_HANDLED_MS, 0L) == triggerAtMs) {
+      val lastHandled = sp.getLong(KEY_DAILY_NOTIF_LAST_HANDLED_MS, 0L)
+      if (lastHandled > 0L && triggerAtMs <= lastHandled) {
         return false
       }
       sp.edit().putLong(KEY_DAILY_NOTIF_LAST_HANDLED_MS, triggerAtMs).commit()
@@ -453,5 +563,48 @@ object ReelsPreferences {
   fun isSystemInDarkMode(context: Context): Boolean {
     val nightFlags = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
     return nightFlags == Configuration.UI_MODE_NIGHT_YES
+  }
+
+  fun getInstalledTranslationVersion(context: Context, fileName: String): Int {
+    if (fileName.isBlank()) return 0
+    return prefs(context).getInt("$KEY_TRANSLATION_VERSION_PREFIX$fileName", 0).coerceAtLeast(0)
+  }
+
+  fun setInstalledTranslationVersion(context: Context, fileName: String, version: Int) {
+    if (fileName.isBlank() || version <= 0) return
+    prefs(context).edit().putInt("$KEY_TRANSLATION_VERSION_PREFIX$fileName", version).apply()
+  }
+
+  fun clearInstalledTranslationVersion(context: Context, fileName: String) {
+    if (fileName.isBlank()) return
+    prefs(context).edit().remove("$KEY_TRANSLATION_VERSION_PREFIX$fileName").apply()
+  }
+
+  fun getAudioUpdateRevision(context: Context): Int =
+    prefs(context).getInt(KEY_AUDIO_UPDATE_REVISION, DEFAULT_AUDIO_UPDATE_REVISION).coerceAtLeast(0)
+
+  fun setAudioUpdateRevision(context: Context, revision: Int) {
+    prefs(context).edit().putInt(KEY_AUDIO_UPDATE_REVISION, revision.coerceAtLeast(0)).apply()
+  }
+
+  fun getAudioUpdateLastCheckMs(context: Context): Long =
+    prefs(context).getLong(KEY_AUDIO_UPDATE_LAST_CHECK_MS, 0L).coerceAtLeast(0L)
+
+  fun setAudioUpdateLastCheckMs(context: Context, timestampMs: Long) {
+    prefs(context).edit().putLong(KEY_AUDIO_UPDATE_LAST_CHECK_MS, timestampMs.coerceAtLeast(0L)).apply()
+  }
+
+  fun isVideoSilentFocusMode(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_VIDEO_SILENT_FOCUS_MODE, false)
+
+  fun setVideoSilentFocusMode(context: Context, enabled: Boolean) {
+    prefs(context).edit().putBoolean(KEY_VIDEO_SILENT_FOCUS_MODE, enabled).apply()
+  }
+
+  fun isVideoHifzBlurEnabled(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_VIDEO_HIFZ_BLUR, false)
+
+  fun setVideoHifzBlurEnabled(context: Context, enabled: Boolean) {
+    prefs(context).edit().putBoolean(KEY_VIDEO_HIFZ_BLUR, enabled).apply()
   }
 }

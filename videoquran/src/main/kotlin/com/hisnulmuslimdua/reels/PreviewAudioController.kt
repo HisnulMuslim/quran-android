@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.mobile.feature.sharestudio.AyahVideoExporter
 import com.quran.mobile.feature.sharestudio.MpegPrecisionAudio
 import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
@@ -53,6 +54,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 import kotlin.math.max
@@ -128,27 +130,30 @@ sealed class PreviewAudioSource {
  */
 object PreviewAudioResolver {
 
-  internal const val SLICE_META_PREFIX = "v2:"
+  internal const val SLICE_META_PREFIX = "v3:"
 
   fun formatSurahMp3Url(urlTemplateOrBase: String, sura: Int): String {
     val trimmed = urlTemplateOrBase.trim()
     return when {
       "%03d%03d" in trimmed || "%d%d" in trimmed -> trimmed
-      "%03d" in trimmed || "%d" in trimmed -> trimmed.format(sura)
-      trimmed.endsWith("/") -> "${trimmed}%03d.mp3".format(sura)
-      else -> "${trimmed}/%03d.mp3".format(sura)
+      "%03d" in trimmed || "%d" in trimmed -> String.format(Locale.US, trimmed, sura)
+      else -> "${trimmed.trimEnd('/')}/${String.format(Locale.US, "%03d.mp3", sura)}"
     }
   }
 
   fun formatPerAyahMp3Url(baseOrTemplate: String, sura: Int, ayah: Int): String {
     val trimmed = baseOrTemplate.trim()
     return when {
-      "%03d%03d" in trimmed || "%d%d" in trimmed -> trimmed.format(sura, ayah)
-      else -> "${trimmed.trimEnd('/')}/%03d%03d.mp3".format(sura, ayah)
+      "%03d%03d" in trimmed || "%d%d" in trimmed -> String.format(Locale.US, trimmed, sura, ayah)
+      else -> "${trimmed.trimEnd('/')}/${String.format(Locale.US, "%03d%03d.mp3", sura, ayah)}"
     }
   }
 
   fun resolvePerAyahBaseUrl(qari: ShareStudioQari): String? {
+    DynamicQariCatalog.resolveMemoryPerAyahBaseUrl(
+      qariId = qari.id,
+      target = DynamicQariCatalog.TARGET_VIDEO
+    )?.let { return it }
     if (!qari.isGapless) {
       val trimmed = qari.url.trim()
       return trimmed.takeIf { it.isNotEmpty() }
@@ -256,7 +261,7 @@ object PreviewAudioResolver {
       )
     }
 
-    val surahFileName = "%03d.mp3".format(sura)
+    val surahFileName = String.format(Locale.US, "%03d.mp3", sura)
     val localSurahFile = if (qari.localDirPath.isNotBlank()) {
       File(qari.localDirPath, surahFileName)
     } else {
@@ -316,7 +321,7 @@ object PreviewAudioResolver {
       result.add(
         PreviewAudioSource.PlayableClipSpec(
           displayAyah = ayah,
-          cacheFileName = "%03d%03d.mp3".format(source.sura, ayah),
+          cacheFileName = String.format(Locale.US, "%03d%03d.mp3", source.sura, ayah),
           url = url,
           isOptionalBasmala = false
         )
@@ -349,7 +354,7 @@ object PreviewAudioResolver {
       val nextEntry = sorted.firstOrNull { it.first > ayah }
       val endMs = when {
         nextEntry != null && nextEntry.second > verseStartMs -> nextEntry.second
-        else -> verseStartMs + 12_000L
+        else -> Long.MAX_VALUE
       }
       cues.add(PreviewAyahTimingCue(ayah = ayah, startMs = startMs, endMs = endMs))
     }
@@ -619,21 +624,31 @@ object PreviewAudioResolver {
     if (bytesPerSecCbr <= 0L) return null
 
     val effStartMs = (targetStartMs - preRollMs).coerceAtLeast(0L)
-    val effEndMs = (targetEndMs + postRollMs).coerceAtLeast(effStartMs + 1_500L)
-
     val startCbr = id3EndOffset + (effStartMs * bytesPerSecCbr) / 1000L
-    val endCbr = id3EndOffset + (effEndMs * bytesPerSecCbr) / 1000L
+    val maxStart = (totalContentLength - 1025L).coerceAtLeast(id3EndOffset)
 
-    val (rangeStart, rangeEnd) = if (hasExactSurahDuration && surahTotalMs > 0L) {
-      val startProp = id3EndOffset + ((effStartMs.toDouble() / surahTotalMs.toDouble()) * totalAudioBytes).toLong()
-      val endProp = id3EndOffset + ((effEndMs.toDouble() / surahTotalMs.toDouble()) * totalAudioBytes).toLong()
-      val low = min(startCbr, startProp).coerceIn(id3EndOffset, totalContentLength - 1L)
-      val high = max(endCbr, endProp).coerceIn(low + 1024L, totalContentLength - 1L)
-      low to high
+    val (rangeStart, rangeEnd) = if (targetEndMs == Long.MAX_VALUE) {
+      val low = if (hasExactSurahDuration && surahTotalMs > 0L) {
+        val startProp = id3EndOffset + ((effStartMs.toDouble() / surahTotalMs.toDouble()) * totalAudioBytes).toLong()
+        min(startCbr, startProp).coerceIn(id3EndOffset, maxStart)
+      } else {
+        startCbr.coerceIn(id3EndOffset, maxStart)
+      }
+      low to (totalContentLength - 1L)
     } else {
-      val low = startCbr.coerceIn(id3EndOffset, totalContentLength - 1L)
-      val high = endCbr.coerceIn(low + 1024L, totalContentLength - 1L)
-      low to high
+      val effEndMs = (targetEndMs + postRollMs).coerceAtLeast(effStartMs + 1_500L)
+      val endCbr = id3EndOffset + (effEndMs * bytesPerSecCbr) / 1000L
+      if (hasExactSurahDuration && surahTotalMs > 0L) {
+        val startProp = id3EndOffset + ((effStartMs.toDouble() / surahTotalMs.toDouble()) * totalAudioBytes).toLong()
+        val endProp = id3EndOffset + ((effEndMs.toDouble() / surahTotalMs.toDouble()) * totalAudioBytes).toLong()
+        val low = min(startCbr, startProp).coerceIn(id3EndOffset, maxStart)
+        val high = max(endCbr, endProp).coerceIn((low + 1024L).coerceAtMost(totalContentLength - 1L), totalContentLength - 1L)
+        low to high
+      } else {
+        val low = startCbr.coerceIn(id3EndOffset, maxStart)
+        val high = endCbr.coerceIn((low + 1024L).coerceAtMost(totalContentLength - 1L), totalContentLength - 1L)
+        low to high
+      }
     }
 
     return PreviewCbrSlicePlan(
@@ -666,6 +681,8 @@ data class PreviewAudioUiState(
   val isPausedByUser: Boolean = false,
   val isMuted: Boolean = false,
   val isAutoNext: Boolean = true,
+  val loopMode: PreviewLoopMode = PreviewLoopMode.AUTO_NEXT_1X,
+  val currentLoopPass: Int = 1,
   val isBuffering: Boolean = false,
   val activeKey: String? = null,
   val sura: Int = 0,
@@ -684,10 +701,24 @@ class PreviewAudioController(
   context: Context,
   private val deps: ShareStudioDependencies
 ) {
+  companion object {
+    internal fun shouldAdvanceAfterReelPass(
+      loopMode: PreviewLoopMode,
+      completedPassesIncludingThis: Int
+    ): Boolean {
+      return when (loopMode) {
+        PreviewLoopMode.AUTO_NEXT_1X -> true
+        PreviewLoopMode.LOOP_3X_NEXT -> completedPassesIncludingThis >= 3
+        PreviewLoopMode.LOOP_INFINITE -> false
+      }
+    }
+  }
+
   private val appContext = context.applicationContext
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val downloadMutex = Mutex()
   private val timingDbMutexes = ConcurrentHashMap<Int, Mutex>()
+  private var completedLoopPassesForActiveKey: Int = 0
 
   private fun timingDbMutexFor(qariId: Int): Mutex =
     timingDbMutexes.computeIfAbsent(qariId) { Mutex() }
@@ -813,11 +844,13 @@ class PreviewAudioController(
       return
     }
 
+    completedLoopPassesForActiveKey = 0
     _state.value = _state.value.copy(
       activeKey = key,
       sura = sura,
       currentAyah = s,
       qariId = qari.id,
+      currentLoopPass = 1,
       activeWord = null,
       isPausedByUser = false,
       isPlaying = false,
@@ -875,13 +908,24 @@ class PreviewAudioController(
   }
 
   fun setAutoNextEnabled(enabled: Boolean) {
-    if (_state.value.isAutoNext == enabled) return
-    _state.value = _state.value.copy(isAutoNext = enabled)
+    setLoopMode(if (enabled) PreviewLoopMode.AUTO_NEXT_1X else PreviewLoopMode.LOOP_INFINITE)
+  }
+
+  fun setLoopMode(mode: PreviewLoopMode) {
+    val autoNextCompat = mode != PreviewLoopMode.LOOP_INFINITE
+    if (_state.value.loopMode == mode && _state.value.isAutoNext == autoNextCompat) return
+    completedLoopPassesForActiveKey = 0
+    _state.value = _state.value.copy(
+      loopMode = mode,
+      isAutoNext = autoNextCompat,
+      currentLoopPass = 1
+    )
+    val shouldHardwareLoopSingle = mode == PreviewLoopMode.LOOP_INFINITE
     val exo = gaplessExoPlayer
     if (exo != null) {
       val key = desiredKey ?: return
       if (!coroutineContextValid(key)) return
-      if (!enabled && gaplessEndedWaitingLoop && playbackWindowActive && !_state.value.isPausedByUser) {
+      if (mode != PreviewLoopMode.AUTO_NEXT_1X && gaplessEndedWaitingLoop && playbackWindowActive && !_state.value.isPausedByUser) {
         gaplessEndedWaitingLoop = false
         _playbackProgress.value = 0f
         exo.seekTo(gaplessLoopStartMs)
@@ -899,8 +943,8 @@ class PreviewAudioController(
     if (perAyahClipSpecs.size == 1) {
       val mp = mediaPlayer
       if (mp != null) {
-        runCatching { mp.isLooping = !enabled }
-        if (!enabled && perAyahEndedWaitingLoop && playbackWindowActive && !_state.value.isPausedByUser) {
+        runCatching { mp.isLooping = shouldHardwareLoopSingle }
+        if (mode != PreviewLoopMode.AUTO_NEXT_1X && perAyahEndedWaitingLoop && playbackWindowActive && !_state.value.isPausedByUser) {
           perAyahEndedWaitingLoop = false
           _playbackProgress.value = 0f
           val restarted = runCatching {
@@ -918,10 +962,10 @@ class PreviewAudioController(
         }
       }
     } else if (perAyahClipSpecs.size > 1) {
-      if (enabled && perAyahCurrentIndex == perAyahClipSpecs.lastIndex) {
+      if (mode == PreviewLoopMode.AUTO_NEXT_1X && perAyahCurrentIndex == perAyahClipSpecs.lastIndex) {
         runCatching { mediaPlayer?.setNextMediaPlayer(null) }
         releaseNextPlayersOnly()
-      } else if (!enabled) {
+      } else if (mode != PreviewLoopMode.AUTO_NEXT_1X) {
         if (perAyahEndedWaitingLoop && playbackWindowActive && !_state.value.isPausedByUser) {
           perAyahEndedWaitingLoop = false
           _playbackProgress.value = 0f
@@ -1103,7 +1147,7 @@ class PreviewAudioController(
 
   private fun pruneRedundantPreviewCacheForSurah(qariId: Int, sura: Int) {
     if (qariId < 0 || sura <= 0) return
-    val suraPrefix = "%03d".format(sura)
+    val suraPrefix = String.format(Locale.US, "%03d", sura)
     val perAyahDir = File(appContext.cacheDir, "preview_ayah_audio/qari_$qariId")
     if (perAyahDir.exists() && perAyahDir.isDirectory) {
       perAyahDir.listFiles()?.forEach { file ->
@@ -1305,7 +1349,7 @@ class PreviewAudioController(
     perAyahCurrentIndex = clipIndex
     perAyahWaitingForClipIndex = -1
     perAyahEndedWaitingLoop = false
-    lateinit var createdPlayer: MediaPlayer
+    var createdPlayer: MediaPlayer? = null
     createdPlayer = prepareFileMediaPlayer(
       file = file,
       seekToMs = 0L,
@@ -1316,7 +1360,7 @@ class PreviewAudioController(
         if (playbackSessionToken != sessionToken || !coroutineContextValid(expectedKey) || mp !== mediaPlayer) {
           return@prepareFileMediaPlayer
         }
-        mp.isLooping = (perAyahClipSpecs.size == 1 && !_state.value.isAutoNext)
+        mp.isLooping = (perAyahClipSpecs.size == 1 && _state.value.loopMode == PreviewLoopMode.LOOP_INFINITE)
         perAyahCurrentIndex = clipIndex
         perAyahWaitingForClipIndex = -1
         perAyahEndedWaitingLoop = false
@@ -1339,8 +1383,9 @@ class PreviewAudioController(
         scheduleNextClipPreloadIfReady(expectedKey = expectedKey, sessionToken = sessionToken)
       },
       onCompleted = {
+        val mp = createdPlayer ?: return@prepareFileMediaPlayer
         handlePerAyahClipCompleted(
-          completedMp = createdPlayer,
+          completedMp = mp,
           clipIndex = clipIndex,
           expectedKey = expectedKey,
           sessionToken = sessionToken
@@ -1366,15 +1411,20 @@ class PreviewAudioController(
     if (specs.isEmpty()) return
 
     if (specs.size == 1) {
-      if (_state.value.isAutoNext) {
+      val nextPasses = completedLoopPassesForActiveKey + 1
+      val st = _state.value
+      if (shouldAdvanceAfterReelPass(st.loopMode, nextPasses)) {
+        completedLoopPassesForActiveKey = nextPasses
         perAyahEndedWaitingLoop = true
         _playbackProgress.value = 1f
-        _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+        _state.value = st.copy(isPlaying = false, isBuffering = false)
         emitRangeCompletedOnce(expectedKey)
       } else {
+        completedLoopPassesForActiveKey = nextPasses
         _playbackProgress.value = 0f
+        val useHardwareLoop = st.loopMode == PreviewLoopMode.LOOP_INFINITE
         val looped = runCatching {
-          completedMp.isLooping = true
+          completedMp.isLooping = useHardwareLoop
           completedMp.seekTo(0)
           completedMp.start()
         }.isSuccess
@@ -1382,9 +1432,11 @@ class PreviewAudioController(
           _state.value = _state.value.copy(
             isPlaying = true,
             isBuffering = false,
-            currentAyah = specs[0].displayAyah
+            currentAyah = specs[0].displayAyah,
+            currentLoopPass = nextPasses + 1
           )
         } else {
+          _state.value = _state.value.copy(currentLoopPass = nextPasses + 1)
           perAyahClipFiles.getOrNull(0)?.let { firstFile ->
             startPerAyahClipPlayer(0, firstFile, expectedKey, sessionToken)
           }
@@ -1407,6 +1459,12 @@ class PreviewAudioController(
       mediaPlayer = promoted
       perAyahCurrentIndex = promotedIdx
       val targetAyah = specs[promotedIdx].displayAyah
+      val nextLoopPass = if (promotedIdx == 0) {
+        completedLoopPassesForActiveKey += 1
+        completedLoopPassesForActiveKey + 1
+      } else {
+        _state.value.currentLoopPass
+      }
       if (promotedIdx == 0) _playbackProgress.value = 0f
       if (!runCatching { promoted.isPlaying }.getOrDefault(false)) {
         runCatching { promoted.start() }
@@ -1414,7 +1472,8 @@ class PreviewAudioController(
       _state.value = _state.value.copy(
         isPlaying = true,
         isBuffering = false,
-        currentAyah = targetAyah
+        currentAyah = targetAyah,
+        currentLoopPass = nextLoopPass
       )
       startPerAyahProgressTicker(expectedKey = expectedKey, totalClips = specs.size)
       scheduleNextClipPreloadIfReady(expectedKey = expectedKey, sessionToken = sessionToken)
@@ -1422,13 +1481,17 @@ class PreviewAudioController(
     }
 
     if (clipIndex >= specs.lastIndex) {
-      if (_state.value.isAutoNext) {
+      val nextPasses = completedLoopPassesForActiveKey + 1
+      if (shouldAdvanceAfterReelPass(_state.value.loopMode, nextPasses)) {
+        completedLoopPassesForActiveKey = nextPasses
         perAyahEndedWaitingLoop = true
         _playbackProgress.value = 1f
         _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
         emitRangeCompletedOnce(expectedKey)
       } else {
+        completedLoopPassesForActiveKey = nextPasses
         _playbackProgress.value = 0f
+        _state.value = _state.value.copy(currentLoopPass = nextPasses + 1)
         perAyahClipFiles.getOrNull(0)?.let { firstFile ->
           startPerAyahClipPlayer(0, firstFile, expectedKey, sessionToken)
         }
@@ -1458,7 +1521,7 @@ class PreviewAudioController(
     if (specs.size <= 1) return -1
     return if (perAyahCurrentIndex < specs.lastIndex) {
       perAyahCurrentIndex + 1
-    } else if (!_state.value.isAutoNext) {
+    } else if (!shouldAdvanceAfterReelPass(_state.value.loopMode, completedLoopPassesForActiveKey + 1)) {
       0
     } else {
       -1
@@ -1483,7 +1546,7 @@ class PreviewAudioController(
     runCatching { currentMp.setNextMediaPlayer(null) }
     releaseNextPlayersOnly()
 
-    val nextMp = createConfiguredFileMediaPlayer(targetFile)
+    val nextMp = createConfiguredFileMediaPlayer(targetFile) ?: return
     nextPreparingPlayer = nextMp
     nextPreparingTargetIndex = targetIdx
     runCatching {
@@ -1805,13 +1868,16 @@ class PreviewAudioController(
             if (!coroutineContextValid(expectedKey) || !playbackWindowActive || _state.value.isPausedByUser) {
               return
             }
-            if (_state.value.isAutoNext) {
+            val nextPasses = completedLoopPassesForActiveKey + 1
+            if (shouldAdvanceAfterReelPass(_state.value.loopMode, nextPasses)) {
+              completedLoopPassesForActiveKey = nextPasses
               gaplessEndedWaitingLoop = true
               player.playWhenReady = false
               _playbackProgress.value = 1f
               _state.value = _state.value.copy(isPlaying = false, isBuffering = false, activeWord = null)
               emitRangeCompletedOnce(expectedKey)
             } else {
+              completedLoopPassesForActiveKey = nextPasses
               gaplessEndedWaitingLoop = false
               _playbackProgress.value = 0f
               player.seekTo(localLoopStartMs)
@@ -1820,6 +1886,7 @@ class PreviewAudioController(
                 isPlaying = true,
                 isBuffering = false,
                 currentAyah = cues.firstOrNull()?.ayah ?: activeAyah,
+                currentLoopPass = nextPasses + 1,
                 activeWord = null
               )
             }
@@ -1862,18 +1929,25 @@ class PreviewAudioController(
     player.prepare()
   }
 
-  private fun createConfiguredFileMediaPlayer(file: File): MediaPlayer =
-    MediaPlayer().apply {
-      setAudioAttributes(
+  private fun createConfiguredFileMediaPlayer(file: File): MediaPlayer? {
+    val mp = MediaPlayer()
+    return try {
+      mp.setAudioAttributes(
         AudioAttributes.Builder()
           .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
           .setUsage(AudioAttributes.USAGE_MEDIA)
           .build()
       )
       val vol = if (_state.value.isMuted) 0f else 1f
-      setVolume(vol, vol)
-      setDataSource(file.absolutePath)
+      mp.setVolume(vol, vol)
+      mp.setDataSource(file.absolutePath)
+      mp
+    } catch (t: Throwable) {
+      runCatching { mp.release() }
+      Timber.w(t, "Failed configuring MediaPlayer for %s", file.name)
+      null
     }
+  }
 
   private fun prepareFileMediaPlayer(
     file: File,
@@ -1883,8 +1957,17 @@ class PreviewAudioController(
     sessionToken: Int = playbackSessionToken,
     onPrepared: (MediaPlayer) -> Unit,
     onCompleted: () -> Unit
-  ): MediaPlayer {
+  ): MediaPlayer? {
     val mp = createConfiguredFileMediaPlayer(file)
+    if (mp == null) {
+      releasePlayerOnly()
+      _state.value = _state.value.copy(
+        isPlaying = false,
+        isBuffering = false,
+        errorMessage = "Audio unavailable"
+      )
+      return null
+    }
     mediaPlayer = mp
     runCatching {
       mp.setOnPreparedListener { prepared ->
@@ -1908,10 +1991,12 @@ class PreviewAudioController(
           runCatching { errored.release() }
           return@setOnErrorListener true
         }
+        releasePlayerOnly()
         _state.value = _state.value.copy(
           isPlaying = false,
           isBuffering = false,
-          currentAyah = activeAyah
+          currentAyah = activeAyah,
+          errorMessage = "Audio unavailable"
         )
         true
       }
@@ -1923,6 +2008,7 @@ class PreviewAudioController(
         isBuffering = false,
         errorMessage = "Audio unavailable"
       )
+      return null
     }
     return mp
   }
@@ -1942,7 +2028,9 @@ class PreviewAudioController(
         if (exo.playbackState == Player.STATE_READY && exo.isPlaying) {
           val localPos = exo.currentPosition.coerceAtLeast(localLoopStartMs)
           if (localLoopEndMs < Long.MAX_VALUE && localPos >= localLoopEndMs) {
-            if (_state.value.isAutoNext) {
+            val nextPasses = completedLoopPassesForActiveKey + 1
+            if (shouldAdvanceAfterReelPass(_state.value.loopMode, nextPasses)) {
+              completedLoopPassesForActiveKey = nextPasses
               gaplessEndedWaitingLoop = true
               _playbackProgress.value = 1f
               exo.playWhenReady = false
@@ -1950,10 +2038,12 @@ class PreviewAudioController(
               emitRangeCompletedOnce(expectedKey)
               break
             } else {
+              completedLoopPassesForActiveKey = nextPasses
               _playbackProgress.value = 0f
               exo.seekTo(localLoopStartMs)
               _state.value = _state.value.copy(
                 currentAyah = cues.firstOrNull()?.ayah ?: desiredStartAyah,
+                currentLoopPass = nextPasses + 1,
                 activeWord = null
               )
             }
@@ -2013,7 +2103,7 @@ class PreviewAudioController(
             cachedDurationMs = runCatching { mp.duration.toLong() }.getOrDefault(0L)
           }
           val rawPos = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L).coerceAtLeast(0L)
-          val pos = if (count == 1 && !_state.value.isAutoNext && cachedDurationMs > 0L) {
+          val pos = if (count == 1 && _state.value.loopMode == PreviewLoopMode.LOOP_INFINITE && cachedDurationMs > 0L) {
             rawPos % cachedDurationMs
           } else {
             rawPos
@@ -2106,56 +2196,79 @@ class PreviewAudioController(
   ): String? {
     val expectedDbStem = gaplessDbZipUrl
       ?.substringAfterLast('/')
-      ?.removeSuffix(".zip")
+      ?.let { name -> if (name.endsWith(".zip", ignoreCase = true)) name.dropLast(4) else name }
       ?.takeIf { it.isNotBlank() }
+    var fallbackExistingPath: String? = null
     val existing = localDbPath
     if (!existing.isNullOrBlank()) {
       val existingFile = File(existing)
       if (existingFile.exists() && existingFile.length() > 4096L) {
-        if (ReelsWordTimingEngine.needsSchemaV2Upgrade(existingFile, expectedDbStem ?: existingFile.nameWithoutExtension)) {
-          existingFile.delete()
-        } else {
+        if (!ReelsWordTimingEngine.needsSchemaV2Upgrade(existingFile, expectedDbStem ?: existingFile.nameWithoutExtension)) {
           return existing
         }
+        fallbackExistingPath = existing
       }
     }
     val dbDir = File(appContext.cacheDir, "preview_timing_dbs").apply { mkdirs() }
     val cachedFallbackDb = if (qariId >= 0) File(dbDir, "qari_${qariId}.db") else null
     if (cachedFallbackDb != null && cachedFallbackDb.exists() && cachedFallbackDb.length() > 4096L) {
-      if (ReelsWordTimingEngine.needsSchemaV2Upgrade(cachedFallbackDb, expectedDbStem)) {
-        cachedFallbackDb.delete()
-      } else {
+      if (!ReelsWordTimingEngine.needsSchemaV2Upgrade(cachedFallbackDb, expectedDbStem)) {
         return cachedFallbackDb.absolutePath
+      }
+      if (fallbackExistingPath == null) {
+        fallbackExistingPath = cachedFallbackDb.absolutePath
       }
     }
     val targetDb = if (!existing.isNullOrBlank()) {
       File(existing).also { it.parentFile?.mkdirs() }
     } else {
-      cachedFallbackDb ?: return null
+      cachedFallbackDb ?: return fallbackExistingPath
     }
-    if (targetDb.exists() && targetDb.length() > 4096L) {
+    if (fallbackExistingPath == null && targetDb.exists() && targetDb.length() > 4096L) {
       return targetDb.absolutePath
     }
-    val zipUrl = gaplessDbZipUrl ?: return null
+    val zipUrl = gaplessDbZipUrl ?: return fallbackExistingPath
     return timingDbMutexFor(qariId).withLock {
-      if (targetDb.exists() && targetDb.length() > 4096L) {
+      if (targetDb.exists() && targetDb.length() > 4096L &&
+        !ReelsWordTimingEngine.needsSchemaV2Upgrade(targetDb, expectedDbStem ?: targetDb.nameWithoutExtension)
+      ) {
         return@withLock targetDb.absolutePath
       }
-      val tmpDb = File(targetDb.parentFile, "${targetDb.name}.tmp")
+      val parentDir = (targetDb.parentFile ?: dbDir).apply { mkdirs() }
+      val tmpDb = File.createTempFile("${targetDb.name}.", ".tmp", parentDir)
+      val maxDecompressedBytes = 50L * 1024L * 1024L
       val extracted = runCatching {
         val req = Request.Builder().url(zipUrl).build()
         deps.okHttpClient.newCall(req).execute().use { resp ->
           if (!resp.isSuccessful) return@use false
           val body = resp.body ?: return@use false
-          ZipInputStream(body.byteStream()).use { zis ->
+          ZipInputStream(body.byteStream().buffered()).use { zis ->
             var entry = zis.nextEntry
             var wrote = false
             while (entry != null) {
-              if (!entry.isDirectory && entry.name.endsWith(".db", ignoreCase = true)) {
-                FileOutputStream(tmpDb).use { out -> zis.copyTo(out) }
+              val entryName = entry.name
+              if (!entry.isDirectory &&
+                !entryName.startsWith("__MACOSX") &&
+                ".." !in entryName &&
+                entryName.endsWith(".db", ignoreCase = true)
+              ) {
+                var totalDecompressed = 0L
+                FileOutputStream(tmpDb).use { out ->
+                  val buffer = ByteArray(16 * 1024)
+                  while (true) {
+                    val read = zis.read(buffer)
+                    if (read <= 0) break
+                    totalDecompressed += read
+                    if (totalDecompressed > maxDecompressedBytes) {
+                      throw IllegalStateException("Timing database zip exceeds max decompressed size")
+                    }
+                    out.write(buffer, 0, read)
+                  }
+                }
                 wrote = tmpDb.length() > 4096L
-                break
               }
+              runCatching { zis.closeEntry() }
+              if (wrote) break
               entry = zis.nextEntry
             }
             wrote
@@ -2163,11 +2276,17 @@ class PreviewAudioController(
         }
       }.getOrDefault(false)
       if (extracted && tmpDb.exists()) {
-        if (targetDb.exists()) targetDb.delete()
-        if (tmpDb.renameTo(targetDb)) return@withLock targetDb.absolutePath
+        val moved = tmpDb.renameTo(targetDb) || runCatching {
+          tmpDb.copyTo(targetDb, overwrite = true)
+          true
+        }.getOrDefault(false)
+        if (moved) {
+          ReelsWordTimingEngine.clearInMemoryCaches()
+          return@withLock targetDb.absolutePath
+        }
       }
       tmpDb.delete()
-      null
+      fallbackExistingPath
     }
   }
 
@@ -2179,10 +2298,10 @@ class PreviewAudioController(
     hasExactSurahDuration: Boolean = true
   ): Pair<File, Long>? {
     val startMs = cues.firstOrNull()?.startMs ?: return null
-    val endMs = cues.lastOrNull()?.endMs ?: (startMs + 15_000L)
+    val endMs = cues.lastOrNull()?.endMs ?: Long.MAX_VALUE
     val qariSliceDir = File(source.cacheDir, "qari_${source.qariId}").apply { mkdirs() }
-    val sliceFile = File(qariSliceDir, "%03d_%03d_%03d.slice.mp3".format(source.sura, source.startAyah, source.endAyah))
-    val metaFile = File(qariSliceDir, "%03d_%03d_%03d.meta".format(source.sura, source.startAyah, source.endAyah))
+    val sliceFile = File(qariSliceDir, String.format(Locale.US, "%03d_%03d_%03d.slice.mp3", source.sura, source.startAyah, source.endAyah))
+    val metaFile = File(qariSliceDir, String.format(Locale.US, "%03d_%03d_%03d.meta", source.sura, source.startAyah, source.endAyah))
     if (sliceFile.exists() && sliceFile.length() > 4096L && metaFile.exists()) {
       val metaText = runCatching { metaFile.readText().trim() }.getOrNull()
       val savedStartMs = if (metaText != null && metaText.startsWith(PreviewAudioResolver.SLICE_META_PREFIX)) {
@@ -2267,8 +2386,8 @@ class PreviewAudioController(
       hasExactSurahDuration = hasExactSurahDuration
     ) ?: return null
 
-    // Guard against accidentally fetching excessive bytes on unexpected streams (max 3 MB)
-    if (plan.rangeEndByteInclusive - plan.rangeStartByte > 3L * 1024L * 1024L) return null
+    // Guard against accidentally fetching excessive bytes on unexpected streams (max 5 MB)
+    if (plan.rangeEndByteInclusive - plan.rangeStartByte > 5L * 1024L * 1024L) return null
 
     val rangeReq = Request.Builder()
       .url(source.mp3Url)

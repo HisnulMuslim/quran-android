@@ -46,23 +46,44 @@ data class ReelsTranslationItem(
 object ReelsTranslationCatalog {
   const val BUNDLED_ENGLISH_DB = "quran.ensi.db"
 
+  private const val MAX_ZIP_DECOMPRESSED_BYTES = 50L * 1024L * 1024L
+  private val SAFE_DB_FILENAME_REGEX = Regex("^[A-Za-z0-9._-]+\\.db$")
+
   private const val CDN_RELEASE_CATALOG_URL =
     "https://quran-files.hisnulmuslimdua.com/data/api/translations_reels.json"
   private const val CDN_TEST_CATALOG_URL =
     "https://quran-files.hisnulmuslimdua.com/data/api-test/translations_reels.json"
   private const val CACHE_FILE_NAME = "translations_reels_cache.json"
 
+  internal fun isSafeDatabaseFileName(fileName: String): Boolean {
+    val clean = fileName.trim()
+    return clean.isNotEmpty() && ".." !in clean && SAFE_DB_FILENAME_REGEX.matches(clean)
+  }
+
   fun getDatabasesDir(context: Context): File =
     File(context.noBackupFilesDir, "databases").apply { mkdirs() }
 
-  fun getDatabaseFile(context: Context, fileName: String): File =
-    File(getDatabasesDir(context), fileName)
+  fun getDatabaseFile(context: Context, fileName: String): File {
+    require(isSafeDatabaseFileName(fileName)) { "Unsafe database fileName: $fileName" }
+    return File(getDatabasesDir(context), fileName)
+  }
 
   fun ensureBundledTranslationExtracted(context: Context): File {
-    return ReelsQuranRepository.ensureDatabaseAssetExtracted(context, BUNDLED_ENGLISH_DB)
+    val file = ReelsQuranRepository.ensureDatabaseAssetExtracted(context, BUNDLED_ENGLISH_DB)
+    if (file.exists() && file.length() > 0L &&
+      ReelsPreferences.getInstalledTranslationVersion(context, BUNDLED_ENGLISH_DB) <= 0
+    ) {
+      val bundledDefaultVersion = defaultCatalog()
+        .firstOrNull { it.fileName == BUNDLED_ENGLISH_DB }
+        ?.currentVersion ?: 5
+      val dbVer = readDatabaseVersion(file).takeIf { it > 0 } ?: bundledDefaultVersion
+      ReelsPreferences.setInstalledTranslationVersion(context, BUNDLED_ENGLISH_DB, dbVer)
+    }
+    return file
   }
 
   fun isTranslationInstalled(context: Context, fileName: String): Boolean {
+    if (!isSafeDatabaseFileName(fileName)) return false
     if (fileName == BUNDLED_ENGLISH_DB) {
       return ensureBundledTranslationExtracted(context).let { it.exists() && it.length() > 0L }
     }
@@ -70,10 +91,46 @@ object ReelsTranslationCatalog {
     return file.exists() && file.length() > 0L
   }
 
+  internal fun readDatabaseVersion(dbFile: File): Int {
+    if (!dbFile.exists() || !dbFile.isFile || dbFile.length() == 0L) return 0
+    return try {
+      SQLiteDatabase.openDatabase(
+        dbFile.absolutePath,
+        null,
+        SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+        DefaultDatabaseErrorHandler()
+      ).use { db ->
+        db.rawQuery("SELECT value FROM properties WHERE property = 'version' LIMIT 1", null)
+          .use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.trim()?.toIntOrNull() ?: 0 else 0
+          }
+      }
+    } catch (_: Exception) {
+      0
+    }
+  }
+
+  fun getInstalledTranslationVersion(context: Context, fileName: String): Int {
+    if (!isTranslationInstalled(context, fileName)) return 0
+    val prefVersion = ReelsPreferences.getInstalledTranslationVersion(context, fileName)
+    val dbVersion = readDatabaseVersion(getDatabaseFile(context, fileName))
+    return maxOf(prefVersion, dbVersion)
+  }
+
+  fun hasTranslationUpdate(context: Context, item: ReelsTranslationItem): Boolean {
+    if (item.currentVersion <= 0 || !isTranslationInstalled(context, item.fileName)) return false
+    val installedVer = getInstalledTranslationVersion(context, item.fileName)
+    if (installedVer <= 0) return false
+    return item.currentVersion > installedVer
+  }
+
   fun deleteDownloadedTranslation(context: Context, item: ReelsTranslationItem): Boolean {
-    if (item.bundled || item.fileName == BUNDLED_ENGLISH_DB) return false
+    if (item.bundled || item.fileName == BUNDLED_ENGLISH_DB || !isSafeDatabaseFileName(item.fileName)) {
+      return false
+    }
     val file = getDatabaseFile(context, item.fileName)
     val deleted = if (file.exists()) file.delete() else false
+    ReelsPreferences.clearInstalledTranslationVersion(context, item.fileName)
     val active = ReelsPreferences.getActiveTranslationFileNames(context).filterNot { it == item.fileName }
     if (active.isEmpty()) {
       ensureBundledTranslationExtracted(context)
@@ -85,7 +142,7 @@ object ReelsTranslationCatalog {
     return deleted
   }
 
-  fun loadCachedOrDefaultCatalog(context: Context): List<ReelsTranslationItem> {
+  private fun loadCachedOnly(context: Context): List<ReelsTranslationItem>? {
     val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
     if (cacheFile.exists() && cacheFile.length() > 0L) {
       try {
@@ -95,17 +152,37 @@ object ReelsTranslationCatalog {
         Timber.w(e, "Failed to read cached translation catalog")
       }
     }
-    return defaultCatalog()
+    return null
+  }
+
+  fun loadCachedOrDefaultCatalog(context: Context): List<ReelsTranslationItem> {
+    return loadCachedOnly(context) ?: defaultCatalog()
   }
 
   fun fetchAndCacheCatalog(
     context: Context,
-    okHttpClient: OkHttpClient
+    okHttpClient: OkHttpClient,
+    forceRefresh: Boolean = false,
+    nowMs: Long = System.currentTimeMillis(),
+    urlsOverride: List<String>? = null
   ): List<ReelsTranslationItem> {
-    val urls = if (BuildConfig.DEBUG) {
+    if (!forceRefresh) {
+      val cached = loadCachedOnly(context)
+      if (cached != null && !ReelsApiCachePolicy.shouldFetch(
+          context = context,
+          apiKey = ReelsApiCachePolicy.KEY_TRANSLATIONS,
+          forceRefresh = false,
+          nowMs = nowMs
+        )
+      ) {
+        return cached
+      }
+    }
+
+    val urls = urlsOverride ?: if (BuildConfig.DEBUG) {
       listOf(CDN_TEST_CATALOG_URL, CDN_RELEASE_CATALOG_URL)
     } else {
-      listOf(CDN_RELEASE_CATALOG_URL, CDN_TEST_CATALOG_URL)
+      listOf(CDN_RELEASE_CATALOG_URL)
     }
 
     for (url in urls) {
@@ -116,7 +193,16 @@ object ReelsTranslationCatalog {
             val body = response.body?.string().orEmpty()
             val parsed = parseCatalogJson(body)
             if (parsed.isNotEmpty()) {
-              File(context.filesDir, CACHE_FILE_NAME).writeText(body)
+              writeCacheAtomically(File(context.filesDir, CACHE_FILE_NAME), body)
+              val ttlHours = runCatching {
+                ReelsApiCachePolicy.parseCacheTtlHours(JSONObject(body))
+              }.getOrNull()
+              ReelsApiCachePolicy.recordFetch(
+                context = context,
+                apiKey = ReelsApiCachePolicy.KEY_TRANSLATIONS,
+                cacheTtlHours = ttlHours,
+                nowMs = nowMs
+              )
               return parsed
             }
           }
@@ -132,16 +218,30 @@ object ReelsTranslationCatalog {
     context: Context,
     okHttpClient: OkHttpClient,
     item: ReelsTranslationItem,
+    forceReplace: Boolean = false,
     onProgress: (Float) -> Unit = {}
   ): Result<File> {
-    if (item.bundled && item.fileName == BUNDLED_ENGLISH_DB) {
+    if (!isSafeDatabaseFileName(item.fileName)) {
+      return Result.failure(SecurityException("Unsafe translation fileName: ${item.fileName}"))
+    }
+    if (!item.fileUrl.startsWith("https://")) {
+      return Result.failure(SecurityException("Insecure translation URL: ${item.fileUrl}"))
+    }
+    val updatePending = hasTranslationUpdate(context, item)
+    if (item.bundled && item.fileName == BUNDLED_ENGLISH_DB && !forceReplace && !updatePending) {
       onProgress(1f)
       return Result.success(ensureBundledTranslationExtracted(context))
     }
 
     val dbDir = getDatabasesDir(context)
     val existing = File(dbDir, item.fileName)
-    if (existing.exists() && existing.length() > 0L && hasValidVersesTable(existing)) {
+    if (!forceReplace && !updatePending &&
+      existing.exists() && existing.length() > 0L && hasValidVersesTable(existing)
+    ) {
+      if (ReelsPreferences.getInstalledTranslationVersion(context, item.fileName) <= 0 && item.currentVersion > 0) {
+        val dbVer = readDatabaseVersion(existing).takeIf { it > 0 } ?: item.currentVersion
+        ReelsPreferences.setInstalledTranslationVersion(context, item.fileName, dbVer)
+      }
       onProgress(1f)
       return Result.success(existing)
     }
@@ -176,6 +276,10 @@ object ReelsTranslationCatalog {
 
       onProgress(0.9f)
       val installed = extractAndVerifyTranslationZip(zipTmp, dbDir, item.fileName)
+      val recordedVersion = maxOf(item.currentVersion, readDatabaseVersion(installed))
+      if (recordedVersion > 0) {
+        ReelsPreferences.setInstalledTranslationVersion(context, item.fileName, recordedVersion)
+      }
       onProgress(1f)
       Result.success(installed)
     } catch (e: Exception) {
@@ -186,16 +290,42 @@ object ReelsTranslationCatalog {
     }
   }
 
+  fun updateAllOutdatedTranslations(
+    context: Context,
+    okHttpClient: OkHttpClient,
+    catalog: List<ReelsTranslationItem>
+  ): Int {
+    val outdated = catalog.filter { hasTranslationUpdate(context, it) }
+    var updated = 0
+    for (item in outdated) {
+      val result = downloadAndInstallTranslation(
+        context = context,
+        okHttpClient = okHttpClient,
+        item = item,
+        forceReplace = true
+      )
+      if (result.isSuccess) {
+        updated++
+      }
+    }
+    return updated
+  }
+
   internal fun extractAndVerifyTranslationZip(
     zipFile: File,
     destinationDir: File,
     expectedFileName: String
   ): File {
+    if (!isSafeDatabaseFileName(expectedFileName)) {
+      throw SecurityException("Unsafe target filename: $expectedFileName")
+    }
     destinationDir.mkdirs()
     val canonicalDestPrefix = destinationDir.canonicalPath + File.separator
     val targetFile = File(destinationDir, expectedFileName)
-    val tmpDbFile = File(destinationDir, "$expectedFileName.tmp")
-    tmpDbFile.delete()
+    if (!targetFile.canonicalPath.startsWith(canonicalDestPrefix)) {
+      throw SecurityException("Unsafe target path outside destination: $expectedFileName")
+    }
+    val tmpDbFile = File.createTempFile("$expectedFileName.", ".tmp", destinationDir)
 
     var extracted = false
     try {
@@ -204,6 +334,7 @@ object ReelsTranslationCatalog {
           val entry = zis.nextEntry ?: break
           val entryName = entry.name
           if (entry.isDirectory || entryName.startsWith("__MACOSX") || !entryName.endsWith(".db")) {
+            runCatching { zis.closeEntry() }
             continue
           }
           val entryTarget = File(destinationDir, entryName)
@@ -213,17 +344,23 @@ object ReelsTranslationCatalog {
 
           val isPreferredMatch = entryTarget.name == expectedFileName || !extracted
           if (isPreferredMatch) {
+            var totalDecompressed = 0L
             FileOutputStream(tmpDbFile).use { out ->
               val buffer = ByteArray(16 * 1024)
               while (true) {
                 val read = zis.read(buffer)
                 if (read <= 0) break
+                totalDecompressed += read
+                if (totalDecompressed > MAX_ZIP_DECOMPRESSED_BYTES) {
+                  throw IOException("Archive exceeded maximum decompressed size for $expectedFileName")
+                }
                 out.write(buffer, 0, read)
               }
             }
             extracted = true
-            if (entryTarget.name == expectedFileName) break
           }
+          runCatching { zis.closeEntry() }
+          if (extracted && entryTarget.name == expectedFileName) break
         }
       }
 
@@ -233,15 +370,30 @@ object ReelsTranslationCatalog {
       if (!hasValidVersesTable(tmpDbFile)) {
         throw IOException("Downloaded database missing valid verses rows: $expectedFileName")
       }
-      if (targetFile.exists()) {
-        targetFile.delete()
-      }
       if (!tmpDbFile.renameTo(targetFile)) {
-        tmpDbFile.copyTo(targetFile, overwrite = true)
+        if (targetFile.exists()) {
+          targetFile.delete()
+        }
+        if (!tmpDbFile.renameTo(targetFile)) {
+          tmpDbFile.copyTo(targetFile, overwrite = true)
+        }
       }
       return targetFile
     } finally {
       tmpDbFile.delete()
+    }
+  }
+
+  private fun writeCacheAtomically(targetFile: File, content: String) {
+    targetFile.parentFile?.mkdirs()
+    val tempFile = File.createTempFile("${targetFile.name}.", ".tmp", targetFile.parentFile)
+    try {
+      tempFile.writeText(content)
+      if (!tempFile.renameTo(targetFile)) {
+        targetFile.writeText(content)
+      }
+    } finally {
+      tempFile.delete()
     }
   }
 
@@ -271,7 +423,7 @@ object ReelsTranslationCatalog {
       val obj = data.optJSONObject(i) ?: continue
       val fileName = obj.optString("fileName").trim()
       val fileUrl = obj.optString("fileUrl").trim()
-      if (fileName.isEmpty() || fileUrl.isEmpty()) continue
+      if (!isSafeDatabaseFileName(fileName) || !fileUrl.startsWith("https://")) continue
       items.add(
         ReelsTranslationItem(
           id = obj.optInt("id", i + 1),
@@ -385,13 +537,13 @@ object ReelsTranslationCatalog {
     ),
     ReelsTranslationItem(
       id = 8,
-      displayName = "Bahasa Indonesia (Kemenag RI)",
-      translator = "Kementerian Agama RI",
+      displayName = "Bahasa Indonesia (King Fahd Complex)",
+      translator = "King Fahd Complex (Madinah)",
       languageCode = "id",
       languageNative = "Bahasa Indonesia",
       languageEnglish = "Indonesian",
-      fileUrl = "https://quran-files.hisnulmuslimdua.com/data/databases/quran.id.kemenag.db.zip",
-      fileName = "quran.id.kemenag.db",
+      fileUrl = "https://quran-files.hisnulmuslimdua.com/data/databases/quran.id.kingfahd.db.zip",
+      fileName = "quran.id.kingfahd.db",
       currentVersion = 1,
       minimumVersion = 5,
       bundled = false

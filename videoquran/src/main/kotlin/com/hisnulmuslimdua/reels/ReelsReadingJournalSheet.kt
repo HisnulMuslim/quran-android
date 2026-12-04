@@ -3,17 +3,20 @@ package com.hisnulmuslimdua.reels
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +28,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.quran.mobile.feature.sharestudio.JournalDaySummary
 import com.quran.mobile.feature.sharestudio.ReadingJournalSnapshot
 import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
+
+private fun journalMilestoneGold(palette: ReelsUiPalette): Color =
+  if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
 
 @Composable
 fun ReadingJournalEntryCard(
@@ -85,17 +90,23 @@ fun ReadingJournalEntryCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+      val milestoneGold = journalMilestoneGold(palette)
       Box(
         modifier = Modifier
           .size(34.dp)
           .clip(CircleShape)
-          .background(palette.badgeBg),
+          .background(palette.badgeBg)
+          .border(
+            0.8.dp,
+            milestoneGold.copy(alpha = if (palette.isDark) 0.35f else 0.25f),
+            CircleShape
+          ),
         contentAlignment = Alignment.Center
       ) {
         Icon(
           imageVector = Icons.AutoMirrored.Filled.MenuBook,
           contentDescription = null,
-          tint = palette.goldAccent,
+          tint = milestoneGold,
           modifier = Modifier.size(18.dp)
         )
       }
@@ -127,12 +138,15 @@ fun ReadingJournalEntryCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuranReadingJournalSheet(
+  surahs: List<ReelsSurahInfo> = emptyList(),
+  onOpenKhatmahPlan: (() -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
   val palette = LocalReelsPalette.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val snapshot by RecitationMilestoneTracker.journalState.collectAsState()
+  val khatmahState by ReelsKhatmahStore.observe(context).collectAsState()
   var showClearConfirm by remember { mutableStateOf(false) }
 
   LaunchedEffect(Unit) {
@@ -142,7 +156,7 @@ fun QuranReadingJournalSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = palette.cardSurface
+    containerColor = if (palette.isDark) palette.background else palette.cardSurface
   ) {
     Column(
       modifier = Modifier
@@ -161,7 +175,7 @@ fun QuranReadingJournalSheet(
         )
         Surface(
           shape = RoundedCornerShape(999.dp),
-          color = palette.badgeBg
+          color = if (palette.isDark) palette.cardSurface else palette.badgeBg
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -171,7 +185,7 @@ fun QuranReadingJournalSheet(
             Icon(
               imageVector = Icons.Filled.Lock,
               contentDescription = null,
-              tint = palette.goldAccent,
+              tint = palette.iconNeutral,
               modifier = Modifier.size(12.dp)
             )
             Text(
@@ -188,28 +202,49 @@ fun QuranReadingJournalSheet(
 
       JournalWeekStripCard(snapshot = snapshot, palette = palette)
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier.fillMaxWidth()
       ) {
-        JournalStatTile(
-          label = stringResource(R.string.reels_journal_total_time),
-          value = formatJournalDuration(snapshot.totalActiveSeconds),
-          palette = palette,
-          modifier = Modifier.weight(1f)
-        )
-        JournalStatTile(
-          label = stringResource(R.string.reels_journal_active_days),
-          value = "${snapshot.totalActiveDays}",
-          palette = palette,
-          modifier = Modifier.weight(1f)
-        )
-        JournalStatTile(
-          label = stringResource(R.string.reels_journal_friday_time),
-          value = formatJournalDuration(snapshot.fridayActiveSeconds),
-          palette = palette,
-          modifier = Modifier.weight(1f)
-        )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          JournalStatColumn(
+            label = stringResource(R.string.reels_journal_total_time),
+            value = formatJournalDuration(snapshot.totalActiveSeconds),
+            palette = palette,
+            modifier = Modifier.weight(1f)
+          )
+          Box(
+            modifier = Modifier
+              .width(0.8.dp)
+              .height(28.dp)
+              .background(palette.rowDivider)
+          )
+          JournalStatColumn(
+            label = stringResource(R.string.reels_journal_active_days),
+            value = "${snapshot.totalActiveDays}",
+            palette = palette,
+            modifier = Modifier.weight(1f)
+          )
+          Box(
+            modifier = Modifier
+              .width(0.8.dp)
+              .height(28.dp)
+              .background(palette.rowDivider)
+          )
+          JournalStatColumn(
+            label = stringResource(R.string.reels_journal_friday_time),
+            value = formatJournalDuration(snapshot.fridayActiveSeconds),
+            palette = palette,
+            modifier = Modifier.weight(1f)
+          )
+        }
       }
 
       JournalDailyGoalRow(
@@ -219,6 +254,31 @@ fun QuranReadingJournalSheet(
           RecitationMilestoneTracker.setDailyGoalMinutes(context, minutes)
         }
       )
+
+      if (onOpenKhatmahPlan != null) {
+        val surahsByNum = remember(surahs) { surahs.associateBy { it.number } }
+        val daySnap = remember(khatmahState, surahsByNum) {
+          ReelsKhatmahStore.buildSnapshot(
+            context = context,
+            surahNameForPage = { pg ->
+              val sNum = ReelsQuranRepository.quranInfo.getSuraOnPage(
+                pg.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+              )
+              surahsByNum[sNum]?.name ?: "Surah $sNum"
+            }
+          )
+        }
+        KhatmahJournalEntryCard(
+          state = khatmahState,
+          blocksCompletedToday = daySnap.completedBlocksToday,
+          totalBlocksToday = daySnap.blocks.size,
+          palette = palette,
+          onClick = {
+            onDismiss()
+            onOpenKhatmahPlan()
+          }
+        )
+      }
 
       Box(
         modifier = Modifier.fillMaxWidth(),
@@ -306,18 +366,28 @@ private fun JournalTodayHeroCard(
       snapshot.dailyGoalMinutes
     )
   }
-  val progressColor = if (snapshot.isTodayGoalMet) palette.goldAccent else palette.emeraldAccent
+  val milestoneGold = journalMilestoneGold(palette)
+  val progressColor = if (snapshot.isTodayGoalMet) {
+    milestoneGold
+  } else {
+    if (palette.isDark) palette.sliderTrackActive else palette.emeraldAccent
+  }
+  val clampedProgress = snapshot.todayGoalProgress.coerceIn(0f, 1f)
 
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = palette.continueBg,
+    color = if (palette.isDark) palette.cardSurface else palette.continueBg,
+    border = BorderStroke(
+      0.8.dp,
+      if (palette.isDark) palette.cardStroke else palette.continueStroke
+    ),
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
+      verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -329,7 +399,7 @@ private fun JournalTodayHeroCard(
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
           letterSpacing = 0.8.sp,
-          color = palette.goldAccent
+          color = if (snapshot.isTodayGoalMet) milestoneGold else palette.textSecondary
         )
         Text(
           text = todayFormatted,
@@ -338,20 +408,28 @@ private fun JournalTodayHeroCard(
           color = palette.textPrimary
         )
       }
-      LinearProgressIndicator(
-        progress = { snapshot.todayGoalProgress },
-        color = progressColor,
-        trackColor = palette.cardSurface,
+      Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(6.dp)
           .clip(RoundedCornerShape(999.dp))
-      )
+          .background(if (palette.isDark) palette.surfaceElevated else palette.cardSurface)
+      ) {
+        if (clampedProgress > 0f) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(clampedProgress)
+              .fillMaxHeight()
+              .clip(RoundedCornerShape(999.dp))
+              .background(progressColor)
+          )
+        }
+      }
       Text(
         text = goalText,
         fontSize = 12.sp,
         fontWeight = if (snapshot.isTodayGoalMet) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (snapshot.isTodayGoalMet) palette.goldAccent else palette.textSecondary
+        color = if (snapshot.isTodayGoalMet) milestoneGold else palette.textSecondary
       )
     }
   }
@@ -365,7 +443,8 @@ private fun JournalWeekStripCard(
   val goalSeconds = snapshot.dailyGoalMinutes.coerceAtLeast(1) * 60
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = palette.surfaceElevated,
+    color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(
@@ -405,9 +484,9 @@ private fun JournalDayColumn(
   modifier: Modifier = Modifier
 ) {
   val dotColor = when {
-    day.activeSeconds >= goalSeconds -> palette.goldAccent
-    day.activeSeconds > 0 -> palette.emeraldAccent
-    else -> palette.textSecondary.copy(alpha = 0.24f)
+    day.activeSeconds >= goalSeconds -> journalMilestoneGold(palette)
+    day.activeSeconds > 0 -> if (palette.isDark) palette.sliderTrackActive else palette.emeraldAccent.copy(alpha = 0.55f)
+    else -> if (palette.isDark) palette.cardStroke else palette.textSecondary.copy(alpha = 0.24f)
   }
   val minutesLabel = when {
     day.activeSeconds <= 0 -> "—"
@@ -443,37 +522,31 @@ private fun JournalDayColumn(
 }
 
 @Composable
-private fun JournalStatTile(
+private fun JournalStatColumn(
   label: String,
   value: String,
   palette: ReelsUiPalette,
   modifier: Modifier = Modifier
 ) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.surfaceElevated,
-    modifier = modifier
+  Column(
+    modifier = modifier.padding(horizontal = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp)
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-      Text(
-        text = value,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.textPrimary,
-        maxLines = 1
-      )
-      Text(
-        text = label,
-        fontSize = 11.sp,
-        color = palette.textSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-    }
+    Text(
+      text = value,
+      fontSize = 16.sp,
+      fontWeight = FontWeight.Bold,
+      color = palette.textPrimary,
+      maxLines = 1
+    )
+    Text(
+      text = label,
+      fontSize = 11.sp,
+      color = palette.textSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
   }
 }
 
@@ -483,7 +556,6 @@ private fun JournalDailyGoalRow(
   palette: ReelsUiPalette,
   onSelectGoal: (Int) -> Unit
 ) {
-  val selectedTextColor = if (palette.isDark) Color(0xFF062018) else Color.White
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
       text = stringResource(R.string.reels_journal_daily_goal_label),
@@ -491,31 +563,43 @@ private fun JournalDailyGoalRow(
       fontWeight = FontWeight.SemiBold,
       color = palette.textSecondary
     )
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+      border = BorderStroke(0.8.dp, palette.cardStroke)
     ) {
-      RecitationMilestoneTracker.DAILY_GOAL_OPTIONS_MINUTES.forEach { minutes ->
-        val selected = minutes == selectedGoalMinutes
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = if (selected) palette.emeraldAccent else palette.surfaceElevated,
-          border = if (selected) null else BorderStroke(1.dp, palette.cardStroke),
-          modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onSelectGoal(minutes) }
-        ) {
-          Box(
-            modifier = Modifier.padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        RecitationMilestoneTracker.DAILY_GOAL_OPTIONS_MINUTES.forEach { minutes ->
+          val selected = minutes == selectedGoalMinutes
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) palette.accentFill else Color.Transparent,
+            border = if (selected && palette.isDark) {
+              BorderStroke(0.8.dp, palette.activeBorder)
+            } else {
+              null
+            },
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { onSelectGoal(minutes) }
           ) {
-            Text(
-              text = stringResource(R.string.reels_journal_goal_minutes, minutes),
-              fontSize = 12.5.sp,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              color = if (selected) selectedTextColor else palette.textPrimary
-            )
+            Box(
+              modifier = Modifier.padding(vertical = 9.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              Text(
+                text = stringResource(R.string.reels_journal_goal_minutes, minutes),
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) palette.onAccentFill else palette.textSecondary
+              )
+            }
           }
         }
       }

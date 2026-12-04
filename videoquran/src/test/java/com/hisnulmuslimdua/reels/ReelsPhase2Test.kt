@@ -8,8 +8,11 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
+import com.quran.labs.androidquran.feature.audio.util.MD5Calculator
 import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
+import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import com.quran.mobile.feature.sharestudio.VideoExportAction
 import com.quran.mobile.feature.sharestudio.VideoExportEvent
 import com.quran.mobile.feature.translationview.TranslationHighlightTypes
@@ -17,6 +20,11 @@ import com.quran.mobile.feature.translationview.TranslationViewHost
 import com.quran.mobile.feature.translationview.TranslationViewStyleSettings
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Rule
@@ -637,5 +645,938 @@ class ReelsPhase2Test {
         wasBackgrounded = true
       )
     )
+  }
+
+  @Test
+  fun translationVersionTrackingDetectsUpdatesAndClearsOnDelete() {
+    val fileName = "quran.test.vupdate.db"
+    val dbFile = ReelsTranslationCatalog.getDatabaseFile(context, fileName)
+    dbFile.parentFile?.mkdirs()
+    dbFile.delete()
+
+    fun writeSampleTranslationDb(target: File, version: Int, text: String) {
+      SQLiteDatabase.openOrCreateDatabase(target, null).use { db ->
+        db.execSQL("CREATE TABLE verses (sura INTEGER, ayah INTEGER, text TEXT)")
+        db.execSQL("CREATE TABLE properties (property TEXT, value TEXT)")
+        db.execSQL("INSERT INTO properties VALUES ('version', '$version')")
+        db.execSQL("INSERT INTO verses VALUES (1, 1, '$text')")
+      }
+    }
+
+    try {
+      writeSampleTranslationDb(dbFile, version = 5, text = "v5 translation text")
+      assertThat(ReelsTranslationCatalog.isTranslationInstalled(context, fileName)).isTrue()
+      assertThat(ReelsTranslationCatalog.getInstalledTranslationVersion(context, fileName)).isEqualTo(5)
+
+      val itemV5 = ReelsTranslationItem(
+        id = 901,
+        displayName = "Test Translation",
+        translator = "Tester",
+        languageCode = "en",
+        languageNative = "English",
+        languageEnglish = "English",
+        fileUrl = "https://example.com/$fileName.zip",
+        fileName = fileName,
+        currentVersion = 5,
+        minimumVersion = 1,
+        bundled = false
+      )
+      assertThat(ReelsTranslationCatalog.hasTranslationUpdate(context, itemV5)).isFalse()
+
+      val itemV6 = itemV5.copy(currentVersion = 6)
+      assertThat(ReelsTranslationCatalog.hasTranslationUpdate(context, itemV6)).isTrue()
+
+      // Simulate atomic replacement from a downloaded zip carrying v6 database
+      val tmpSrcDb = tempFolder.newFile("incoming.db")
+      writeSampleTranslationDb(tmpSrcDb, version = 6, text = "v6 translation text")
+      val zipFile = tempFolder.newFile("$fileName.zip")
+      ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+        zos.putNextEntry(ZipEntry(fileName))
+        zos.write(tmpSrcDb.readBytes())
+        zos.closeEntry()
+      }
+      val replaced = ReelsTranslationCatalog.extractAndVerifyTranslationZip(
+        zipFile = zipFile,
+        destinationDir = ReelsTranslationCatalog.getDatabasesDir(context),
+        expectedFileName = fileName
+      )
+      ReelsPreferences.setInstalledTranslationVersion(
+        context,
+        fileName,
+        ReelsTranslationCatalog.readDatabaseVersion(replaced)
+      )
+      assertThat(ReelsTranslationCatalog.getInstalledTranslationVersion(context, fileName)).isEqualTo(6)
+      assertThat(ReelsTranslationCatalog.hasTranslationUpdate(context, itemV6)).isFalse()
+
+      assertThat(ReelsTranslationCatalog.deleteDownloadedTranslation(context, itemV6)).isTrue()
+      assertThat(ReelsTranslationCatalog.getInstalledTranslationVersion(context, fileName)).isEqualTo(0)
+    } finally {
+      dbFile.delete()
+      ReelsPreferences.clearInstalledTranslationVersion(context, fileName)
+    }
+  }
+
+  @Test
+  fun audioUpdaterReusesSharedFeatureAudioToPurgeStaleDbAndChangedMp3Only() {
+    val qariDir = File(context.filesDir, "audio/test_qari").apply { mkdirs() }
+    val dbFile = File(qariDir, "test_qari.db")
+    val mp3Changed = File(qariDir, "001.mp3")
+    val mp3Unchanged = File(qariDir, "002.mp3")
+    val previewCacheDir = File(context.cacheDir, "preview_audio_test").apply { mkdirs() }
+    val previewSlice = File(previewCacheDir, "q999_s1_a1.mp3").apply { writeText("slice") }
+
+    try {
+      SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+        db.execSQL("CREATE TABLE timings (sura INTEGER, ayah INTEGER, time REAL)")
+        db.execSQL("CREATE TABLE properties (property TEXT, value TEXT)")
+        db.execSQL("INSERT INTO properties VALUES ('version', '1')")
+      }
+      mp3Changed.writeBytes("old-corrupted-audio".toByteArray())
+      mp3Unchanged.writeBytes("good-unchanged-audio".toByteArray())
+      val matchingMd5 = MD5Calculator.calculateHash(mp3Unchanged)
+
+      val qari = ShareStudioQari(
+        id = 999,
+        name = "Test Qari",
+        url = "https://example.com/audio/%03d.mp3",
+        localDirPath = qariDir.absolutePath + File.separator,
+        isGapless = true,
+        databaseName = "test_qari",
+        databasePath = dbFile.absolutePath,
+        gaplessDatabaseZipUrl = "https://example.com/test_qari.zip"
+      )
+
+      val json = """
+        {
+          "current_revision": 7,
+          "updates": [
+            {
+              "path": "test_qari",
+              "database_version": 2,
+              "files": [
+                { "filename": "001.mp3", "md5": "deadbeefdeadbeefdeadbeefdeadbeef" },
+                { "filename": "002.mp3", "md5": "$matchingMd5" }
+              ]
+            }
+          ]
+        }
+      """.trimIndent()
+
+      val parsed = ReelsAudioUpdater.parseAudioUpdatesJson(json)
+      assertThat(parsed).isNotNull()
+
+      val result = ReelsAudioUpdater.applyAudioUpdates(
+        context = context,
+        updates = parsed!!,
+        qaris = listOf(qari),
+        previewAudioCacheDir = previewCacheDir
+      )
+
+      assertThat(result.checked).isTrue()
+      assertThat(result.newRevision).isEqualTo(7)
+      assertThat(result.removedDbCount).isEqualTo(1)
+      assertThat(result.removedAudioFileCount).isEqualTo(1)
+      assertThat(dbFile.exists()).isFalse()
+      assertThat(mp3Changed.exists()).isFalse()
+      assertThat(previewSlice.exists()).isFalse()
+      assertThat(mp3Unchanged.exists()).isTrue()
+      assertThat(ReelsPreferences.getAudioUpdateRevision(context)).isEqualTo(7)
+    } finally {
+      qariDir.deleteRecursively()
+      previewCacheDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun audioUpdateRevision_defaultsTo40AndHandlesSpaces403AccessDeniedGracefully() {
+    assertThat(ReelsPreferences.getAudioUpdateRevision(context))
+      .isEqualTo(ReelsPreferences.DEFAULT_AUDIO_UPDATE_REVISION)
+    assertThat(ReelsPreferences.getAudioUpdateRevision(context)).isEqualTo(40)
+
+    val requestedUrls = mutableListOf<String>()
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        requestedUrls.add(req.url.toString())
+        Response.Builder()
+          .request(req)
+          .protocol(Protocol.HTTP_1_1)
+          .code(403)
+          .message("Forbidden")
+          .body(
+            "<Error><Code>AccessDenied</Code><BucketName>quran-files</BucketName></Error>"
+              .toResponseBody("application/xml".toMediaType())
+          )
+          .build()
+      }
+      .build()
+
+    val res = ReelsAudioUpdater.checkAndApplyUpdates(
+      context = context,
+      okHttpClient = client,
+      qaris = emptyList(),
+      forceCheck = true,
+      nowMs = 123_456L,
+      audioUpdatesBaseUrl = "https://example.com/data/api/audio_updates/"
+    )
+
+    assertThat(requestedUrls).containsExactly("https://example.com/data/api/audio_updates/audio_updates_v40.json")
+    assertThat(res.checked).isTrue()
+    assertThat(res.hasAnyUpdates).isFalse()
+    assertThat(res.errorMessage).isNull()
+    assertThat(res.newRevision).isEqualTo(40)
+  }
+
+  @Test
+  fun dynamicQariCatalog_supportsUrlOverrideAddNewDisableDefaultChangeAndCacheReload() {
+    DynamicQariCatalog.clearMemoryCacheForTesting()
+    DynamicQariCatalog.resetFetchTimestampForTesting(context)
+    File(context.filesDir, DynamicQariCatalog.CACHE_FILE_NAME).delete()
+    val sp = context.getSharedPreferences(ReelsPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+    sp.edit().remove("default_qari_id").commit()
+
+    try {
+      val deps = (context as ReelsApplication).shareStudioDependencies
+      val initialQaris = deps.getAvailableQaris()
+      val khalidBuiltIn = initialQaris.first { it.id == 14 }
+      assertThat(khalidBuiltIn.url)
+        .isEqualTo("https://mirrors.quranicaudio.com/tvquran/khalid_jalil/%03d.mp3")
+
+      val catalogJson = """
+        {
+          "version": 1,
+          "defaultQariId": 9,
+          "videoDefaultQariId": 23,
+          "qaris": [
+            {
+              "id": 14,
+              "targets": ["video"],
+              "urlPattern": "https://quran-files.hisnulmuslimdua.com/data/audio/khalid_jalil/%03d.mp3",
+              "databaseZipUrl": "https://quran-files.hisnulmuslimdua.com/data/databases/audio/khalid_jalil_v2.zip"
+            },
+            {
+              "id": 7,
+              "targets": ["video"],
+              "urlPattern": "http://insecure.example.com/%03d.mp3",
+              "perAyahBaseUrl": "https://quran-files.hisnulmuslimdua.com/data/audio/yasser_ayah/"
+            },
+            {
+              "id": 5,
+              "enabled": false,
+              "targets": ["video"]
+            },
+            {
+              "id": 23,
+              "enabled": true,
+              "targets": ["video"],
+              "names": {
+                "en": "Dynamic Word Sync Sheikh",
+                "ar": "شيخ ديناميكي"
+              },
+              "urlPattern": "https://cdn.example.com/qdc/new_wbw/%d.mp3",
+              "path": "new_wbw",
+              "db": "new_wbw",
+              "databaseZipUrl": "https://cdn.example.com/db/new_wbw.zip",
+              "wordTimingSupport": true
+            }
+          ]
+        }
+      """.trimIndent()
+
+      val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(catalogJson.toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+
+      assertThat(
+        DynamicQariCatalog.fetchAndCache(
+          context = context,
+          okHttpClient = client,
+          urlsOverride = listOf("https://example.com/data/api/qaris.json")
+        )
+      ).isTrue()
+
+      val qaris = deps.getAvailableQaris()
+      val khalid = qaris.first { it.id == 14 }
+      assertThat(khalid.url)
+        .isEqualTo("https://quran-files.hisnulmuslimdua.com/data/audio/khalid_jalil/%03d.mp3")
+      assertThat(khalid.gaplessDatabaseZipUrl)
+        .isEqualTo("https://quran-files.hisnulmuslimdua.com/data/databases/audio/khalid_jalil_v2.zip")
+
+      // Disabled Qari id=5 is removed from the active list
+      assertThat(qaris.none { it.id == 5 }).isTrue()
+
+      // Brand-new dynamic Qari id=23 appears with timing zip + word sync support + dynamic default
+      val added = qaris.first { it.id == 23 }
+      assertThat(added.name).isEqualTo("Dynamic Word Sync Sheikh")
+      assertThat(added.gaplessDatabaseZipUrl).isEqualTo("https://cdn.example.com/db/new_wbw.zip")
+      assertThat(deps.supportsWordHighlight(23)).isTrue()
+      assertThat(deps.getDefaultQariId()).isEqualTo(23)
+      assertThat(ReelsPreferences.getDefaultQariId(context)).isEqualTo(23)
+
+      // Explicit user selection preserved if enabled, but falls back cleanly if selected Qari disabled
+      ReelsPreferences.setDefaultQariId(context, 14)
+      assertThat(deps.getDefaultQariId()).isEqualTo(14)
+      ReelsPreferences.setDefaultQariId(context, 5)
+      assertThat(deps.getDefaultQariId()).isEqualTo(23)
+
+      // Insecure http:// urlPattern was ignored while valid https:// perAyahBaseUrl applied
+      val yasser = qaris.first { it.databaseName == "yasser_dussary" }
+      assertThat(yasser.url).startsWith("https://download.quranicaudio.com/")
+      assertThat(PreviewAudioResolver.resolvePerAyahBaseUrl(yasser))
+        .isEqualTo("https://quran-files.hisnulmuslimdua.com/data/audio/yasser_ayah/")
+
+      // Clearing memory cache still reloads persisted JSON catalog from disk
+      DynamicQariCatalog.clearMemoryCacheForTesting()
+      val reloaded = deps.getAvailableQaris()
+      assertThat(reloaded.first { it.id == 14 }.url).isEqualTo(khalid.url)
+      assertThat(reloaded.any { it.id == 23 }).isTrue()
+    } finally {
+      sp.edit().remove("default_qari_id").commit()
+      File(context.filesDir, DynamicQariCatalog.CACHE_FILE_NAME).delete()
+      DynamicQariCatalog.clearMemoryCacheForTesting()
+      DynamicQariCatalog.resetFetchTimestampForTesting(context)
+    }
+  }
+
+  @Test
+  fun dynamicQariCatalog_replaceBaseListScopingAndTtlForceRefresh() {
+    DynamicQariCatalog.clearMemoryCacheForTesting()
+    DynamicQariCatalog.resetFetchTimestampForTesting(context)
+    File(context.filesDir, DynamicQariCatalog.CACHE_FILE_NAME).delete()
+    val sp = context.getSharedPreferences(ReelsPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+    sp.edit().remove("default_qari_id").commit()
+
+    try {
+      var requestCount = 0
+      val catalogJson = """
+        {
+          "version": 1,
+          "cacheTtlHours": 24,
+          "replaceBaseList": true,
+          "videoDefaultQariId": 14,
+          "qaris": [
+            {
+              "id": 9,
+              "targets": ["app"]
+            },
+            {
+              "id": 14,
+              "enabled": true,
+              "targets": ["video"],
+              "urlPattern": "https://mirrors.quranicaudio.com/tvquran/khalid_jalil/%03d.mp3"
+            },
+            {
+              "id": 12,
+              "enabled": true,
+              "targets": ["video"]
+            },
+            {
+              "id": 5,
+              "enabled": false,
+              "targets": ["video"]
+            }
+          ]
+        }
+      """.trimIndent()
+
+      val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          requestCount++
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(catalogJson.toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+
+      val t0 = 1_700_000_000_000L
+      assertThat(
+        DynamicQariCatalog.fetchAndCache(
+          context = context,
+          okHttpClient = client,
+          forceRefresh = false,
+          nowMs = t0,
+          urlsOverride = listOf("https://example.com/data/api/qaris.json")
+        )
+      ).isTrue()
+      assertThat(requestCount).isEqualTo(1)
+
+      // Within 24h TTL, forceRefresh = false skips network cleanly.
+      assertThat(
+        DynamicQariCatalog.fetchAndCache(
+          context = context,
+          okHttpClient = client,
+          forceRefresh = false,
+          nowMs = t0 + 3_600_000L,
+          urlsOverride = listOf("https://example.com/data/api/qaris.json")
+        )
+      ).isFalse()
+      assertThat(requestCount).isEqualTo(1)
+
+      // Manual forceRefresh = true bypasses TTL cooldown immediately.
+      assertThat(
+        DynamicQariCatalog.fetchAndCache(
+          context = context,
+          okHttpClient = client,
+          forceRefresh = true,
+          nowMs = t0 + 3_600_000L,
+          urlsOverride = listOf("https://example.com/data/api/qaris.json")
+        )
+      ).isTrue()
+      assertThat(requestCount).isEqualTo(2)
+
+      // replaceBaseList=true exposes only enabled "video" entries (14, 12) and excludes app-only (9) & disabled (5).
+      val deps = (context as ReelsApplication).shareStudioDependencies
+      val availableIds = deps.getAvailableQaris().map { it.id }
+      assertThat(availableIds).containsExactly(14, 12).inOrder()
+      assertThat(deps.getDefaultQariId()).isEqualTo(14)
+    } finally {
+      sp.edit().remove("default_qari_id").commit()
+      File(context.filesDir, DynamicQariCatalog.CACHE_FILE_NAME).delete()
+      DynamicQariCatalog.clearMemoryCacheForTesting()
+      DynamicQariCatalog.resetFetchTimestampForTesting(context)
+    }
+  }
+
+  @Test
+  fun remoteApis_honorCacheTtlHoursAndForceRefreshForTranslationsDailyVersesAndAudioUpdates() {
+    ReelsApiCachePolicy.resetForTesting(context)
+    val translationsCache = File(context.filesDir, "translations_reels_cache.json")
+    val dailyVersesCache = File(context.filesDir, "daily_verses_cache.json")
+    translationsCache.delete()
+    dailyVersesCache.delete()
+    val prevRev = ReelsPreferences.getAudioUpdateRevision(context)
+    ReelsPreferences.setAudioUpdateRevision(context, ReelsPreferences.DEFAULT_AUDIO_UPDATE_REVISION)
+
+    try {
+      var translationRequests = 0
+      val translationsJson = """
+        {
+          "version": 1,
+          "cacheTtlHours": 2,
+          "data": [
+            {
+              "id": 2,
+              "displayName": "English (Sahih)",
+              "translator": "Sahih",
+              "languageCode": "en",
+              "fileUrl": "https://example.com/quran.ensi.db.zip",
+              "fileName": "quran.ensi.db",
+              "currentVersion": 6
+            }
+          ]
+        }
+      """.trimIndent()
+      val translationClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          translationRequests++
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(translationsJson.toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+
+      val t0 = 1_700_000_000_000L
+      val trUrls = listOf("https://example.com/data/api/translations_reels.json")
+      val firstTr = ReelsTranslationCatalog.fetchAndCacheCatalog(
+        context = context,
+        okHttpClient = translationClient,
+        forceRefresh = false,
+        nowMs = t0,
+        urlsOverride = trUrls
+      )
+      assertThat(firstTr).hasSize(1)
+      assertThat(translationRequests).isEqualTo(1)
+
+      ReelsTranslationCatalog.fetchAndCacheCatalog(
+        context = context,
+        okHttpClient = translationClient,
+        forceRefresh = false,
+        nowMs = t0 + 3_600_000L,
+        urlsOverride = trUrls
+      )
+      assertThat(translationRequests).isEqualTo(1)
+
+      ReelsTranslationCatalog.fetchAndCacheCatalog(
+        context = context,
+        okHttpClient = translationClient,
+        forceRefresh = false,
+        nowMs = t0 + 2L * 3_600_000L + 1L,
+        urlsOverride = trUrls
+      )
+      assertThat(translationRequests).isEqualTo(2)
+
+      ReelsTranslationCatalog.fetchAndCacheCatalog(
+        context = context,
+        okHttpClient = translationClient,
+        forceRefresh = true,
+        nowMs = t0 + 2L * 3_600_000L + 2L,
+        urlsOverride = trUrls
+      )
+      assertThat(translationRequests).isEqualTo(3)
+
+      // daily_verses.json with cacheTtlHours = 3
+      var dailyRequests = 0
+      val dailyJson = """
+        {
+          "version": 2,
+          "cacheTtlHours": 3,
+          "verses": [
+            { "sura": 1, "startAyah": 1, "endAyah": 7 }
+          ]
+        }
+      """.trimIndent()
+      val dailyClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          dailyRequests++
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(dailyJson.toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+
+      val dailyUrls = listOf("https://example.com/data/api/daily_verses.json")
+      val feed1 = ReelsDailyVerseCatalog.fetchAndCacheFeed(
+        context = context,
+        okHttpClient = dailyClient,
+        forceRefresh = false,
+        nowMs = t0,
+        urlsOverride = dailyUrls
+      )
+      assertThat(feed1.cacheTtlHours).isEqualTo(3)
+      assertThat(dailyRequests).isEqualTo(1)
+
+      ReelsDailyVerseCatalog.fetchAndCacheFeed(
+        context = context,
+        okHttpClient = dailyClient,
+        forceRefresh = false,
+        nowMs = t0 + 2L * 3_600_000L,
+        urlsOverride = dailyUrls
+      )
+      assertThat(dailyRequests).isEqualTo(1)
+
+      ReelsDailyVerseCatalog.fetchAndCacheFeed(
+        context = context,
+        okHttpClient = dailyClient,
+        forceRefresh = false,
+        nowMs = t0 + 3L * 3_600_000L + 1L,
+        urlsOverride = dailyUrls
+      )
+      assertThat(dailyRequests).isEqualTo(2)
+
+      // audio_updates_v*.json with cacheTtlHours = 2 (preserved across 404/403)
+      var audioRequests = 0
+      val audioClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          audioRequests++
+          val code = if (audioRequests == 1) 200 else 404
+          val body = if (code == 200) {
+            """{"current_revision":40,"cacheTtlHours":2,"updates":[]}"""
+          } else {
+            "Not Found"
+          }
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Not Found")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+
+      ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = audioClient,
+        qaris = emptyList(),
+        forceCheck = false,
+        nowMs = t0,
+        audioUpdatesBaseUrl = "https://example.com/data/api/audio_updates/"
+      )
+      assertThat(audioRequests).isEqualTo(1)
+
+      ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = audioClient,
+        qaris = emptyList(),
+        forceCheck = false,
+        nowMs = t0 + 3_600_000L,
+        audioUpdatesBaseUrl = "https://example.com/data/api/audio_updates/"
+      )
+      assertThat(audioRequests).isEqualTo(1)
+
+      // After 2h passes, fetches again (returns 404), and preserves the custom 2h TTL!
+      ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = audioClient,
+        qaris = emptyList(),
+        forceCheck = false,
+        nowMs = t0 + 2L * 3_600_000L + 1L,
+        audioUpdatesBaseUrl = "https://example.com/data/api/audio_updates/"
+      )
+      assertThat(audioRequests).isEqualTo(2)
+      assertThat(
+        ReelsApiCachePolicy.effectiveTtlMs(
+          context = context,
+          apiKey = ReelsApiCachePolicy.KEY_AUDIO_UPDATES,
+          maxHours = ReelsApiCachePolicy.MAX_AUDIO_UPDATES_TTL_HOURS
+        )
+      ).isEqualTo(2L * 3_600_000L)
+    } finally {
+      ReelsApiCachePolicy.resetForTesting(context)
+      translationsCache.delete()
+      dailyVersesCache.delete()
+      ReelsPreferences.setAudioUpdateRevision(context, prevRev)
+    }
+  }
+
+  @Test
+  fun reelsAudioUpdater_debugFallbackAndSpaces403Handling() = runBlocking {
+    val prevRev = ReelsPreferences.getAudioUpdateRevision(context)
+    ReelsApiCachePolicy.resetForTesting(context)
+    try {
+      ReelsPreferences.setAudioUpdateRevision(context, 40)
+
+      val requestedUrls = mutableListOf<String>()
+      val fallbackClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          val url = chain.request().url.toString()
+          requestedUrls.add(url)
+          if ("/data/api-test/" in url) {
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(404)
+              .message("Not Found")
+              .body("Not Found".toResponseBody("text/plain".toMediaType()))
+              .build()
+          } else {
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(
+                """{"current_revision":41,"cacheTtlHours":6,"updates":[]}"""
+                  .toResponseBody("application/json".toMediaType())
+              )
+              .build()
+          }
+        }
+        .build()
+
+      val fallbackResult = ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = fallbackClient,
+        qaris = emptyList(),
+        forceCheck = true,
+        nowMs = 1_700_000_000_000L
+      )
+      assertThat(fallbackResult.checked).isTrue()
+      assertThat(fallbackResult.newRevision).isEqualTo(41)
+      assertThat(requestedUrls.any { "/data/api-test/audio_updates/" in it }).isTrue()
+      assertThat(requestedUrls.any { "/data/api/audio_updates/" in it }).isTrue()
+
+      // Subsequent Spaces XML 403 (unpublished audio_updates_v41.json) completes cleanly & keeps 6h TTL.
+      val spaces403Client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(403)
+            .message("Forbidden")
+            .body("<Error><Code>AccessDenied</Code></Error>".toResponseBody("application/xml".toMediaType()))
+            .build()
+        }
+        .build()
+
+      val missingResult = ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = spaces403Client,
+        qaris = emptyList(),
+        forceCheck = true,
+        nowMs = 1_700_000_100_000L
+      )
+      assertThat(missingResult.checked).isTrue()
+      assertThat(missingResult.errorMessage).isNull()
+      assertThat(missingResult.newRevision).isEqualTo(41)
+      assertThat(
+        ReelsApiCachePolicy.effectiveTtlMs(
+          context = context,
+          apiKey = ReelsApiCachePolicy.KEY_AUDIO_UPDATES,
+          maxHours = ReelsApiCachePolicy.MAX_AUDIO_UPDATES_TTL_HOURS
+        )
+      ).isEqualTo(6L * 3_600_000L)
+    } finally {
+      ReelsApiCachePolicy.resetForTesting(context)
+      ReelsPreferences.setAudioUpdateRevision(context, prevRev)
+    }
+  }
+
+  @Test
+  fun translationCatalog_rejectsUnsafeFileNamesAndHttpUrls() {
+    val json = """
+      {
+        "data": [
+          {
+            "id": 1,
+            "displayName": "Valid",
+            "translator": "T1",
+            "languageCode": "en",
+            "fileName": "quran.valid.db",
+            "fileUrl": "https://cdn.example.com/quran.valid.db.zip"
+          },
+          {
+            "id": 2,
+            "displayName": "Traversal",
+            "translator": "T2",
+            "languageCode": "en",
+            "fileName": "../../shared_prefs/reels_prefs.db",
+            "fileUrl": "https://cdn.example.com/evil.zip"
+          },
+          {
+            "id": 3,
+            "displayName": "Subdir",
+            "translator": "T3",
+            "languageCode": "en",
+            "fileName": "sub/quran.sub.db",
+            "fileUrl": "https://cdn.example.com/sub.zip"
+          },
+          {
+            "id": 4,
+            "displayName": "Insecure",
+            "translator": "T4",
+            "languageCode": "en",
+            "fileName": "quran.http.db",
+            "fileUrl": "http://cdn.example.com/quran.http.db.zip"
+          }
+        ]
+      }
+    """.trimIndent()
+    val parsed = ReelsTranslationCatalog.parseCatalogJson(json)
+    assertThat(parsed.map { it.fileName }).containsExactly("quran.valid.db")
+
+    val dummyZip = tempFolder.newFile("dummy.zip")
+    val destDir = tempFolder.newFolder("dest")
+    assertThrows(SecurityException::class.java) {
+      ReelsTranslationCatalog.extractAndVerifyTranslationZip(dummyZip, destDir, "../../evil.db")
+    }
+  }
+
+  @Test
+  fun audioUpdater_releaseUrls_traversal_monotonicRev_andPreviewCachePruning() {
+    assertThat(ReelsAudioUpdater.resolveCandidateBaseUrls(isDebug = false))
+      .containsExactly("https://quran-files.hisnulmuslimdua.com/data/api/audio_updates/")
+    assertThat(ReelsAudioUpdater.resolveCandidateBaseUrls(isDebug = true).first())
+      .contains("/data/api-test/audio_updates/")
+
+    val qariDir = tempFolder.newFolder("qari_preview_prune")
+    val previewAudioDir = tempFolder.newFolder("preview_ayah_audio")
+    val previewSlicesDir = tempFolder.newFolder("preview_ayah_slices")
+    val prevRev = ReelsPreferences.getAudioUpdateRevision(context)
+    ReelsApiCachePolicy.resetForTesting(context)
+    try {
+      val qari = ShareStudioQari(
+        id = 77,
+        name = "Test Qari",
+        url = "https://cdn.example.com/%03d.mp3",
+        localDirPath = qariDir.absolutePath,
+        isGapless = true,
+        databaseName = "test_db",
+        databasePath = File(qariDir, "test_db.db").absolutePath,
+        gaplessDatabaseZipUrl = "https://cdn.example.com/test_db.zip"
+      )
+      assertThat(ReelsAudioUpdater.resolveLocalAudioFile(qari, "../../etc/passwd")).isNull()
+      assertThat(ReelsAudioUpdater.resolveLocalAudioFile(qari, "sub/001.mp3")).isNull()
+      assertThat(ReelsAudioUpdater.resolveLocalAudioFile(qari, "001.mp3")).isNotNull()
+
+      // Stale older revision must never downgrade persisted audio_update_revision.
+      ReelsPreferences.setAudioUpdateRevision(context, 42)
+      val olderManifestClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("""{"current_revision":39,"updates":[]}""".toResponseBody("application/json".toMediaType()))
+            .build()
+        }
+        .build()
+      val olderRes = ReelsAudioUpdater.checkAndApplyUpdates(
+        context = context,
+        okHttpClient = olderManifestClient,
+        qaris = emptyList(),
+        forceCheck = true,
+        nowMs = 1_700_000_000_000L
+      )
+      assertThat(olderRes.checked).isTrue()
+      assertThat(olderRes.newRevision).isEqualTo(42)
+      assertThat(ReelsPreferences.getAudioUpdateRevision(context)).isEqualTo(42)
+
+      // Preview-only qari updates prune both preview_ayah_audio and preview_ayah_slices.
+      val qariAudioCache = File(previewAudioDir, "qari_77").apply { mkdirs() }
+      val qariSlicesCache = File(previewSlicesDir, "qari_77").apply { mkdirs() }
+      val surah1 = File(qariDir, "001.mp3").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+      val clip1 = File(qariAudioCache, "001001.mp3").apply { writeBytes(byteArrayOf(5, 6)) }
+      val slice1 = File(qariSlicesCache, "001_001_003.slice.mp3").apply { writeBytes(byteArrayOf(7, 8)) }
+      val clip2 = File(qariAudioCache, "002001.mp3").apply { writeBytes(byteArrayOf(9, 10)) }
+      val updates = ReelsAudioUpdater.parseAudioUpdatesJson(
+        """
+          {
+            "current_revision": 43,
+            "updates": [
+              {
+                "path": "qari_preview_prune",
+                "files": [{ "filename": "001.mp3", "md5": "00000000000000000000000000000000" }]
+              }
+            ]
+          }
+        """.trimIndent()
+      )!!
+      val res = ReelsAudioUpdater.applyAudioUpdates(
+        context = context,
+        updates = updates,
+        qaris = listOf(qari),
+        previewAudioCacheDir = previewAudioDir,
+        previewSlicesCacheDir = previewSlicesDir
+      )
+      assertThat(res.removedAudioFileCount).isEqualTo(1)
+      assertThat(surah1.exists()).isFalse()
+      assertThat(clip1.exists()).isFalse()
+      assertThat(slice1.exists()).isFalse()
+      assertThat(clip2.exists()).isTrue()
+    } finally {
+      ReelsApiCachePolicy.resetForTesting(context)
+      ReelsPreferences.setAudioUpdateRevision(context, prevRev)
+    }
+  }
+
+  @Test
+  fun dailyNotificationTriggerHandled_rejectsOlderTimestampsWithoutRewinding() {
+    val day1 = 1_700_000_000_000L
+    val day2 = 1_700_086_400_000L
+    assertThat(ReelsPreferences.tryMarkDailyNotificationTriggerHandled(context, day2)).isTrue()
+    assertThat(ReelsPreferences.tryMarkDailyNotificationTriggerHandled(context, day1)).isFalse()
+    // Ensure older rejected trigger did not rewind lastHandled back to day1.
+    assertThat(ReelsPreferences.tryMarkDailyNotificationTriggerHandled(context, day2)).isFalse()
+  }
+
+  @Test
+  fun dailyVerseCatalog_populatesMemoryFeedAndResolvesBundledEntryDirectly() {
+    val cacheFile = File(context.filesDir, "daily_verses_cache.json")
+    cacheFile.delete()
+    ReelsDailyVerseCatalog.clearMemoryFeedForTesting()
+    assertThat(ReelsDailyVerseCatalog.peekMemoryFeed()).isNull()
+
+    val bundled = ReelsDailyVerseCatalog.loadCachedOrBundledFeed(context)
+    assertThat(ReelsDailyVerseCatalog.peekMemoryFeed()).isEqualTo(bundled)
+    assertThat(bundled.verses.size).isAtLeast(100)
+
+    val dec1 = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 1, 8, 0, 0) }
+    val primary = ReelsDailyVerseCatalog.resolvePrimaryEntry(bundled, dec1)
+    assertThat(primary.sura).isEqualTo(18)
+    assertThat(primary.startAyah).isEqualTo(10)
+    assertThat(primary.endAyah).isEqualTo(10)
+  }
+
+  @Test
+  fun ensureDailyReminderScheduled_preservesPendingInexactAlarmWithinGraceWindow() {
+    ReelsPreferences.setDailyNotificationTime(context, 8, 21)
+    ReelsPreferences.setDailyNotificationEnabled(context, true)
+    val beforeTarget = Calendar.getInstance().apply {
+      set(2026, Calendar.DECEMBER, 1, 8, 15, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    ReelsDailyNotificationManager.scheduleDailyReminder(context, beforeTarget.timeInMillis)
+    val expectedTriggerMs = ReelsPreferences.getDailyNotificationNextTriggerMs(context)
+
+    // Opening the app 1 minute past target while Android holds an inexact window must NOT cancel it.
+    ReelsDailyNotificationManager.ensureDailyReminderScheduled(
+      context = context,
+      nowMs = expectedTriggerMs + 60_000L
+    )
+    assertThat(ReelsPreferences.getDailyNotificationNextTriggerMs(context)).isEqualTo(expectedTriggerMs)
+
+    // After the 75-minute grace window expires, ensureDailyReminderScheduled schedules the next day.
+    val afterGraceMs = expectedTriggerMs + 76L * 60_000L
+    ReelsDailyNotificationManager.ensureDailyReminderScheduled(
+      context = context,
+      nowMs = afterGraceMs
+    )
+    assertThat(ReelsPreferences.getDailyNotificationNextTriggerMs(context)).isGreaterThan(afterGraceMs)
+  }
+
+  @Test
+  fun darkThemeStylePreference_defaultsObsidianAndResolvesDistinctPalettes() {
+    assertThat(ReelsPreferences.getDarkThemeStyle(context))
+      .isEqualTo(ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD)
+
+    val obsidian = resolveDarkReelsPalette(ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD)
+    val obsidianChrome = resolveReaderChromeColors(
+      com.quran.mobile.feature.translationview.TranslationViewStyleSettings.THEME_NIGHT,
+      ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD
+    )
+
+    ReelsPreferences.setDarkThemeStyle(context, ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO)
+    assertThat(ReelsPreferences.getDarkThemeStyle(context))
+      .isEqualTo(ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO)
+
+    val espresso = resolveDarkReelsPalette(ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO)
+    val espressoChrome = resolveReaderChromeColors(
+      com.quran.mobile.feature.translationview.TranslationViewStyleSettings.THEME_NIGHT,
+      ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO
+    )
+
+    assertThat(obsidian.background).isNotEqualTo(espresso.background)
+    assertThat(obsidian.cardSurface).isNotEqualTo(espresso.cardSurface)
+    assertThat(obsidianChrome.canvasBg).isNotEqualTo(espressoChrome.canvasBg)
+  }
+
+  @Test
+  fun surahNamesAreCleanAscii_andNormalizedSearchMatchesDiacriticsSpacingAndArabic() {
+    val surahs = ReelsQuranRepository.loadSurahList(context)
+    assertThat(surahs).hasSize(114)
+
+    val byNumber = surahs.associateBy { it.number }
+    assertThat(byNumber.getValue(1).name).isEqualTo("Al-Fatihah")
+    assertThat(byNumber.getValue(3).name).isEqualTo("Ali-Imran")
+    assertThat(byNumber.getValue(4).name).isEqualTo("An-Nisa")
+    assertThat(byNumber.getValue(20).name).isEqualTo("Ta-Ha")
+    assertThat(byNumber.getValue(36).name).isEqualTo("Ya-Sin")
+    assertThat(byNumber.getValue(112).name).isEqualTo("Al-Ikhlas")
+    assertThat(byNumber.getValue(114).name).isEqualTo("An-Nas")
+    // Verify no Latin macrons/underdots remain in English display names
+    assertThat(surahs.all { s -> s.name.all { it.code in 32..126 } }).isTrue()
+
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(1), "fatiha")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(1), "Al-Fātiḥah")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(3), "ali imran")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(3), "imran")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(4), "nisa")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(20), "taha")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(36), "yasin")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(36), "36")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(36), "يس")).isTrue()
+    assertThat(ReelsQuranRepository.matchesSurahQuery(byNumber.getValue(36), "fatiha")).isFalse()
   }
 }

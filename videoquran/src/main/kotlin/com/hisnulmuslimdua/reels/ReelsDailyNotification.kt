@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.AlarmManagerCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -38,7 +39,8 @@ object ReelsDailyNotificationManager {
   private const val ACTION_DAILY_REMINDER = "com.hisnulmuslimdua.reels.ACTION_DAILY_REMINDER"
   private const val ALARM_REQUEST_CODE = 4402
   private const val EXTRA_TRIGGER_AT_MS = "reels_notif_trigger_at_ms"
-  private const val FALLBACK_WORK_DELAY_MS = 180_000L
+  private const val FALLBACK_WORK_DELAY_MS = 2L * 60_000L
+  private const val INEXACT_GRACE_WINDOW_MS = 75L * 60_000L
 
   const val EXTRA_NOTIFICATION_ACTION = "reels_notif_action"
   const val EXTRA_SURA = "reels_notif_sura"
@@ -59,12 +61,6 @@ object ReelsDailyNotificationManager {
         context,
         Manifest.permission.POST_NOTIFICATIONS
       ) == PackageManager.PERMISSION_GRANTED
-  }
-
-  fun canScheduleExactAlarms(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
-    return alarmManager.canScheduleExactAlarms()
   }
 
   fun computeInitialDelayMillis(
@@ -111,7 +107,11 @@ object ReelsDailyNotificationManager {
     manager.createNotificationChannel(channel)
   }
 
-  fun ensureDailyReminderScheduled(context: Context) {
+  @JvmOverloads
+  fun ensureDailyReminderScheduled(
+    context: Context,
+    nowMs: Long = System.currentTimeMillis()
+  ) {
     val appContext = context.applicationContext
     if (!ReelsPreferences.isDailyNotificationEnabled(appContext)) {
       cancelDailyReminder(appContext)
@@ -123,8 +123,8 @@ object ReelsDailyNotificationManager {
       flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
     )
     val nextTriggerMs = ReelsPreferences.getDailyNotificationNextTriggerMs(appContext)
-    if (existingAlarm == null || nextTriggerMs <= System.currentTimeMillis()) {
-      scheduleDailyReminder(appContext)
+    if (existingAlarm == null || nextTriggerMs <= 0L || nowMs > nextTriggerMs + INEXACT_GRACE_WINDOW_MS) {
+      scheduleDailyReminder(appContext, fromTimeMs = nowMs)
     }
   }
 
@@ -147,7 +147,9 @@ object ReelsDailyNotificationManager {
     ReelsPreferences.setDailyNotificationNextTriggerMs(appContext, triggerAtMillis)
 
     scheduleWakeupAlarm(appContext, triggerAtMillis)
-    scheduleBackupWork(appContext, delayMs + FALLBACK_WORK_DELAY_MS, triggerAtMillis)
+    val backupDelayMs =
+      (triggerAtMillis - System.currentTimeMillis()).coerceAtLeast(1_000L) + FALLBACK_WORK_DELAY_MS
+    scheduleBackupWork(appContext, backupDelayMs, triggerAtMillis)
   }
 
   @SuppressLint("MissingPermission")
@@ -159,27 +161,13 @@ object ReelsDailyNotificationManager {
       flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     ) ?: return
     runCatching { alarmManager.cancel(pendingIntent) }
-    val scheduledExact = if (canScheduleExactAlarms(context)) {
-      runCatching {
-        AlarmManagerCompat.setExactAndAllowWhileIdle(
-          alarmManager,
-          AlarmManager.RTC_WAKEUP,
-          triggerAtMillis,
-          pendingIntent
-        )
-      }.isSuccess
-    } else {
-      false
-    }
-    if (!scheduledExact) {
-      runCatching {
-        AlarmManagerCompat.setAndAllowWhileIdle(
-          alarmManager,
-          AlarmManager.RTC_WAKEUP,
-          triggerAtMillis,
-          pendingIntent
-        )
-      }
+    runCatching {
+      AlarmManagerCompat.setAndAllowWhileIdle(
+        alarmManager,
+        AlarmManager.RTC_WAKEUP,
+        triggerAtMillis,
+        pendingIntent
+      )
     }
   }
 
@@ -216,6 +204,7 @@ object ReelsDailyNotificationManager {
   fun cancelDailyReminder(context: Context) {
     val appContext = context.applicationContext
     ReelsPreferences.setDailyNotificationNextTriggerMs(appContext, 0L)
+    ReelsPreferences.clearDailyNotificationLastHandledMs(appContext)
     val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
     val existing = buildAlarmPendingIntent(
       context = appContext,
@@ -233,7 +222,8 @@ object ReelsDailyNotificationManager {
 
   internal suspend fun executeScheduledReminder(
     context: Context,
-    scheduledTriggerMs: Long
+    scheduledTriggerMs: Long,
+    allowNetworkRefresh: Boolean = false
   ): Boolean {
     val appContext = context.applicationContext
     if (!ReelsPreferences.isDailyNotificationEnabled(appContext)) {
@@ -258,9 +248,9 @@ object ReelsDailyNotificationManager {
       Timber.w(err, "Failed showing scheduled daily verse notification")
     }.getOrDefault(false)
 
-    // Best-effort quick cache refresh for tomorrow's reminder.
+    // Refresh remote feed only in WorkManager (never inside BroadcastReceiver.goAsync()).
     val app = appContext as? ReelsApplication
-    if (app != null) {
+    if (allowNetworkRefresh && posted && app != null) {
       withTimeoutOrNull(3_000L) {
         runCatching { ReelsDailyVerseCatalog.fetchAndCacheFeed(appContext, app.okHttpClient) }
       }
@@ -382,21 +372,53 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     val appContext = context.applicationContext
     val action = intent?.action ?: return
-    if (!ReelsPreferences.isDailyNotificationEnabled(appContext)) {
-      ReelsDailyNotificationManager.cancelDailyReminder(appContext)
+
+    if (action == ReelsKhatmahReminderManager.RECEIVER_ACTION_KHATMAH_REMINDER) {
+      val expectedSlotIndex = intent.getIntExtra(ReelsKhatmahReminderManager.EXTRA_SLOT_INDEX, -1)
+      val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val wakeLock = runCatching {
+        powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videoquran:khatmah_reminder")
+          ?.apply { acquire(10_000L) }
+      }.getOrNull()
+      val pendingResult = goAsync()
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        try {
+          ReelsKhatmahReminderManager.executeScheduledReminder(
+            context = appContext,
+            expectedSlotIndex = expectedSlotIndex
+          )
+        } finally {
+          runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+          pendingResult.finish()
+        }
+      }
       return
     }
 
     if (action == ReelsDailyNotificationManager.RECEIVER_ACTION_DAILY_REMINDER) {
+      if (!ReelsPreferences.isDailyNotificationEnabled(appContext)) {
+        ReelsDailyNotificationManager.cancelDailyReminder(appContext)
+        return
+      }
       val scheduledTriggerMs = intent.getLongExtra(
         ReelsDailyNotificationManager.WORK_EXTRA_TRIGGER_AT_MS,
         0L
       )
+      val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      val wakeLock = runCatching {
+        powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videoquran:daily_reminder")
+          ?.apply { acquire(10_000L) }
+      }.getOrNull()
       val pendingResult = goAsync()
       CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
         try {
-          ReelsDailyNotificationManager.executeScheduledReminder(appContext, scheduledTriggerMs)
+          ReelsDailyNotificationManager.executeScheduledReminder(
+            context = appContext,
+            scheduledTriggerMs = scheduledTriggerMs,
+            allowNetworkRefresh = false
+          )
         } finally {
+          runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
           pendingResult.finish()
         }
       }
@@ -407,9 +429,13 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
       Intent.ACTION_BOOT_COMPLETED,
       Intent.ACTION_MY_PACKAGE_REPLACED,
       Intent.ACTION_TIME_CHANGED,
-      Intent.ACTION_TIMEZONE_CHANGED,
-      AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
-        ReelsDailyNotificationManager.scheduleDailyReminder(appContext)
+      Intent.ACTION_TIMEZONE_CHANGED -> {
+        if (ReelsPreferences.isDailyNotificationEnabled(appContext)) {
+          ReelsDailyNotificationManager.scheduleDailyReminder(appContext)
+        } else {
+          ReelsDailyNotificationManager.cancelDailyReminder(appContext)
+        }
+        ReelsKhatmahReminderManager.ensureScheduled(appContext)
       }
     }
   }
@@ -424,7 +450,11 @@ class ReelsDailyNotificationWorker(
       ReelsDailyNotificationManager.WORK_EXTRA_TRIGGER_AT_MS,
       0L
     )
-    ReelsDailyNotificationManager.executeScheduledReminder(applicationContext, scheduledTriggerMs)
+    ReelsDailyNotificationManager.executeScheduledReminder(
+      context = applicationContext,
+      scheduledTriggerMs = scheduledTriggerMs,
+      allowNetworkRefresh = true
+    )
     return Result.success()
   }
 }

@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
+
+import com.quran.common.search.SearchTextUtil
 import com.quran.data.core.QuranConstants
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
@@ -21,6 +23,7 @@ import com.quran.mobile.translation.model.LocalTranslation
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 data class ReelsSurahInfo(
   val number: Int,
@@ -76,6 +79,7 @@ data class ReelsSurahVersesResult(
 
 object ReelsQuranRepository {
   private const val ARABIC_DB_ASSET = "quran.ar.uthmani.v2.db"
+  private val assetExtractLocks = ConcurrentHashMap<String, Any>()
   private val madaniDataSource = MadaniDataSource()
   val quranInfo = QuranInfo(madaniDataSource)
 
@@ -155,6 +159,28 @@ object ReelsQuranRepository {
         isMakki = isMakki[index],
         arabicName = arabicNames?.getOrElse(index) { "" }.orEmpty()
       )
+    }
+  }
+
+  /**
+   * Matches a Surah against user input while ignoring Unicode diacritics (macrons/underdots/tashkeel),
+   * apostrophes, hyphens, and spaces (e.g., "yasin", "ali imran", "nisa", "36", or "يس").
+   */
+  fun matchesSurahQuery(info: ReelsSurahInfo, rawQuery: String): Boolean {
+    val trimmed = rawQuery.trim()
+    if (trimmed.isEmpty()) return true
+    if (info.number.toString() == trimmed) return true
+
+    val queryIsRtl = SearchTextUtil.isRtl(trimmed)
+    val normQ = SearchTextUtil.asSearchableString(trimmed, queryIsRtl)
+    val compactQ = SearchTextUtil.asCompactSearchableString(trimmed, queryIsRtl)
+    val candidates = listOf(info.name, info.meaningName, info.arabicName)
+    return candidates.any { candidate ->
+      if (candidate.isEmpty()) return@any false
+      val candIsRtl = SearchTextUtil.isRtl(candidate)
+      SearchTextUtil.asSearchableString(candidate, candIsRtl).contains(normQ) ||
+        (compactQ.isNotEmpty() &&
+          SearchTextUtil.asCompactSearchableString(candidate, candIsRtl).contains(compactQ))
     }
   }
 
@@ -247,6 +273,20 @@ object ReelsQuranRepository {
       forceIncludeArabic = forceIncludeArabic,
       forceIncludeTranslation = forceIncludeTranslation
     )
+  }
+
+  fun loadAyahArabicSnippet(context: Context, sura: Int, ayah: Int): String {
+    if (sura !in 1..114) return ""
+    val ayahCount = quranInfo.getNumberOfAyahs(sura).coerceAtLeast(1)
+    val clampedAyah = ayah.coerceIn(1, ayahCount)
+    val result = loadVersesForSuraRanges(
+      context = context,
+      suraRanges = listOf(sura to (clampedAyah..clampedAyah)),
+      catalog = emptyList(),
+      forceIncludeArabic = true,
+      forceIncludeTranslation = false
+    )
+    return result.verses.firstOrNull()?.arabicText?.trim().orEmpty()
   }
 
   fun loadPageVerses(
@@ -569,20 +609,27 @@ object ReelsQuranRepository {
     if (targetFile.exists() && targetFile.length() > 0L) {
       return targetFile
     }
-    val tmpFile = File(dbDir, "$assetName.tmp")
-    try {
-      context.assets.open(assetName).use { input ->
-        FileOutputStream(tmpFile).use { output ->
-          input.copyTo(output)
+    val lock = assetExtractLocks.computeIfAbsent(assetName) { Any() }
+    synchronized(lock) {
+      if (targetFile.exists() && targetFile.length() > 0L) {
+        return targetFile
+      }
+      dbDir.mkdirs()
+      val tmpFile = File.createTempFile("$assetName.", ".tmp", dbDir)
+      try {
+        context.assets.open(assetName).use { input ->
+          FileOutputStream(tmpFile).use { output ->
+            input.copyTo(output)
+          }
         }
+        if (!tmpFile.renameTo(targetFile)) {
+          tmpFile.copyTo(targetFile, overwrite = true)
+        }
+      } finally {
+        tmpFile.delete()
       }
-      if (!tmpFile.renameTo(targetFile)) {
-        tmpFile.copyTo(targetFile, overwrite = true)
-      }
-    } finally {
-      tmpFile.delete()
+      return targetFile
     }
-    return targetFile
   }
 
   internal fun stripBasmallahIfNeeded(sura: Int, ayah: Int, text: String): String =

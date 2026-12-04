@@ -1,8 +1,8 @@
 package com.hisnulmuslimdua.reels
 
 import android.content.Context
-import android.graphics.Typeface
 import androidx.compose.material3.ColorScheme
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -37,7 +37,16 @@ data class ReelsUiPalette(
   val textSecondary: Color,
   val cardStroke: Color,
   val rowDivider: Color,
-  val searchFieldBg: Color
+  val searchFieldBg: Color,
+  val accentFill: Color = emeraldAccent,
+  val onAccentFill: Color = Color.White,
+  val iconNeutral: Color = textSecondary,
+  val sliderTrackActive: Color = accentFill,
+  val sliderThumb: Color = onAccentFill,
+  val activeBorder: Color = emeraldAccent,
+  val sheetTopRim: Color = cardStroke,
+  val pillActionBg: Color = badgeBg,
+  val pillActionBorder: Color = cardStroke
 )
 
 @Immutable
@@ -58,50 +67,109 @@ val LightReelsPalette = ReelsUiPalette(
   background = Color(0xFFF6F4EE),
   toolbarBg = Color(0xFFFDFBF6),
   tabStripBg = Color(0xFF08221B),
-  tabIndicator = Color(0xFFD4A23C),
+  tabIndicator = Color(0xFF0E4A38),
   headerRowBg = Color(0xFFEEEAE0),
   rowSurface = Color(0xFFF6F4EE),
   cardSurface = Color(0xFFFFFFFF),
   surfaceElevated = Color(0xFFF1EDE2),
-  continueBg = Color(0xFFFAF4E4),
-  continueStroke = Color(0x47B88930),
+  continueBg = Color(0xFFEEF4F1),
+  continueStroke = Color(0x330E4A38),
   emeraldDeep = Color(0xFF08221B),
-  emeraldMid = Color(0xFF103B30),
-  emeraldAccent = Color(0xFF0E634B),
-  goldAccent = Color(0xFF9C6D1A),
-  badgeBg = Color(0xFFF3EBDA),
-  badgeText = Color(0xFF704C0B),
+  emeraldMid = Color(0xFF0E3F30),
+  emeraldAccent = Color(0xFF0E4A38),
+  goldAccent = Color(0xFF0E4A38),
+  badgeBg = Color(0xFFE7EFEA),
+  badgeText = Color(0xFF0E4A38),
   textPrimary = Color(0xFF0C1F19),
   textSecondary = Color(0xFF475B53),
-  cardStroke = Color(0x218A6B2E),
-  rowDivider = Color(0x160C1F19),
-  searchFieldBg = Color(0xFFEEEAE0)
+  cardStroke = Color(0x1F0E3F30),
+  rowDivider = Color(0x140C1F19),
+  searchFieldBg = Color(0xFFEEEAE0),
+  accentFill = Color(0xFF0E3F30),
+  onAccentFill = Color.White,
+  iconNeutral = Color(0xFF0E4A38),
+  sliderTrackActive = Color(0xFF0E3F30),
+  sliderThumb = Color(0xFF0E3F30),
+  activeBorder = Color(0xFF0E4A38),
+  sheetTopRim = Color(0x240E3F30),
+  pillActionBg = Color(0xFFE7EFEA),
+  pillActionBorder = Color(0x2E0E3F30)
 )
 
-val DarkReelsPalette = ReelsUiPalette(
+val ObsidianEmeraldDarkPalette = ReelsUiPalette(
   isDark = true,
-  background = Color(0xFF090E0C),
-  toolbarBg = Color(0xFF0C1512),
-  tabStripBg = Color(0xFF0B2A21),
-  tabIndicator = Color(0xFFE0B866),
-  headerRowBg = Color(0xFF111B17),
-  rowSurface = Color(0xFF090E0C),
-  cardSurface = Color(0xFF131D19),
-  surfaceElevated = Color(0xFF1A2722),
-  continueBg = Color(0xFF121F1A),
-  continueStroke = Color(0x4ADAB470),
-  emeraldDeep = Color(0xFF0B2A21),
-  emeraldMid = Color(0xFF134234),
-  emeraldAccent = Color(0xFF34C98E),
-  goldAccent = Color(0xFFE0B866),
-  badgeBg = Color(0xFF1C2924),
-  badgeText = Color(0xFFE0B866),
-  textPrimary = Color(0xFFF1F5F3),
-  textSecondary = Color(0xFF9CB0A8),
-  cardStroke = Color(0xFF23332D),
-  rowDivider = Color(0xFF1B2722),
-  searchFieldBg = Color(0xFF16211D)
+  background = Color(0xFF101212),
+  toolbarBg = Color(0xFF141515),
+  tabStripBg = Color(0xFF0A241B),
+  tabIndicator = Color(0xFFECECEC),
+  headerRowBg = Color(0xFF151616),
+  rowSurface = Color(0xFF101212),
+  cardSurface = Color(0xFF1A1B1B),
+  surfaceElevated = Color(0xFF232425),
+  continueBg = Color(0xFF1A1C1B),
+  continueStroke = Color(0xFF2D2E30),
+  emeraldDeep = Color(0xFF0A2A20),
+  emeraldMid = Color(0xFF0E4738),
+  emeraldAccent = Color(0xFFECECEC),
+  goldAccent = Color(0xFFE4E5E5),
+  badgeBg = Color(0xFF242626),
+  badgeText = Color(0xFFD4D7D6),
+  textPrimary = Color(0xFFECECEC),
+  textSecondary = Color(0xFFA0A5A3),
+  cardStroke = Color(0xFF2E3032),
+  rowDivider = Color(0xFF232526),
+  searchFieldBg = Color(0xFF1F2021),
+  accentFill = Color(0xFF0E5A47),
+  onAccentFill = Color(0xFFF4F7F6),
+  iconNeutral = Color(0xFFB3B8B6),
+  sliderTrackActive = Color(0xFF146B55),
+  sliderThumb = Color(0xFFF4F7F6),
+  activeBorder = Color(0xFF1C755E),
+  sheetTopRim = Color(0xFF3A3D40),
+  pillActionBg = Color(0xFF2B2E30),
+  pillActionBorder = Color(0xFF3E4245)
 )
+
+val SmokedEspressoDarkPalette = ReelsUiPalette(
+  isDark = true,
+  background = Color(0xFF110F0D),
+  toolbarBg = Color(0xFF151310),
+  tabStripBg = Color(0xFF0A241B),
+  tabIndicator = Color(0xFFF2EFE9),
+  headerRowBg = Color(0xFF161411),
+  rowSurface = Color(0xFF110F0D),
+  cardSurface = Color(0xFF191614),
+  surfaceElevated = Color(0xFF221F1C),
+  continueBg = Color(0xFF1B1F1B),
+  continueStroke = Color(0xFF2E433B),
+  emeraldDeep = Color(0xFF0A241B),
+  emeraldMid = Color(0xFF113A2D),
+  emeraldAccent = Color(0xFFF2EFE9),
+  goldAccent = Color(0xFFEAE5DC),
+  badgeBg = Color(0xFF24211D),
+  badgeText = Color(0xFFDBD5CB),
+  textPrimary = Color(0xFFF2EFE9),
+  textSecondary = Color(0xFFA6A096),
+  cardStroke = Color(0xFF332E29),
+  rowDivider = Color(0xFF23201D),
+  searchFieldBg = Color(0xFF1D1A17),
+  accentFill = Color(0xFF0E5A47),
+  onAccentFill = Color(0xFFF5F2EC),
+  iconNeutral = Color(0xFFB8B2A8),
+  sliderTrackActive = Color(0xFF146B55),
+  sliderThumb = Color(0xFFF5F2EC),
+  activeBorder = Color(0xFF1C755E),
+  sheetTopRim = Color(0xFF423C36),
+  pillActionBg = Color(0xFF2D2824),
+  pillActionBorder = Color(0xFF423B35)
+)
+
+val DarkReelsPalette = ObsidianEmeraldDarkPalette
+
+fun resolveDarkReelsPalette(darkStyle: Int): ReelsUiPalette = when (darkStyle) {
+  ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO -> SmokedEspressoDarkPalette
+  else -> ObsidianEmeraldDarkPalette
+}
 
 val LocalReelsPalette = staticCompositionLocalOf { LightReelsPalette }
 
@@ -109,7 +177,9 @@ fun resolveReelsColorScheme(palette: ReelsUiPalette): ColorScheme {
   return if (palette.isDark) {
     darkColorScheme(
       primary = palette.emeraldAccent,
-      onPrimary = Color(0xFF062018),
+      onPrimary = Color(0xFF0D231C),
+      primaryContainer = palette.accentFill,
+      onPrimaryContainer = palette.onAccentFill,
       secondary = palette.goldAccent,
       background = palette.background,
       onBackground = palette.textPrimary,
@@ -135,19 +205,38 @@ fun resolveReelsColorScheme(palette: ReelsUiPalette): ColorScheme {
   }
 }
 
-fun resolveReaderChromeColors(readingTheme: Int): ReaderChromeColors {
+fun resolveReaderChromeColors(
+  readingTheme: Int,
+  darkStyle: Int = ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD
+): ReaderChromeColors {
   return when (readingTheme) {
-    TranslationViewStyleSettings.THEME_NIGHT -> ReaderChromeColors(
-      canvasBg = Color(0xFF101010),
-      topBarBg = Color(0xFF0A1A14),
-      bottomBarBg = Color(0xFF181818),
-      onBarText = Color(0xFFECECEC),
-      onBarSecondary = Color(0xFFA5B8B3),
-      barBorder = Color(0xFF262626),
-      accent = Color(0xFF80CBC4),
-      chipBg = Color(0xFF1E1E1E),
-      isDarkCanvas = true
-    )
+    TranslationViewStyleSettings.THEME_NIGHT -> {
+      if (darkStyle == ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO) {
+        ReaderChromeColors(
+          canvasBg = Color(0xFF110F0D),
+          topBarBg = Color(0xFF151310),
+          bottomBarBg = Color(0xFF181614),
+          onBarText = Color(0xFFF2EFE9),
+          onBarSecondary = Color(0xFFA6A096),
+          barBorder = Color(0xFF2E2A26),
+          accent = Color(0xFFF2EFE9),
+          chipBg = Color(0xFF211E1B),
+          isDarkCanvas = true
+        )
+      } else {
+        ReaderChromeColors(
+          canvasBg = Color(0xFF101212),
+          topBarBg = Color(0xFF141515),
+          bottomBarBg = Color(0xFF1A1B1B),
+          onBarText = Color(0xFFECECEC),
+          onBarSecondary = Color(0xFFA0A5A3),
+          barBorder = Color(0xFF2C2E30),
+          accent = Color(0xFFECECEC),
+          chipBg = Color(0xFF232425),
+          isDarkCanvas = true
+        )
+      }
+    }
     TranslationViewStyleSettings.THEME_SLATE -> ReaderChromeColors(
       canvasBg = Color(0xFF1E242B),
       topBarBg = Color(0xFF192027),
@@ -196,17 +285,17 @@ fun resolveReaderChromeColors(readingTheme: Int): ReaderChromeColors {
 }
 
 object ReelsComposeFonts {
-  private val cache = mutableMapOf<String, FontFamily>()
+  private val cache = ConcurrentHashMap<String, FontFamily>()
 
   fun arabicFontFamily(
     context: Context,
     assetName: String = TranslationViewStyleSettings.FONT_HAFS_BOLD
   ): FontFamily {
     if (assetName == TranslationViewStyleSettings.FONT_SYSTEM) return FontFamily.Default
-    return cache.getOrPut(assetName) {
+    val assets = (context.applicationContext ?: context).assets
+    return cache.computeIfAbsent(assetName) {
       runCatching {
-        Typeface.createFromAsset(context.assets, assetName)
-        FontFamily(Font(path = assetName, assetManager = context.assets))
+        FontFamily(Font(path = assetName, assetManager = assets))
       }.getOrElse { FontFamily.Default }
     }
   }
@@ -215,9 +304,10 @@ object ReelsComposeFonts {
 @Composable
 fun ReelsAppTheme(
   darkTheme: Boolean,
+  darkStyle: Int = ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD,
   content: @Composable () -> Unit
 ) {
-  val palette = if (darkTheme) DarkReelsPalette else LightReelsPalette
+  val palette = if (darkTheme) resolveDarkReelsPalette(darkStyle) else LightReelsPalette
   androidx.compose.runtime.CompositionLocalProvider(LocalReelsPalette provides palette) {
     MaterialTheme(
       colorScheme = resolveReelsColorScheme(palette),

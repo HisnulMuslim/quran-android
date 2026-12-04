@@ -62,6 +62,10 @@ class ReelsApplication : Application(), ShareStudioHost, TranslationViewHost {
         ReelsAnalytics.logVideoExportEvent(this@ReelsApplication, event)
       }
     }
+    playbackScope.launch(Dispatchers.IO) {
+      ReelsKhatmahStore.reloadFromPrefs(this@ReelsApplication)
+      ReelsKhatmahReminderManager.ensureScheduled(this@ReelsApplication)
+    }
     if (BuildConfig.DEBUG && Timber.treeCount == 0) {
       Timber.plant(Timber.DebugTree())
     }

@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -25,9 +26,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -52,9 +56,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
@@ -72,7 +79,10 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -97,23 +107,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -139,6 +157,44 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal enum class SilentFocusTapAction {
+  REVEAL_HIFZ,
+  PREVIOUS_AYAH,
+  NEXT_AYAH
+}
+
+internal fun resolveSilentFocusTapAction(
+  tapX: Float,
+  stageWidthPx: Float,
+  hifzBlurActive: Boolean,
+  isHifzRevealed: Boolean
+): SilentFocusTapAction {
+  if (hifzBlurActive && !isHifzRevealed) return SilentFocusTapAction.REVEAL_HIFZ
+  if (stageWidthPx > 0f && tapX < stageWidthPx * 0.28f) return SilentFocusTapAction.PREVIOUS_AYAH
+  return SilentFocusTapAction.NEXT_AYAH
+}
+
+internal enum class VideoCanvasDoubleTapAction {
+  PREVIOUS_AYAH,
+  TOGGLE_PLAY_PAUSE,
+  NEXT_AYAH,
+  NONE
+}
+
+internal fun resolveVideoCanvasDoubleTapAction(
+  tapX: Float,
+  stageWidthPx: Float,
+  isSilentFocusMode: Boolean
+): VideoCanvasDoubleTapAction {
+  if (stageWidthPx <= 0f) return VideoCanvasDoubleTapAction.NONE
+  return when {
+    tapX < stageWidthPx * 0.30f -> VideoCanvasDoubleTapAction.PREVIOUS_AYAH
+    tapX > stageWidthPx * 0.70f -> VideoCanvasDoubleTapAction.NEXT_AYAH
+    !isSilentFocusMode -> VideoCanvasDoubleTapAction.TOGGLE_PLAY_PAUSE
+    else -> VideoCanvasDoubleTapAction.NONE
+  }
+}
 
 internal data class VideoStageTypography(
   val arabicSp: Int,
@@ -352,11 +408,23 @@ fun ReelsVideoModeStage(
   onNext: () -> Unit,
   onCycleRepeat: () -> Unit,
   onCycleSleepTimer: () -> Unit,
+  onSkipRecitePause: () -> Unit = {},
+  isBookmarked: Boolean = false,
+  onOpenBookmarkSheet: () -> Unit = {},
   onExportClip: () -> Unit,
-  onExit: () -> Unit
+  onExit: () -> Unit,
+  isSilentFocusMode: Boolean = false,
+  isHifzBlurEnabled: Boolean = false,
+  silentSessionTapCount: Int = 1,
+  currentMushafPage: Int = 1,
+  activeKhatmahBlock: KhatmahBlock? = null,
+  onSetSilentFocusMode: (Boolean) -> Unit = {},
+  onToggleHifzBlur: () -> Unit = {},
+  onMarkKhatmahBlockDone: (KhatmahBlock) -> Unit = {}
 ) {
   val context = LocalContext.current
   val view = LocalView.current
+  val haptic = LocalHapticFeedback.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
   var isFullscreen by remember { mutableStateOf(false) }
@@ -376,8 +444,8 @@ fun ReelsVideoModeStage(
 
   val isPlaying = playbackState.phase == ReelsPlaybackPhase.PLAYING
   val window = (context as? Activity)?.window
-  DisposableEffect(window, isPlaying, isLifecycleResumed) {
-    if (isPlaying && isLifecycleResumed) {
+  DisposableEffect(window, isPlaying, isSilentFocusMode, isLifecycleResumed) {
+    if ((isPlaying || isSilentFocusMode) && isLifecycleResumed) {
       window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     onDispose {
@@ -592,8 +660,36 @@ fun ReelsVideoModeStage(
     // 3. Foreground HUD & Synchronized Verse Canvas
     val latestArabicTextSizeSp by rememberUpdatedState(arabicTextSizeSp)
     val latestOnSetArabicTextSizeSp by rememberUpdatedState(onSetArabicTextSizeSp)
-    var savedZoomSpBeforeDefault by remember { mutableStateOf<Int?>(null) }
+    val latestSilentMode by rememberUpdatedState(isSilentFocusMode)
+    var showAppearancePopover by remember { mutableStateOf(false) }
+    LaunchedEffect(isFullscreen, isSilentFocusMode) {
+      if (isFullscreen || !isSilentFocusMode) {
+        showAppearancePopover = false
+      }
+    }
+    var isHifzRevealed by remember(surah.number, displayAyah, isSilentFocusMode, isHifzBlurEnabled) {
+      mutableStateOf(!(isSilentFocusMode && isHifzBlurEnabled))
+    }
+    val latestShowAppearance by rememberUpdatedState(showAppearancePopover)
+    val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnTogglePauseResume by rememberUpdatedState(onTogglePauseResume)
     var isPinchingNow by remember { mutableStateOf(false) }
+    val stageTopPadding by animateDpAsState(
+      targetValue = if (isFullscreen) 52.dp else 96.dp,
+      animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+      label = "stage_top_padding"
+    )
+    val stageBottomPadding by animateDpAsState(
+      targetValue = when {
+        isFullscreen && isSilentFocusMode -> 96.dp
+        isFullscreen -> 36.dp
+        isSilentFocusMode -> 104.dp
+        else -> 156.dp
+      },
+      animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+      label = "stage_bottom_padding"
+    )
     Box(modifier = Modifier.fillMaxSize()) {
       // Center stage stays fixed behind overlaid bars so toggling fullscreen never jumps the verse vertically
       Box(
@@ -635,7 +731,6 @@ fun ReelsVideoModeStage(
                     )
                     if (targetSp != lastDispatchedSp) {
                       lastDispatchedSp = targetSp
-                      savedZoomSpBeforeDefault = null
                       latestOnSetArabicTextSizeSp(targetSp)
                     }
                   }
@@ -651,21 +746,68 @@ fun ReelsVideoModeStage(
             }
           }
           .pointerInput(Unit) {
+            var totalHorizontalDrag = 0f
+            val swipeThresholdPx = 72.dp.toPx()
+            detectHorizontalDragGestures(
+              onDragStart = { totalHorizontalDrag = 0f },
+              onDragCancel = { totalHorizontalDrag = 0f },
+              onDragEnd = {
+                if (totalHorizontalDrag <= -swipeThresholdPx) {
+                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  latestOnNext()
+                } else if (totalHorizontalDrag >= swipeThresholdPx) {
+                  haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  latestOnPrevious()
+                }
+                totalHorizontalDrag = 0f
+              },
+              onHorizontalDrag = { _, dragAmount ->
+                totalHorizontalDrag += dragAmount
+              }
+            )
+          }
+          .pointerInput(Unit) {
             detectTapGestures(
-              onTap = { isFullscreen = !isFullscreen },
-              onDoubleTap = {
-                val (nextSp, nextSavedZoom) = resolveDoubleTapVideoArabicSize(
-                  currentSp = latestArabicTextSizeSp,
-                  savedZoomSp = savedZoomSpBeforeDefault
-                )
-                savedZoomSpBeforeDefault = nextSavedZoom
-                latestOnSetArabicTextSizeSp(nextSp)
+              onTap = {
+                if (latestShowAppearance) {
+                  showAppearancePopover = false
+                } else {
+                  isFullscreen = !isFullscreen
+                }
+              },
+              onDoubleTap = { offset ->
+                when (
+                  resolveVideoCanvasDoubleTapAction(
+                    tapX = offset.x,
+                    stageWidthPx = size.width.toFloat(),
+                    isSilentFocusMode = latestSilentMode
+                  )
+                ) {
+                  VideoCanvasDoubleTapAction.PREVIOUS_AYAH -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnPrevious()
+                  }
+                  VideoCanvasDoubleTapAction.NEXT_AYAH -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnNext()
+                  }
+                  VideoCanvasDoubleTapAction.TOGGLE_PLAY_PAUSE -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnTogglePauseResume()
+                  }
+                  VideoCanvasDoubleTapAction.NONE -> Unit
+                }
               }
             )
           }
           .statusBarsPadding()
           .navigationBarsPadding()
-          .padding(top = 68.dp, bottom = 148.dp, start = 24.dp, end = 24.dp),
+          .padding(
+            top = stageTopPadding,
+            bottom = stageBottomPadding,
+            start = 24.dp,
+            end = 24.dp
+          ),
         contentAlignment = Alignment.Center
       ) {
         val currentSlotKey = VideoAyahSlotKey(surah.number, displayAyah)
@@ -817,6 +959,10 @@ fun ReelsVideoModeStage(
                 strokeWidth = 2.dp
               )
             } else {
+              val isHiddenForHifz = isSilentFocusMode &&
+                isHifzBlurEnabled &&
+                !isHifzRevealed &&
+                slotKey == currentSlotKey
               val animatedArabicSp by animateFloatAsState(
                 targetValue = stageTypography.arabicSp.toFloat(),
                 animationSpec = if (isPinchingNow) {
@@ -826,6 +972,38 @@ fun ReelsVideoModeStage(
                 },
                 label = "video_arabic_zoom_sp"
               )
+              if (isHiddenForHifz) {
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = Color(0xFF0E5A47).copy(alpha = 0.85f),
+                  border = BorderStroke(1.dp, Color(0xFF80CBC4).copy(alpha = 0.65f)),
+                  modifier = Modifier
+                    .padding(bottom = 14.dp)
+                    .clickable {
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      isHifzRevealed = true
+                    }
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Visibility,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                      text = stringResource(R.string.reels_focus_hifz_reveal_hint),
+                      color = Color.White,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                  }
+                }
+              }
               Text(
                 text = slotRender.highlightResult.annotatedText,
                 fontFamily = arabicFont,
@@ -841,11 +1019,23 @@ fun ReelsVideoModeStage(
                     blurRadius = 8f
                   )
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .then(
+                    if (isHiddenForHifz) {
+                      Modifier.blur(12.dp).alpha(0.14f)
+                    } else {
+                      Modifier
+                    }
+                  )
               )
             }
 
             if (showTranslation && slotRender.cleanTranslation.isNotBlank()) {
+              val isTransHiddenForHifz = isSilentFocusMode &&
+                isHifzBlurEnabled &&
+                !isHifzRevealed &&
+                slotKey == currentSlotKey
               Spacer(modifier = Modifier.height(16.dp))
               Text(
                 text = slotRender.cleanTranslation,
@@ -863,6 +1053,13 @@ fun ReelsVideoModeStage(
                 modifier = Modifier
                   .fillMaxWidth()
                   .padding(horizontal = 6.dp)
+                  .then(
+                    if (isTransHiddenForHifz) {
+                      Modifier.blur(10.dp).alpha(0.12f)
+                    } else {
+                      Modifier
+                    }
+                  )
               )
             }
           }
@@ -877,18 +1074,27 @@ fun ReelsVideoModeStage(
           .align(Alignment.TopCenter)
           .fillMaxWidth()
       ) {
-        VideoModeTopBar(
-          surah = surah,
-          displayAyah = displayAyah,
-          hasTranslationPack = hasTranslationPack,
-          showTranslation = showTranslation,
-          isLoadingBackdrop = isLoadingVideoBackdrop,
-          onExit = onExit,
-          onOpenSurahPicker = onOpenSurahPicker,
-          onToggleShowTranslation = onToggleShowTranslation,
-          onToggleFullscreen = { isFullscreen = true },
-          onExportClip = onExportClip
-        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+          VideoModeTopBar(
+            surah = surah,
+            displayAyah = displayAyah,
+            currentMushafPage = currentMushafPage,
+            hasTranslationPack = hasTranslationPack,
+            showTranslation = showTranslation,
+            isLoadingBackdrop = isLoadingVideoBackdrop,
+            isBookmarked = isBookmarked,
+            onExit = onExit,
+            onOpenSurahPicker = onOpenSurahPicker,
+            onToggleShowTranslation = onToggleShowTranslation,
+            onOpenBookmarkSheet = onOpenBookmarkSheet,
+            onToggleFullscreen = { isFullscreen = true },
+            onExportClip = onExportClip
+          )
+          SilentFocusTopUtilityStrip(
+            isSilentFocusMode = isSilentFocusMode,
+            onSetSilentFocusMode = onSetSilentFocusMode
+          )
+        }
       }
 
       AnimatedVisibility(
@@ -899,28 +1105,73 @@ fun ReelsVideoModeStage(
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
       ) {
-        VideoModeTransportDock(
-          surah = surah,
-          prevSurah = prevSurah,
-          nextSurah = nextSurah,
-          displayAyah = displayAyah,
-          playbackState = playbackState,
-          activeQariName = activeQariName,
-          qariSupportsWordSync = qariSupportsWordSync,
-          wordHighlightEnabled = wordHighlightEnabled,
-          activeTranslationLabel = activeTranslationLabel,
-          hasTranslationPack = hasTranslationPack,
-          arabicTextSizeSp = arabicTextSizeSp,
-          onOpenTranslations = onOpenTranslations,
-          onOpenBackdropPicker = { showBackdropSheet = true },
-          onAdjustTextSizeDelta = onAdjustTextSizeDelta,
-          onOpenReciterPicker = onOpenReciterPicker,
-          onPrevious = onPrevious,
-          onTogglePauseResume = onTogglePauseResume,
-          onNext = onNext,
-          onCycleRepeat = onCycleRepeat,
-          onCycleSleepTimer = onCycleSleepTimer
-        )
+        if (isSilentFocusMode) {
+          SilentFocusTasbihDock(
+            surah = surah,
+            prevSurah = prevSurah,
+            nextSurah = nextSurah,
+            displayAyah = displayAyah,
+            currentMushafPage = currentMushafPage,
+            activeKhatmahBlock = activeKhatmahBlock,
+            isHifzBlurEnabled = isHifzBlurEnabled,
+            isHifzAwaitingReveal = isHifzBlurEnabled && !isHifzRevealed,
+            showAppearancePopover = showAppearancePopover,
+            activeTranslationLabel = activeTranslationLabel,
+            hasTranslationPack = hasTranslationPack,
+            arabicTextSizeSp = arabicTextSizeSp,
+            onToggleAppearancePopover = { showAppearancePopover = !showAppearancePopover },
+            onOpenTranslations = {
+              showAppearancePopover = false
+              onOpenTranslations()
+            },
+            onOpenBackdropPicker = {
+              showAppearancePopover = false
+              showBackdropSheet = true
+            },
+            onAdjustTextSizeDelta = onAdjustTextSizeDelta,
+            onPrevious = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onPrevious()
+            },
+            onNextOrReveal = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              if (isHifzBlurEnabled && !isHifzRevealed) {
+                isHifzRevealed = true
+              } else {
+                onNext()
+              }
+            },
+            onToggleHifzBlur = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onToggleHifzBlur()
+            },
+            onMarkKhatmahBlockDone = onMarkKhatmahBlockDone
+          )
+        } else {
+          VideoModeTransportDock(
+            surah = surah,
+            prevSurah = prevSurah,
+            nextSurah = nextSurah,
+            displayAyah = displayAyah,
+            playbackState = playbackState,
+            activeQariName = activeQariName,
+            qariSupportsWordSync = qariSupportsWordSync,
+            wordHighlightEnabled = wordHighlightEnabled,
+            activeTranslationLabel = activeTranslationLabel,
+            hasTranslationPack = hasTranslationPack,
+            arabicTextSizeSp = arabicTextSizeSp,
+            onOpenTranslations = onOpenTranslations,
+            onOpenBackdropPicker = { showBackdropSheet = true },
+            onAdjustTextSizeDelta = onAdjustTextSizeDelta,
+            onOpenReciterPicker = onOpenReciterPicker,
+            onPrevious = onPrevious,
+            onTogglePauseResume = onTogglePauseResume,
+            onNext = onNext,
+            onCycleRepeat = onCycleRepeat,
+            onCycleSleepTimer = onCycleSleepTimer,
+            onSkipRecitePause = onSkipRecitePause
+          )
+        }
       }
 
       AnimatedVisibility(
@@ -928,15 +1179,109 @@ fun ReelsVideoModeStage(
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(140)),
         modifier = Modifier
-          .align(Alignment.TopEnd)
+          .align(Alignment.TopCenter)
+          .fillMaxWidth()
           .statusBarsPadding()
-          .padding(top = 12.dp, end = 12.dp)
+          .padding(horizontal = 16.dp, vertical = 10.dp)
       ) {
-        VideoModeCircleAction(
-          icon = Icons.Filled.FullscreenExit,
-          desc = stringResource(R.string.reels_video_mode_fullscreen_exit),
-          onClick = { isFullscreen = false }
-        )
+        val pageLabel = if (currentMushafPage in 1..ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES) {
+          " · p. $currentMushafPage"
+        } else {
+          ""
+        }
+        val hudTitle = if (isSilentFocusMode) {
+          "${surah.name}$pageLabel"
+        } else {
+          "${surah.name} · $displayAyah / ${surah.ayahCount}$pageLabel"
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = hudTitle,
+            color = Color.White.copy(alpha = 0.66f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 12.dp)
+          )
+          VideoModeCircleAction(
+            icon = Icons.Filled.FullscreenExit,
+            desc = stringResource(R.string.reels_video_mode_fullscreen_exit),
+            onClick = { isFullscreen = false },
+            containerColor = Color.Black.copy(alpha = 0.34f),
+            borderColor = Color.White.copy(alpha = 0.18f),
+            iconTint = Color.White.copy(alpha = 0.80f)
+          )
+        }
+      }
+
+      AnimatedVisibility(
+        visible = isFullscreen,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140)),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+      ) {
+        val fullFraction = (displayAyah.toFloat() / surah.ayahCount.coerceAtLeast(1).toFloat())
+          .coerceIn(0f, 1f)
+        if (isSilentFocusMode) {
+          val awaitingReveal = isHifzBlurEnabled && !isHifzRevealed
+          val canAdvance = awaitingReveal || displayAyah < surah.ayahCount || nextSurah != null
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(bottom = 18.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            TasbihAyahRingButton(
+              sizeDp = 60.dp,
+              displayAyah = displayAyah,
+              totalAyahs = surah.ayahCount,
+              isHifzAwaitingReveal = awaitingReveal,
+              enabled = canAdvance,
+              fillAlpha = 0.44f,
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (awaitingReveal) {
+                  isHifzRevealed = true
+                } else {
+                  onNext()
+                }
+              }
+            )
+          }
+        } else {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 24.dp, vertical = 14.dp)
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.16f))
+            ) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth(fullFraction)
+                  .height(2.5.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .background(Color(0xFF25A180).copy(alpha = 0.78f))
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -963,12 +1308,15 @@ fun ReelsVideoModeStage(
 private fun VideoModeTopBar(
   surah: ReelsSurahInfo,
   displayAyah: Int,
+  currentMushafPage: Int = 0,
   hasTranslationPack: Boolean,
   showTranslation: Boolean,
   isLoadingBackdrop: Boolean,
+  isBookmarked: Boolean,
   onExit: () -> Unit,
   onOpenSurahPicker: () -> Unit,
   onToggleShowTranslation: () -> Unit,
+  onOpenBookmarkSheet: () -> Unit,
   onToggleFullscreen: () -> Unit,
   onExportClip: () -> Unit
 ) {
@@ -976,9 +1324,9 @@ private fun VideoModeTopBar(
     modifier = Modifier
       .fillMaxWidth()
       .statusBarsPadding()
-      .padding(horizontal = 10.dp, vertical = 8.dp),
+      .padding(horizontal = 8.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp)
+    horizontalArrangement = Arrangement.spacedBy(4.dp)
   ) {
     VideoModeCircleAction(
       icon = Icons.Filled.Close,
@@ -992,11 +1340,11 @@ private fun VideoModeTopBar(
       border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
       modifier = Modifier
         .weight(1f)
-        .heightIn(min = 44.dp)
+        .heightIn(min = 38.dp)
         .clickable(onClick = onOpenSurahPicker)
     ) {
       Row(
-        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
@@ -1017,7 +1365,12 @@ private fun VideoModeTopBar(
             text = if (isLoadingBackdrop) {
               stringResource(R.string.reels_video_mode_downloading_backdrop)
             } else {
-              stringResource(R.string.reels_video_mode_ayah_progress, displayAyah, surah.ayahCount)
+              val progressText = stringResource(R.string.reels_video_mode_ayah_progress, displayAyah, surah.ayahCount)
+              if (currentMushafPage in 1..ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES) {
+                "$progressText · p. $currentMushafPage"
+              } else {
+                progressText
+              }
             },
             color = Color(0xFFEBD08A),
             fontSize = 10.sp,
@@ -1058,6 +1411,15 @@ private fun VideoModeTopBar(
     }
 
     VideoModeCircleAction(
+      icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+      desc = stringResource(R.string.reels_saved_tags_entry),
+      onClick = onOpenBookmarkSheet,
+      containerColor = if (isBookmarked) Color(0xFF7A5A16).copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.45f),
+      borderColor = if (isBookmarked) Color(0xFFEBD08A).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.24f),
+      iconTint = if (isBookmarked) Color(0xFFEBD08A) else Color.White.copy(alpha = 0.92f)
+    )
+
+    VideoModeCircleAction(
       icon = Icons.Filled.Fullscreen,
       desc = stringResource(R.string.reels_video_mode_fullscreen),
       onClick = onToggleFullscreen,
@@ -1089,7 +1451,7 @@ private fun VideoModeCircleAction(
     color = containerColor,
     border = BorderStroke(0.8.dp, borderColor),
     modifier = Modifier
-      .size(44.dp)
+      .size(38.dp)
       .clickable(onClick = onClick)
   ) {
     Box(contentAlignment = Alignment.Center) {
@@ -1097,7 +1459,7 @@ private fun VideoModeCircleAction(
         imageVector = icon,
         contentDescription = desc,
         tint = iconTint,
-        modifier = Modifier.size(20.dp)
+        modifier = Modifier.size(18.dp)
       )
     }
   }
@@ -1143,12 +1505,18 @@ private fun VideoModeTransportDock(
   onTogglePauseResume: () -> Unit,
   onNext: () -> Unit,
   onCycleRepeat: () -> Unit,
-  onCycleSleepTimer: () -> Unit
+  onCycleSleepTimer: () -> Unit,
+  onSkipRecitePause: () -> Unit
 ) {
   val isLoading = playbackState.phase == ReelsPlaybackPhase.LOADING
   val isPlaying = playbackState.phase == ReelsPlaybackPhase.PLAYING
   val showLoadingBanner = rememberAudioLoadingBannerVisible(playbackState)
-  val repeatBadge = ReelsAudioControls.formatRepeatBadge(playbackState.repeatCount)
+  val repeatBadge = ReelsAudioControls.formatLearningRepeatBadge(
+    ayahPlayCount = playbackState.ayahPlayCount,
+    rangePlayCount = playbackState.rangePlayCount,
+    pauseMode = playbackState.pauseMode,
+    playbackSpeed = playbackState.playbackSpeed
+  ).ifEmpty { ReelsAudioControls.formatRepeatBadge(playbackState.repeatCount) }
   val sleepBadge = ReelsAudioControls.formatSleepBadge(
     remainingSeconds = playbackState.sleepRemainingSeconds,
     presetMinutes = playbackState.sleepTimerMinutes
@@ -1224,7 +1592,107 @@ private fun VideoModeTransportDock(
         }
       }
 
-      // Row 1: Primary Playback Transport Controls
+      // Row 1: Optional Active Hifz Summary + Recite-Pause Countdown
+      val hasSpeedCustom = kotlin.math.abs(playbackState.playbackSpeed - 1.0f) >= 0.05f
+      val ayahSummaryVal = if (playbackState.isActive && playbackState.ayahPlayCount > 1) {
+        "${playbackState.currentAyahPlayIndex.coerceIn(1, playbackState.ayahPlayCount)}/${playbackState.ayahPlayCount}"
+      } else {
+        ReelsAudioControls.formatLearningCount(playbackState.ayahPlayCount)
+      }
+      val rangeSummaryVal = if (playbackState.isActive && playbackState.rangePlayCount > 1) {
+        "${playbackState.currentRangePlayIndex.coerceIn(1, playbackState.rangePlayCount)}/${playbackState.rangePlayCount}"
+      } else {
+        ReelsAudioControls.formatLearningCount(playbackState.rangePlayCount)
+      }
+      val ayahSummaryStr = if (playbackState.ayahPlayCount != 1) {
+        stringResource(R.string.reels_learning_summary_ayah, ayahSummaryVal)
+      } else {
+        ""
+      }
+      val rangeSummaryStr = if (playbackState.rangePlayCount != 1) {
+        stringResource(R.string.reels_learning_summary_range, rangeSummaryVal)
+      } else {
+        ""
+      }
+      val pauseSummaryStr = when (playbackState.pauseMode) {
+        RepeatPauseMode.SECONDS_2 -> stringResource(R.string.reels_learning_summary_pause_2s)
+        RepeatPauseMode.SECONDS_5 -> stringResource(R.string.reels_learning_summary_pause_5s)
+        RepeatPauseMode.MATCH_AYAH -> stringResource(R.string.reels_learning_pause_match)
+        RepeatPauseMode.OFF -> ""
+      }
+      val learningParts = buildList {
+        if (!playbackState.isContinuous) {
+          add("${playbackState.rangeStartAyah}–${playbackState.rangeEndAyah}")
+        }
+        if (ayahSummaryStr.isNotEmpty()) {
+          add(ayahSummaryStr)
+        }
+        if (rangeSummaryStr.isNotEmpty()) {
+          add(rangeSummaryStr)
+        }
+        if (pauseSummaryStr.isNotEmpty()) {
+          add(pauseSummaryStr)
+        }
+        if (hasSpeedCustom) {
+          add(ReelsAudioControls.formatPlaybackSpeedLabel(playbackState.playbackSpeed))
+        }
+      }
+      val learningSummary = learningParts.joinToString(" · ")
+      val reciteRemainingMs = playbackState.recitePauseRemainingMs
+      val showReciteCountdown = reciteRemainingMs != null && reciteRemainingMs > 0L
+      AnimatedVisibility(visible = learningSummary.isNotEmpty() || showReciteCountdown) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          if (learningSummary.isNotEmpty()) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color(0xFF197A5E).copy(alpha = 0.24f),
+              border = BorderStroke(0.75.dp, Color(0xFFEBD08A).copy(alpha = 0.48f)),
+              modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onCycleRepeat)
+            ) {
+              Text(
+                text = learningSummary,
+                color = Color(0xFFEBD08A),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+              )
+            }
+          }
+          if (showReciteCountdown) {
+            val secs = (((reciteRemainingMs ?: 0L) + 999L) / 1000L).toInt().coerceAtLeast(1)
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color(0xFF7A5A16).copy(alpha = 0.85f),
+              border = BorderStroke(0.75.dp, Color(0xFFEBD08A).copy(alpha = 0.85f)),
+              modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onSkipRecitePause)
+            ) {
+              Text(
+                text = stringResource(R.string.reels_learning_recite_countdown, secs),
+                color = Color.White,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+              )
+            }
+          }
+        }
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1335,6 +1803,365 @@ private fun VideoModeTransportDock(
           onAdjustTextSizeDelta = onAdjustTextSizeDelta,
           modifier = Modifier.weight(1.15f)
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SilentFocusTopUtilityStrip(
+  isSilentFocusMode: Boolean,
+  onSetSilentFocusMode: (Boolean) -> Unit
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 12.dp, vertical = 2.dp),
+    horizontalArrangement = Arrangement.Center,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = Color.Black.copy(alpha = 0.50f),
+      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+    ) {
+      Row(
+        modifier = Modifier.padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+      ) {
+        val modes = listOf(
+          Triple(true, R.string.reels_focus_mode_silent, Icons.AutoMirrored.Filled.VolumeOff),
+          Triple(false, R.string.reels_focus_mode_audio, Icons.AutoMirrored.Filled.VolumeUp)
+        )
+        modes.forEach { (silentOption, labelRes, modeIcon) ->
+          val selected = isSilentFocusMode == silentOption
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (selected) Color(0xFF0E5A47) else Color.Transparent,
+            modifier = Modifier
+              .clip(RoundedCornerShape(999.dp))
+              .clickable {
+                if (!selected) {
+                  onSetSilentFocusMode(silentOption)
+                }
+              }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Icon(
+                imageVector = modeIcon,
+                contentDescription = null,
+                tint = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(13.dp)
+              )
+              Text(
+                text = stringResource(labelRes),
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TasbihAyahRingButton(
+  sizeDp: androidx.compose.ui.unit.Dp,
+  displayAyah: Int,
+  totalAyahs: Int,
+  isHifzAwaitingReveal: Boolean,
+  enabled: Boolean,
+  fillAlpha: Float,
+  onClick: () -> Unit
+) {
+  val progressFraction = (displayAyah.toFloat() / totalAyahs.coerceAtLeast(1).toFloat())
+    .coerceIn(0f, 1f)
+  val animatedSweep by animateFloatAsState(
+    targetValue = progressFraction * 360f,
+    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+    label = "tasbih_ring_sweep"
+  )
+  Box(
+    modifier = Modifier
+      .size(sizeDp)
+      .clip(CircleShape)
+      .clickable(enabled = enabled, onClick = onClick),
+    contentAlignment = Alignment.Center
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize().padding(2.dp)) {
+      val strokePx = 3.2.dp.toPx()
+      drawCircle(
+        color = Color(0xFF121817).copy(alpha = fillAlpha),
+        radius = size.minDimension / 2f
+      )
+      drawArc(
+        color = Color.White.copy(alpha = 0.16f),
+        startAngle = 0f,
+        sweepAngle = 360f,
+        useCenter = false,
+        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+      )
+      drawArc(
+        color = if (isHifzAwaitingReveal) Color(0xFFEBD08A) else Color(0xFF25A180),
+        startAngle = -90f,
+        sweepAngle = animatedSweep,
+        useCenter = false,
+        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+      )
+    }
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center
+    ) {
+      if (isHifzAwaitingReveal) {
+        Icon(
+          imageVector = Icons.Filled.Visibility,
+          contentDescription = stringResource(R.string.reels_focus_hifz_reveal_hint),
+          tint = Color(0xFFEBD08A),
+          modifier = Modifier.size(16.dp)
+        )
+        Text(
+          text = stringResource(R.string.reels_focus_reveal_label),
+          color = Color(0xFFEBD08A),
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 0.4.sp
+        )
+      } else {
+        Text(
+          text = "$displayAyah",
+          color = Color.White,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold
+        )
+        Text(
+          text = "/ $totalAyahs",
+          color = Color.White.copy(alpha = 0.72f),
+          fontSize = 9.sp,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SilentFocusTasbihDock(
+  surah: ReelsSurahInfo,
+  prevSurah: ReelsSurahInfo?,
+  nextSurah: ReelsSurahInfo?,
+  displayAyah: Int,
+  currentMushafPage: Int,
+  activeKhatmahBlock: KhatmahBlock?,
+  isHifzBlurEnabled: Boolean,
+  isHifzAwaitingReveal: Boolean,
+  showAppearancePopover: Boolean,
+  activeTranslationLabel: String,
+  hasTranslationPack: Boolean,
+  arabicTextSizeSp: Int,
+  onToggleAppearancePopover: () -> Unit,
+  onOpenTranslations: () -> Unit,
+  onOpenBackdropPicker: () -> Unit,
+  onAdjustTextSizeDelta: (Int) -> Unit,
+  onPrevious: () -> Unit,
+  onNextOrReveal: () -> Unit,
+  onToggleHifzBlur: () -> Unit,
+  onMarkKhatmahBlockDone: (KhatmahBlock) -> Unit
+) {
+  val canGoPrev = displayAyah > 1 || prevSurah != null
+  val canGoNext = displayAyah < surah.ayahCount || nextSurah != null
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .navigationBarsPadding()
+      .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    if (activeKhatmahBlock != null && currentMushafPage == activeKhatmahBlock.endPage) {
+      val slotName = if (activeKhatmahBlock.prayerSlot != null) {
+        activeKhatmahBlock.prayerSlot.name.lowercase().replaceFirstChar { it.uppercase() }
+      } else {
+        stringResource(R.string.reels_khatmah_daily_block)
+      }
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF0E5A47),
+        border = BorderStroke(0.8.dp, Color(0xFF80CBC4).copy(alpha = 0.65f)),
+        modifier = Modifier
+          .clip(RoundedCornerShape(999.dp))
+          .clickable { onMarkKhatmahBlockDone(activeKhatmahBlock) }
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp)
+          )
+          Text(
+            text = stringResource(
+              R.string.reels_khatmah_reader_finish_block,
+              slotName,
+              "p. ${activeKhatmahBlock.resumePage}–${activeKhatmahBlock.endPage}"
+            ),
+            color = Color.White,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    }
+
+    AnimatedVisibility(
+      visible = showAppearancePopover,
+      enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 3 },
+      exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 3 }
+    ) {
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Black.copy(alpha = 0.78f),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.Top
+        ) {
+          VideoDockToolItem(
+            icon = Icons.Filled.Translate,
+            label = activeTranslationLabel,
+            contentDescription = stringResource(R.string.reels_video_mode_change_translator),
+            iconTint = if (hasTranslationPack) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.72f),
+            labelColor = Color.White.copy(alpha = 0.88f),
+            onClick = onOpenTranslations,
+            modifier = Modifier.weight(1f)
+          )
+
+          VideoDockToolItem(
+            icon = Icons.Filled.Wallpaper,
+            label = stringResource(R.string.reels_video_mode_backdrop_button),
+            contentDescription = stringResource(R.string.reels_video_mode_backdrop_title),
+            iconTint = Color(0xFFEBD08A),
+            labelColor = Color.White.copy(alpha = 0.88f),
+            onClick = onOpenBackdropPicker,
+            modifier = Modifier.weight(1f)
+          )
+
+          VideoDockTextSizeControl(
+            arabicTextSizeSp = arabicTextSizeSp,
+            onAdjustTextSizeDelta = onAdjustTextSizeDelta,
+            modifier = Modifier.weight(1.15f)
+          )
+        }
+      }
+    }
+
+    // Slim Floating Pill: [‹ Prev] · ( Ayah / Total ) · [Hifz Eye] · [Aa]
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = Color.Black.copy(alpha = 0.62f),
+      border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f))
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = Color.White.copy(alpha = 0.08f),
+          border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f)),
+          modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = canGoPrev, onClick = onPrevious)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.SkipPrevious,
+              contentDescription = stringResource(R.string.reels_audio_prev_ayah),
+              tint = if (canGoPrev) Color.White else Color.White.copy(alpha = 0.32f),
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+
+        TasbihAyahRingButton(
+          sizeDp = 54.dp,
+          displayAyah = displayAyah,
+          totalAyahs = surah.ayahCount,
+          isHifzAwaitingReveal = isHifzAwaitingReveal,
+          enabled = isHifzAwaitingReveal || canGoNext,
+          fillAlpha = 0.72f,
+          onClick = onNextOrReveal
+        )
+
+        Surface(
+          shape = CircleShape,
+          color = if (isHifzBlurEnabled) Color(0xFF0E5A47).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f),
+          border = BorderStroke(
+            0.75.dp,
+            if (isHifzBlurEnabled) Color(0xFF80CBC4).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.20f)
+          ),
+          modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onToggleHifzBlur)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (isHifzBlurEnabled) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+              contentDescription = stringResource(R.string.reels_focus_hifz_label),
+              tint = if (isHifzBlurEnabled) Color(0xFFFFE082) else Color.White.copy(alpha = 0.88f),
+              modifier = Modifier.size(18.dp)
+            )
+          }
+        }
+
+        val appearanceCd = stringResource(R.string.reels_focus_appearance_cd)
+        Surface(
+          shape = CircleShape,
+          color = if (showAppearancePopover) Color(0xFF0E5A47).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.08f),
+          border = BorderStroke(
+            0.75.dp,
+            if (showAppearancePopover) Color(0xFF80CBC4).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.20f)
+          ),
+          modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onToggleAppearancePopover)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "Aa",
+              color = if (showAppearancePopover) Color.White else Color.White.copy(alpha = 0.90f),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.semantics {
+                contentDescription = appearanceCd
+              }
+            )
+          }
+        }
       }
     }
   }
@@ -1476,7 +2303,8 @@ private fun VideoTransportIconButton(
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
-      .size(width = 46.dp, height = 40.dp)
+      .widthIn(min = 46.dp)
+      .height(40.dp)
       .clip(RoundedCornerShape(10.dp))
       .clickable(enabled = enabled, onClick = onClick)
   ) {
@@ -1497,10 +2325,11 @@ private fun VideoTransportIconButton(
         Text(
           text = badge,
           color = tint,
-          fontSize = 9.sp,
+          fontSize = 8.5.sp,
           lineHeight = 10.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
+          softWrap = false,
           modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
         )
       }
@@ -1613,8 +2442,12 @@ private fun VideoModeBackdropSheet(
                 checked = useStillImageMotion,
                 onCheckedChange = onToggleStillImageMotion,
                 colors = SwitchDefaults.colors(
-                  checkedThumbColor = Color.White,
-                  checkedTrackColor = palette.emeraldAccent
+                  checkedThumbColor = palette.onAccentFill,
+                  checkedTrackColor = palette.accentFill,
+                  checkedBorderColor = palette.activeBorder,
+                  uncheckedThumbColor = palette.textSecondary,
+                  uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+                  uncheckedBorderColor = palette.cardStroke
                 )
               )
             }
