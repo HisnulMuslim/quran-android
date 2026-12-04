@@ -1,6 +1,7 @@
 package com.quran.labs.androidquran.common.audio.cache
 
 import com.quran.data.core.QuranFileManager
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.labs.androidquran.common.audio.cache.command.AudioInfoCommand
 import com.quran.labs.androidquran.common.audio.model.download.AudioDownloadMetadata
 import com.quran.labs.androidquran.common.audio.model.download.QariDownloadInfo
@@ -10,7 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -29,11 +30,23 @@ class QariDownloadInfoManager @Inject constructor(
 ) {
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob())
   private val storageCache = QariDownloadInfoStorageCache()
+  @Volatile
+  private var lastLoadedCatalogRaw: String? = null
 
   init {
     scope.launch {
       withContext(Dispatchers.IO) {
+        lastLoadedCatalogRaw = DynamicQariCatalog.currentMemorySnapshotRaw()
         populateCache()
+        launch {
+          // Refresh cached Qari inventory whenever dynamic catalog content changes.
+          DynamicQariCatalog.catalogUpdates.collectLatest { snapshot ->
+            if (snapshot.rawJson != lastLoadedCatalogRaw) {
+              lastLoadedCatalogRaw = snapshot.rawJson
+              populateCache()
+            }
+          }
+        }
         subscribeToChanges()
       }
     }

@@ -100,10 +100,23 @@ internal class TranslationAdapter(
   private var lastFootnoteTapElapsedMs: Long = 0L
   private var continuousSelectionDragging: Boolean = false
 
+  private var lastLongPressY: Int? = null
+  private var lastLongPressOnTranslation: Boolean = false
+
   fun isDraggingSelection(): Boolean = continuousSelectionDragging
 
   fun setSelectOnSingleTap(enabled: Boolean) {
     selectOnSingleTap = enabled
+  }
+
+  fun recordLongPressPoint(y: Int, isTranslationRow: Boolean) {
+    lastLongPressY = y
+    lastLongPressOnTranslation = isTranslationRow
+  }
+
+  fun clearLongPressPoint() {
+    lastLongPressY = null
+    lastLongPressOnTranslation = false
   }
 
   private val defaultClickListener = View.OnClickListener { this.handleClick(it) }
@@ -135,80 +148,131 @@ internal class TranslationAdapter(
     return intArrayOf(x, y)
   }
 
-  fun getSelectedVersePopupPosition(): IntArray? {
+  fun getSelectedVersePopupAnchor(): AyahPopupAnchor? {
     return if (highlightedStartPosition > -1) {
-      val highlightedEndPosition = highlightedStartPosition + highlightedRowCount
-
-      // find the row with the verse content
-      val versePosition = data.withIndex().firstOrNull {
-        it.index in highlightedStartPosition until highlightedEndPosition &&
-            it.value.type != TranslationViewRow.Type.SURA_HEADER &&
-            it.value.type != TranslationViewRow.Type.SPACER
-      }
-
-      versePosition?.let {
-        val holder = recyclerView.findViewHolderForAdapterPosition(it.index) as RowViewHolder?
-        val row = it.value
-        if (holder != null && row.type == TranslationViewRow.Type.QURAN_TEXT && row.data is android.text.Spanned) {
-          val spans = row.data.getSpans(0, row.data.length, TranslationView.AyahIdSpan::class.java)
-          val highlightedSpan = spans.firstOrNull { isAyahHighlighted(it.ayahId) }
-          if (highlightedSpan != null) {
-            val start = row.data.getSpanStart(highlightedSpan)
-            val end = row.data.getSpanEnd(highlightedSpan)
-            positionForAyahSpan(holder, start, end)
-          } else {
-            positionForViewHolderIndex(it.index)
-          }
-        } else {
-          positionForViewHolderIndex(it.index)
-        }
-      }
+      resolvePopupAnchorForRange(highlightedStartPosition, highlightedRowCount)
     } else {
       null
     }
+  }
+
+  fun getSelectedVersePopupPosition(): IntArray? {
+    return getSelectedVersePopupAnchor()?.let { intArrayOf(it.x, it.y) }
   }
 
   fun findPositionForAyah(sura: Int, ayah: Int): Int {
     return adapterInfoForAyah(sura, ayah).first
   }
 
+  fun getSelectedVersePopupAnchor(sura: Int, ayah: Int): AyahPopupAnchor? {
+    val (startPosition, count) = adapterInfoForAyah(sura, ayah)
+    return resolvePopupAnchorForRange(startPosition, count, sura, ayah)
+  }
+
   fun getSelectedVersePopupPosition(sura: Int, ayah: Int): IntArray? {
-    val (startPosition, _) = adapterInfoForAyah(sura, ayah)
-    return if (startPosition > -1) {
-      val viewHolder = recyclerView.findViewHolderForAdapterPosition(startPosition) as RowViewHolder?
-      viewHolder?.let { holder ->
-        val row = data[startPosition]
-        if (row.type == TranslationViewRow.Type.QURAN_TEXT && row.data is android.text.Spanned) {
-          val spans = row.data.getSpans(0, row.data.length, TranslationView.AyahIdSpan::class.java)
-          val span = spans.firstOrNull { it.sura == sura && it.ayah == ayah }
-          if (span != null) {
-            val start = row.data.getSpanStart(span)
-            val end = row.data.getSpanEnd(span)
-            positionForAyahSpan(holder, start, end)
-          } else {
-            positionForViewHolderIndex(startPosition)
-          }
-        } else {
-          positionForViewHolderIndex(startPosition)
-        }
-      }
+    return getSelectedVersePopupAnchor(sura, ayah)?.let { intArrayOf(it.x, it.y) }
+  }
+
+  private fun resolvePopupAnchorForRange(
+    startPosition: Int,
+    count: Int,
+    sura: Int? = null,
+    ayah: Int? = null
+  ): AyahPopupAnchor? {
+    if (startPosition < 0 || count <= 0) return null
+
+    val visibleTop = recyclerView.paddingTop
+    val visibleBottom = recyclerView.height - recyclerView.paddingBottom
+    val toolbarHeightPx = (54f * context.resources.displayMetrics.density).toInt()
+
+    val startRow = data.getOrNull(startPosition)
+    val continuousSpanned = if (startRow?.type == TranslationViewRow.Type.QURAN_TEXT) {
+      startRow.data as? Spanned
     } else {
       null
     }
+    if (continuousSpanned != null) {
+      val holder = recyclerView.findViewHolderForAdapterPosition(startPosition) as? RowViewHolder ?: return null
+      val spans = continuousSpanned.getSpans(0, continuousSpanned.length, TranslationView.AyahIdSpan::class.java)
+      val span = if (sura != null && ayah != null) {
+        spans?.firstOrNull { it.sura == sura && it.ayah == ayah }
+      } else {
+        spans?.firstOrNull { isAyahHighlighted(it.ayahId) }
+      }
+      val pos = if (span != null) {
+        positionForAyahSpan(holder, continuousSpanned.getSpanStart(span), continuousSpanned.getSpanEnd(span))
+      } else {
+        positionForViewHolderIndex(startPosition)
+      } ?: return null
+      val maxY = (visibleBottom - toolbarHeightPx).coerceAtLeast(visibleTop)
+      return AyahPopupAnchor(pos[0], pos[1].coerceIn(visibleTop, maxY), centerOnScreen = false)
+    }
+
+    var firstAttachedPos = -1
+    var lastAttachedPos = -1
+    var ayahTop = Int.MAX_VALUE
+    var ayahBottom = Int.MIN_VALUE
+    var hasVisibleTranslationRow = false
+
+    val endExclusive = minOf(data.size, startPosition + count)
+    for (pos in startPosition until endExclusive) {
+      val row = data[pos]
+      if (row.type == TranslationViewRow.Type.SURA_HEADER || row.type == TranslationViewRow.Type.SPACER) {
+        continue
+      }
+      val holder = recyclerView.findViewHolderForAdapterPosition(pos) ?: continue
+      if (firstAttachedPos == -1) {
+        firstAttachedPos = pos
+      }
+      lastAttachedPos = pos
+      ayahTop = minOf(ayahTop, holder.itemView.top)
+      ayahBottom = maxOf(ayahBottom, holder.itemView.bottom)
+      if (row.type == TranslationViewRow.Type.TRANSLATION_TEXT) {
+        hasVisibleTranslationRow = true
+      }
+    }
+
+    if (firstAttachedPos == -1) return null
+
+    if (firstAttachedPos > startPosition) {
+      ayahTop = Int.MIN_VALUE / 2
+    }
+    if (lastAttachedPos < endExclusive - 1) {
+      ayahBottom = Int.MAX_VALUE / 2
+    }
+
+    val anchorPos = positionForViewHolderIndex(firstAttachedPos) ?: return null
+    val pressedOnTranslationRow = lastLongPressOnTranslation ||
+      (firstAttachedPos == lastAttachedPos && hasVisibleTranslationRow)
+
+    return computeAyahPopupAnchor(
+      visibleTop = visibleTop,
+      visibleBottom = visibleBottom,
+      viewportWidth = recyclerView.width,
+      ayahTop = ayahTop,
+      ayahBottom = ayahBottom,
+      anchorX = anchorPos[0],
+      anchorY = anchorPos[1],
+      longPressY = lastLongPressY,
+      pressedOnTranslationRow = pressedOnTranslationRow,
+      toolbarHeightPx = toolbarHeightPx
+    )
   }
 
   private fun positionForViewHolderIndex(index: Int): IntArray? {
     val viewHolder = recyclerView.findViewHolderForAdapterPosition(index) as RowViewHolder?
     return viewHolder?.let { holder ->
+      val itemTop = holder.itemView.top
       val ayahNumberView = holder.ayahNumber
       if (ayahNumberView != null && ayahNumberView.visibility == View.VISIBLE) {
         val x = (ayahNumberView.left + ayahNumberView.boxCenterX)
-        val y = (ayahNumberView.top + ayahNumberView.boxBottomY)
+        val y = itemTop + ayahNumberView.top + ayahNumberView.boxBottomY
         intArrayOf(x, y)
       } else {
         holder.text?.let { textView ->
+          val tvTopInItem = if (textView === holder.itemView) 0 else textView.top
           val x = (textView.left + textView.right) / 2
-          val y = (textView.top + textView.bottom) / 2
+          val y = itemTop + tvTopInItem + (textView.height / 2)
           intArrayOf(x, y)
         }
       }
@@ -391,6 +455,7 @@ internal class TranslationAdapter(
   }
 
   fun unhighlight() {
+    clearLongPressPoint()
     val toUpdate = mutableSetOf<Int>()
     data.forEachIndexed { index, row ->
       val containsOld = if (row.type == TranslationViewRow.Type.QURAN_TEXT && row.data is android.text.Spanned) {
@@ -475,6 +540,7 @@ internal class TranslationAdapter(
   }
 
   private fun toggleSingleTapAyahSelection(ayahInfo: QuranAyahInfo) {
+    clearLongPressPoint()
     val isSameSingleSelection = highlightedAyah == ayahInfo.ayahId && highlightedAyahs.isEmpty()
     if (isSameSingleSelection) {
       onVerseSelectedListener.onDeselectAndToggleActionBar()
@@ -1488,6 +1554,40 @@ internal class TranslationAdapter(
     private const val MAX_TAFSEER_LENGTH = 750
     private const val HIGHLIGHT_CHANGE = 1
   }
+}
+
+internal data class AyahPopupAnchor(
+  val x: Int,
+  val y: Int,
+  val centerOnScreen: Boolean
+)
+
+internal fun computeAyahPopupAnchor(
+  visibleTop: Int,
+  visibleBottom: Int,
+  viewportWidth: Int,
+  ayahTop: Int,
+  ayahBottom: Int,
+  anchorX: Int,
+  anchorY: Int,
+  longPressY: Int?,
+  pressedOnTranslationRow: Boolean,
+  toolbarHeightPx: Int
+): AyahPopupAnchor {
+  val safeBottom = maxOf(visibleTop + 1, visibleBottom)
+  val visibleHeight = safeBottom - visibleTop
+  val isTallTafseer = (ayahBottom - ayahTop) > (visibleHeight * 0.4f)
+  val pressedInLowerHalf = longPressY != null && longPressY >= visibleTop + (visibleHeight * 0.5f)
+  val spansOutsideViewport = ayahTop < visibleTop || ayahBottom > safeBottom
+
+  if (spansOutsideViewport || (pressedOnTranslationRow && isTallTafseer && pressedInLowerHalf)) {
+    val centerX = viewportWidth / 2
+    val centerY = visibleTop + (visibleHeight / 2)
+    return AyahPopupAnchor(centerX, centerY, centerOnScreen = true)
+  }
+
+  val maxY = (safeBottom - toolbarHeightPx).coerceAtLeast(visibleTop)
+  return AyahPopupAnchor(anchorX, anchorY.coerceIn(visibleTop, maxY), centerOnScreen = false)
 }
 
 internal data class AyahBlockSlice(

@@ -20,7 +20,8 @@ fun SheikhDownloadToolbar(
   removeIcon: Boolean,
   downloadAction: (() -> Unit),
   eraseAction: (() -> Unit),
-  onBackAction: (() -> Unit)
+  onBackAction: (() -> Unit),
+  titleName: String? = null
 ) {
   val actions: @Composable() (RowScope.() -> Unit) = {
     if (downloadIcon) {
@@ -46,7 +47,7 @@ fun SheikhDownloadToolbar(
   }
 
   DownloadManagerToolbar(
-    title = if (isContextual) "" else stringResource(titleResource),
+    title = if (isContextual) "" else titleName?.takeIf { it.isNotBlank() } ?: stringResource(titleResource),
     onBackPressed = onBackAction,
     actions = actions
   )

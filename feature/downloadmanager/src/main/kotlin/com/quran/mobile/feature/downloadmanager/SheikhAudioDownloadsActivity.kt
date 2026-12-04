@@ -123,6 +123,7 @@ class SheikhAudioDownloadsActivity : ComponentActivity() {
           Column {
             val titleResource =
               currentDownloadState?.qariItem?.nameResource ?: R.string.audio_manager
+            val titleName = currentDownloadState?.qariItem?.customName
             val selectionInfo = currentDownloadState?.selections ?: emptyList()
 
             SheikhDownloadToolbar(
@@ -139,7 +140,8 @@ class SheikhAudioDownloadsActivity : ComponentActivity() {
                   // end contextual mode on back with suras selected
                   sheikhAudioPresenter.clearSelection()
                 }
-              }
+              },
+              titleName = titleName
             )
 
             if (currentDownloadState != null) {

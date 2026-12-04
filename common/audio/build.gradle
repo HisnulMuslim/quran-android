@@ -11,7 +11,12 @@ anvil {
   generateDaggerFactories.set(true)
 }
 
-android.namespace 'com.quran.labs.androidquran.common.audio'
+android {
+  namespace 'com.quran.labs.androidquran.common.audio'
+  testOptions {
+    unitTests.includeAndroidResources = true
+  }
+}
 
 dependencies {
   implementation project(":common:di")
@@ -22,11 +27,16 @@ dependencies {
   implementation libs.dagger.runtime
   implementation libs.androidx.annotation
   implementation libs.kotlinx.coroutines.core
+  implementation libs.okhttp
   implementation libs.okio
   // required whenever we include the compiler plugin
   implementation libs.compose.runtime
 
   testImplementation libs.junit
+  testImplementation libs.junit.ktx
+  testImplementation libs.robolectric
   testImplementation libs.truth
   testImplementation libs.okio.fakefilesystem
+  testImplementation libs.okhttp.mockserver
+  testImplementation libs.kotlinx.coroutines.test
 }

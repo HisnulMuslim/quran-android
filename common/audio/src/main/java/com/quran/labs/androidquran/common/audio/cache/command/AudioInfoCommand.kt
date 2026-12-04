@@ -15,12 +15,14 @@ class AudioInfoCommand @Inject constructor(
   private val gaplessAudioInfoCommand: GaplessAudioInfoCommand
 ) {
 
+  fun currentCatalogQaris(): List<Qari> = qariUtil.getQariList()
+
   fun generateAllQariDownloadInfo(audioDirectory: String): List<QariDownloadInfo> {
     val path = audioDirectory.toPath()
     val directories = fileSystem.listOrNull(path) ?: emptyList()
 
     val folders = directories.filter { it.toFile().isDirectory }
-    val qaris = qariUtil.getQariList()
+    val qaris = currentCatalogQaris()
     return qaris.map { qari ->
       val matchingPath = folders.firstOrNull { it.name == qari.path }
       generateQariDownloadInfoWithPath(qari, matchingPath)

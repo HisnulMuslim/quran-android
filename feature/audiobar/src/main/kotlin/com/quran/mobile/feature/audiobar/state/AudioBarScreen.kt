@@ -21,7 +21,8 @@ internal sealed class AudioBarState {
 
   data class Stopped(
     val qariNameResource: Int,
-    val enableRecording: Boolean
+    val enableRecording: Boolean,
+    val qariName: String? = null
   ) : AudioBarState()
 
   data class Downloading(

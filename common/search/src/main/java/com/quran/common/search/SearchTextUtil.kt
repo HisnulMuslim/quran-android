@@ -6,7 +6,8 @@ object SearchTextUtil {
   // via https://stackoverflow.com/questions/51731574/
   private val nonSpacingCombiningCharactersRegex = "\\p{Mn}+".toRegex()
   // extra characters to remove when comparing non-Arabic strings
-  private val charactersToReplaceRegex = "['`]".toRegex()
+  private val charactersToReplaceRegex = "['`\u2018\u2019\u02BF\u02BE]".toRegex()
+  private val compactSeparatorsRegex = "[-\\s]+".toRegex()
 
   // alifs with hamzas that we'll replace with \u0627
   private val alifReplacementsRegex = "[\\u0622\\u0623\\u0625\\u0649]".toRegex()
@@ -29,6 +30,9 @@ object SearchTextUtil {
         .lowercase()
     }
   }
+
+  fun asCompactSearchableString(string: String, isRtl: Boolean = isRtl(string)): String =
+    asSearchableString(string, isRtl).replace(compactSeparatorsRegex, "")
 
   fun isRtl(s: String): Boolean {
     val characters = s.toCharArray()

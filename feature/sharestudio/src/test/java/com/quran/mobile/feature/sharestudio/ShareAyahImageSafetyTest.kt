@@ -8,6 +8,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -1570,5 +1575,74 @@ class ShareAyahImageSafetyTest {
     assertThat(milestoneAfterClear.milestonePoints)
       .isEqualTo(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
     assertThat(milestoneAfterClear.isMinimalUnlocked).isTrue()
+  }
+
+  @Test
+  fun remoteBackgroundRepository_honorsCacheTtlHoursAndForceRefresh() = runTest {
+    val bgCacheDir = File(context.cacheDir, "remote_ayah_backgrounds")
+    bgCacheDir.deleteRecursively()
+    RemoteBackgroundRepository.resetCacheMetadataForTesting(context)
+
+    var requests = 0
+    val json = """
+      {
+        "version": 13,
+        "cacheTtlHours": 3,
+        "backgrounds": [
+          {
+            "id": "bg_test",
+            "name": "Test Background",
+            "thumbnailUrl": "https://example.com/thumb.jpg",
+            "imageUrl": "https://example.com/full.jpg"
+          }
+        ],
+        "videos": []
+      }
+    """.trimIndent()
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        requests++
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(json.toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      .build()
+
+    try {
+      val repo = RemoteBackgroundRepository(context, client)
+      val urls = listOf("https://example.com/data/api/backgrounds.json")
+      val t0 = 1_700_000_000_000L
+
+      val items1 = repo.fetchCatalog(forceRefresh = false, nowMs = t0, urlsOverride = urls)
+      assertThat(items1).hasSize(1)
+      assertThat(requests).isEqualTo(1)
+      assertThat(repo.shouldAutoFetch(t0 + 3_600_000L)).isFalse()
+
+      // Within 3h TTL -> skips network
+      val items2 = repo.fetchCatalog(forceRefresh = false, nowMs = t0 + 2L * 3_600_000L, urlsOverride = urls)
+      assertThat(items2).hasSize(1)
+      assertThat(requests).isEqualTo(1)
+
+      // After 3h TTL -> refreshes automatically
+      val items3 = repo.fetchCatalog(forceRefresh = false, nowMs = t0 + 3L * 3_600_000L + 1L, urlsOverride = urls)
+      assertThat(items3).hasSize(1)
+      assertThat(requests).isEqualTo(2)
+
+      // Manual forceRefresh bypasses TTL immediately
+      repo.fetchCatalog(forceRefresh = true, nowMs = t0 + 3L * 3_600_000L + 2L, urlsOverride = urls)
+      assertThat(requests).isEqualTo(3)
+
+      // Clamping checks
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{"cacheTtlHours":0}""")).isEqualTo(1)
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{"cacheTtlHours":999}""")).isEqualTo(168)
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{}""")).isEqualTo(24)
+    } finally {
+      RemoteBackgroundRepository.resetCacheMetadataForTesting(context)
+      bgCacheDir.deleteRecursively()
+    }
   }
 }

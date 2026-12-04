@@ -227,6 +227,7 @@ internal class ShareStudioController(
   var isAudioCachedForSelectedQari by mutableStateOf(true)
   var isLifecycleResumed by mutableStateOf(true)
   var didAttemptInitialAutoPlay by mutableStateOf(false)
+  private var appliedInitialBackground = false
   private var previewSessionToken: Int = 0
   var previewAudioStatusText by mutableStateOf<String?>(null)
   var previewAudioPercent by mutableStateOf<Int?>(null)
@@ -393,18 +394,34 @@ internal class ShareStudioController(
       val cachedVideos = repository.filterCachedVideoIds(items)
       downloadedPhotoIdSet = cachedPhotos
       downloadedVideoIdSet = cachedVideos
-      if (isVideoMode && backgroundMode == 2 && selectedRemoteVideoItem == null) {
-        val preferred = initialBackgroundId?.let { id -> items.firstOrNull { it.isVideo && it.id == id } }
-        val targetVideo = preferred
-          ?: items.firstOrNull { it.isVideo && it.id in cachedVideos }
-          ?: items.firstOrNull { it.isVideo }
-        targetVideo?.let { selectCloudVideoItem(it) }
-      } else if (backgroundMode == 1 && selectedRemotePhotoItem == null) {
-        val preferred = initialBackgroundId?.let { id -> items.firstOrNull { !it.isVideo && it.id == id } }
-        val targetPhoto = preferred
-          ?: items.firstOrNull { !it.isVideo && it.id in cachedPhotos }
-          ?: items.firstOrNull { !it.isVideo }
-        targetPhoto?.let { selectCloudPhotoItem(it) }
+      if (isVideoMode && backgroundMode == 2) {
+        val preferred = if (!appliedInitialBackground) {
+          initialBackgroundId?.let { id -> items.firstOrNull { it.isVideo && it.id == id } }
+        } else {
+          null
+        }
+        if (preferred != null) {
+          appliedInitialBackground = true
+          selectCloudVideoItem(preferred)
+        } else if (selectedRemoteVideoItem == null) {
+          val targetVideo = items.firstOrNull { it.isVideo && it.id in cachedVideos }
+            ?: items.firstOrNull { it.isVideo }
+          targetVideo?.let { selectCloudVideoItem(it) }
+        }
+      } else if (backgroundMode == 1) {
+        val preferred = if (!appliedInitialBackground) {
+          initialBackgroundId?.let { id -> items.firstOrNull { !it.isVideo && it.id == id } }
+        } else {
+          null
+        }
+        if (preferred != null) {
+          appliedInitialBackground = true
+          selectCloudPhotoItem(preferred)
+        } else if (selectedRemotePhotoItem == null) {
+          val targetPhoto = items.firstOrNull { !it.isVideo && it.id in cachedPhotos }
+            ?: items.firstOrNull { !it.isVideo }
+          targetPhoto?.let { selectCloudPhotoItem(it) }
+        }
       }
     }
 
