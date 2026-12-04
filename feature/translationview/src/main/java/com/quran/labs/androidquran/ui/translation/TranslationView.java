@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.quran.data.model.SuraAyah;
 import com.quran.data.model.highlight.HighlightType;
 import com.quran.data.model.selection.SelectionIndicator;
+import com.quran.data.model.selection.SelectionRectangle;
 import com.quran.labs.androidquran.common.LocalTranslationDisplaySort;
 import com.quran.labs.androidquran.common.QuranAyahInfo;
 import com.quran.labs.androidquran.common.TranslationMetadata;
@@ -127,6 +128,10 @@ public class TranslationView extends FrameLayout implements View.OnClickListener
                 row.getType() != TranslationViewRow.Type.SPACER &&
                 row.getType() != TranslationViewRow.Type.FOOTER_ORNAMENT &&
                 !(row.getType() == TranslationViewRow.Type.QURAN_TEXT && row.getData() != null)) {
+              translationAdapter.recordLongPressPoint(
+                  Math.round(e.getY()),
+                  row.getType() == TranslationViewRow.Type.TRANSLATION_TEXT
+              );
               onVerseLongPressed(row.getAyahInfo());
             }
           }
@@ -636,6 +641,7 @@ public class TranslationView extends FrameLayout implements View.OnClickListener
     selectedAyah = null;
     selectedAyahId = -1;
     selectedAyahIds.clear();
+    translationAdapter.clearLongPressPoint();
   }
 
   private void restoreSelectionHighlight() {
@@ -718,34 +724,45 @@ public class TranslationView extends FrameLayout implements View.OnClickListener
   }
 
   public SelectionIndicator getToolbarPosition(int sura, int ayah) {
-    int[] versePopupPosition = translationAdapter.getSelectedVersePopupPosition(sura, ayah);
-    if (versePopupPosition != null) {
-      return getToolbarPosition(versePopupPosition);
-    }
-    return SelectionIndicator.None.INSTANCE;
+    return toSelectionIndicator(translationAdapter.getSelectedVersePopupAnchor(sura, ayah));
   }
 
   public SelectionIndicator getToolbarPosition() {
-    int[] versePopupPosition = translationAdapter.getSelectedVersePopupPosition();
-    if (versePopupPosition != null) {
-      return getToolbarPosition(versePopupPosition);
-    }
-    return SelectionIndicator.None.INSTANCE;
+    return toSelectionIndicator(translationAdapter.getSelectedVersePopupAnchor());
   }
 
-  private SelectionIndicator getToolbarPosition(int[] versePopupPosition) {
+  private SelectionIndicator toSelectionIndicator(@Nullable AyahPopupAnchor anchor) {
+    if (anchor == null) {
+      return SelectionIndicator.None.INSTANCE;
+    }
+
     // for dual screen tablet mode, we need to add the view's x (so clicks on the
     // right page properly show on the right page and not on the left one).
     final int[] positionOnScreen = new int[2];
     getLocationOnScreen(positionOnScreen);
     final int xOffset = positionOnScreen[0];
+    final float density = getResources().getDisplayMetrics().density;
+
+    if (anchor.getCenterOnScreen()) {
+      final float centerX = xOffset + anchor.getX();
+      // SelectionItemPosition places the toolbar above rect.top by toolbarHeight (~54dp),
+      // so offsetting rect bottom by half toolbarHeight centers the bar vertically on screen.
+      final float rectBottom = anchor.getY() + (27f * density);
+      final SelectionRectangle centerRect = new SelectionRectangle(
+          centerX - 1f,
+          rectBottom,
+          centerX + 1f,
+          rectBottom
+      );
+      return new SelectionIndicator.SelectedItemPosition(centerRect, centerRect, 0f, 0f);
+    }
 
     // Left-align the horizontal action toolbar with safe margin (16dp) so it never clips off-screen
-    final int safeLeftX = xOffset + (int) (16 * getResources().getDisplayMetrics().density);
+    final int safeLeftX = xOffset + (int) (16 * density);
 
     return new SelectionIndicator.SelectedPointPosition(
         safeLeftX,
-        versePopupPosition[1],
+        anchor.getY(),
         0f,
         0f
     );

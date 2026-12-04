@@ -219,6 +219,9 @@ class JumpFragment : DialogFragment() {
     private val filter: Filter = ItemFilter()
     private val isRtl = SearchTextUtil.isRtl(originalItems.first())
     private val searchPreparedItems = originalItems.map { prepareForSearch(it, isRtl) }
+    private val compactSearchPreparedItems = originalItems.map {
+      SearchTextUtil.asCompactSearchableString(it, isRtl)
+    }
 
     init {
       this.items = originalItems
@@ -258,10 +261,13 @@ class JumpFragment : DialogFragment() {
           results.values = originalItems
           results.count = originalItems.size
         } else {
-          val infix = cleanUpQueryString(constraint.toString())
+          val rawQuery = constraint.toString()
+          val infix = cleanUpQueryString(rawQuery)
+          val compactInfix = SearchTextUtil.asCompactSearchableString(rawQuery, SearchTextUtil.isRtl(rawQuery))
           val filteredIndex = infix.toIntOrNull()?.toString()
-          val filteredCopy = originalItems.filterIndexed { index, sura ->
+          val filteredCopy = originalItems.filterIndexed { index, _ ->
             searchPreparedItems[index].contains(infix) ||
+                (compactInfix.isNotEmpty() && compactSearchPreparedItems[index].contains(compactInfix)) ||
                 // support English numbers in Arabic mode
                 filteredIndex != null && (index + 1).toString().contains(filteredIndex)
           }
@@ -271,13 +277,8 @@ class JumpFragment : DialogFragment() {
         return results
       }
 
-      private fun cleanUpQueryString(query: String): String {
-        return if (SearchTextUtil.isRtl(query)) {
-          SearchTextUtil.asSearchableString(query, true)
-        } else {
-          query.lowercase()
-        }
-      }
+      private fun cleanUpQueryString(query: String): String =
+        SearchTextUtil.asSearchableString(query, SearchTextUtil.isRtl(query))
 
       override fun publishResults(constraint: CharSequence, results: FilterResults) {
         items = results.values as List<String>

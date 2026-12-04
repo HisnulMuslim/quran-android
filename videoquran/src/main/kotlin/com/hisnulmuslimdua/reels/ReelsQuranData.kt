@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import java.util.Locale
+
+import com.quran.common.search.SearchTextUtil
+import com.quran.data.core.QuranConstants
 import com.quran.data.core.QuranInfo
 import com.quran.data.model.SuraAyah
 import com.quran.data.model.VerseRange
@@ -20,6 +23,7 @@ import com.quran.mobile.translation.model.LocalTranslation
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 data class ReelsSurahInfo(
   val number: Int,
@@ -29,6 +33,28 @@ data class ReelsSurahInfo(
   val isMakki: Boolean,
   val arabicName: String = ""
 )
+
+sealed interface ReelsIndexEntry {
+  val key: String
+
+  data class JuzHeader(
+    val juzNumber: Int,
+    val startPage: Int,
+    val startSura: Int,
+    val startAyah: Int,
+    val startSurahName: String
+  ) : ReelsIndexEntry {
+    override val key: String = "juz_hdr_$juzNumber"
+  }
+
+  data class SurahItem(
+    val surah: ReelsSurahInfo,
+    val startPage: Int,
+    val startJuz: Int
+  ) : ReelsIndexEntry {
+    override val key: String = "sura_${surah.number}"
+  }
+}
 
 data class ReelsAyahItem(
   val sura: Int,
@@ -53,6 +79,7 @@ data class ReelsSurahVersesResult(
 
 object ReelsQuranRepository {
   private const val ARABIC_DB_ASSET = "quran.ar.uthmani.v2.db"
+  private val assetExtractLocks = ConcurrentHashMap<String, Any>()
   private val madaniDataSource = MadaniDataSource()
   val quranInfo = QuranInfo(madaniDataSource)
 
@@ -135,6 +162,83 @@ object ReelsQuranRepository {
     }
   }
 
+  /**
+   * Matches a Surah against user input while ignoring Unicode diacritics (macrons/underdots/tashkeel),
+   * apostrophes, hyphens, and spaces (e.g., "yasin", "ali imran", "nisa", "36", or "يس").
+   */
+  fun matchesSurahQuery(info: ReelsSurahInfo, rawQuery: String): Boolean {
+    val trimmed = rawQuery.trim()
+    if (trimmed.isEmpty()) return true
+    if (info.number.toString() == trimmed) return true
+
+    val queryIsRtl = SearchTextUtil.isRtl(trimmed)
+    val normQ = SearchTextUtil.asSearchableString(trimmed, queryIsRtl)
+    val compactQ = SearchTextUtil.asCompactSearchableString(trimmed, queryIsRtl)
+    val candidates = listOf(info.name, info.meaningName, info.arabicName)
+    return candidates.any { candidate ->
+      if (candidate.isEmpty()) return@any false
+      val candIsRtl = SearchTextUtil.isRtl(candidate)
+      SearchTextUtil.asSearchableString(candidate, candIsRtl).contains(normQ) ||
+        (compactQ.isNotEmpty() &&
+          SearchTextUtil.asCompactSearchableString(candidate, candIsRtl).contains(compactQ))
+    }
+  }
+
+  /**
+   * Interleaves Juz' 1..30 section headers with the Surah list using Madani page boundaries,
+   * pairing each Juz' header with its exact starting Surah/Ayah and page for one-tap navigation.
+   */
+  fun buildJuzInterleavedIndex(surahs: List<ReelsSurahInfo>): List<ReelsIndexEntry> {
+    if (surahs.isEmpty()) return emptyList()
+    val ordered = if (surahs.zipWithNext().all { (a, b) -> a.number <= b.number }) {
+      surahs
+    } else {
+      surahs.sortedBy { it.number }
+    }
+    val nameByNumber = ordered.associate { it.number to it.name }
+    val entries = ArrayList<ReelsIndexEntry>(ordered.size + QuranConstants.JUZ2_COUNT)
+    var surahCursor = 0
+    for (juz in 1..QuranConstants.JUZ2_COUNT) {
+      val juzStartPage = quranInfo.getStartingPageForJuz(juz)
+      val startQuarter = quranInfo.getQuarterByIndex((juz - 1) * 8)
+      val startSurahName = nameByNumber[startQuarter.sura] ?: "Surah ${startQuarter.sura}"
+      entries.add(
+        ReelsIndexEntry.JuzHeader(
+          juzNumber = juz,
+          startPage = juzStartPage,
+          startSura = startQuarter.sura,
+          startAyah = startQuarter.ayah,
+          startSurahName = startSurahName
+        )
+      )
+      val nextJuzStartPage = if (juz == QuranConstants.JUZ2_COUNT) {
+        quranInfo.numberOfPages + 1
+      } else {
+        quranInfo.getStartingPageForJuz(juz + 1)
+      }
+      while (surahCursor < ordered.size) {
+        val candidate = ordered[surahCursor]
+        val startPage = quranInfo.getPageNumberForSura(candidate.number)
+        if (startPage >= nextJuzStartPage) break
+        entries.add(
+          ReelsIndexEntry.SurahItem(
+            surah = candidate,
+            startPage = startPage,
+            startJuz = juz
+          )
+        )
+        surahCursor++
+      }
+    }
+    return entries
+  }
+
+  fun getJuzDisplayFromSuraAyah(sura: Int, ayah: Int): Int {
+    val page = quranInfo.getPageFromSuraAyah(sura.coerceIn(1, 114), ayah.coerceAtLeast(1))
+      .coerceIn(1, quranInfo.numberOfPages)
+    return quranInfo.getJuzForDisplayFromPage(page)
+  }
+
   fun resolveActiveTranslationItems(
     context: Context,
     catalog: List<ReelsTranslationItem> = ReelsTranslationCatalog.loadCachedOrDefaultCatalog(context)
@@ -169,6 +273,20 @@ object ReelsQuranRepository {
       forceIncludeArabic = forceIncludeArabic,
       forceIncludeTranslation = forceIncludeTranslation
     )
+  }
+
+  fun loadAyahArabicSnippet(context: Context, sura: Int, ayah: Int): String {
+    if (sura !in 1..114) return ""
+    val ayahCount = quranInfo.getNumberOfAyahs(sura).coerceAtLeast(1)
+    val clampedAyah = ayah.coerceIn(1, ayahCount)
+    val result = loadVersesForSuraRanges(
+      context = context,
+      suraRanges = listOf(sura to (clampedAyah..clampedAyah)),
+      catalog = emptyList(),
+      forceIncludeArabic = true,
+      forceIncludeTranslation = false
+    )
+    return result.verses.firstOrNull()?.arabicText?.trim().orEmpty()
   }
 
   fun loadPageVerses(
@@ -491,20 +609,27 @@ object ReelsQuranRepository {
     if (targetFile.exists() && targetFile.length() > 0L) {
       return targetFile
     }
-    val tmpFile = File(dbDir, "$assetName.tmp")
-    try {
-      context.assets.open(assetName).use { input ->
-        FileOutputStream(tmpFile).use { output ->
-          input.copyTo(output)
+    val lock = assetExtractLocks.computeIfAbsent(assetName) { Any() }
+    synchronized(lock) {
+      if (targetFile.exists() && targetFile.length() > 0L) {
+        return targetFile
+      }
+      dbDir.mkdirs()
+      val tmpFile = File.createTempFile("$assetName.", ".tmp", dbDir)
+      try {
+        context.assets.open(assetName).use { input ->
+          FileOutputStream(tmpFile).use { output ->
+            input.copyTo(output)
+          }
         }
+        if (!tmpFile.renameTo(targetFile)) {
+          tmpFile.copyTo(targetFile, overwrite = true)
+        }
+      } finally {
+        tmpFile.delete()
       }
-      if (!tmpFile.renameTo(targetFile)) {
-        tmpFile.copyTo(targetFile, overwrite = true)
-      }
-    } finally {
-      tmpFile.delete()
+      return targetFile
     }
-    return targetFile
   }
 
   internal fun stripBasmallahIfNeeded(sura: Int, ayah: Int, text: String): String =

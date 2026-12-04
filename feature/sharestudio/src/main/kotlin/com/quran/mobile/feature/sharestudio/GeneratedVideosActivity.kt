@@ -1235,6 +1235,10 @@ private fun GeneratedVideoPreviewOverlay(
                 }
               }
             },
+            onRelease = { tv ->
+              tv.surfaceTextureListener = null
+              runCatching { player.clearVideoTextureView(tv) }
+            },
             modifier = Modifier.fillMaxSize()
           )
           if (!isPlaying) {
@@ -1346,10 +1350,16 @@ private fun GeneratedVideoPlaybackTransportRow(
   var isScrubbing by remember(player) { mutableStateOf(false) }
   var scrubFraction by remember(player) { mutableFloatStateOf(0f) }
 
-  LaunchedEffect(player) {
+  LaunchedEffect(player, isPlaying) {
+    val dur = player.duration.takeIf { it > 0L && it != Media3C.TIME_UNSET }
+    if (dur != null) totalMs = dur
+    if (!isScrubbing) {
+      positionMs = player.currentPosition.coerceAtLeast(0L)
+    }
+    if (!isPlaying) return@LaunchedEffect
     while (true) {
-      val dur = player.duration.takeIf { it > 0L && it != Media3C.TIME_UNSET }
-      if (dur != null) totalMs = dur
+      val liveDur = player.duration.takeIf { it > 0L && it != Media3C.TIME_UNSET }
+      if (liveDur != null) totalMs = liveDur
       if (!isScrubbing) {
         positionMs = player.currentPosition.coerceAtLeast(0L)
       }

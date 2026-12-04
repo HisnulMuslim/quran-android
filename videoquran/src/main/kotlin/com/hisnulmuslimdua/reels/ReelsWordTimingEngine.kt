@@ -135,13 +135,17 @@ object ReelsWordTimingEngine {
     return null
   }
 
-  fun supportsWordSync(context: Context, qari: ShareStudioQari?): Boolean {
+  fun supportsWordSync(
+    context: Context,
+    qari: ShareStudioQari?,
+    explicitSupport: Boolean? = null
+  ): Boolean {
     if (qari == null || !qari.isGapless) return false
     val localDb = resolveTimingDbFile(context, qari)
     return if (localDb != null) {
       hasWordTimingsSupport(localDb)
     } else {
-      isKnownWordSyncQari(qari)
+      explicitSupport ?: isKnownWordSyncQari(qari)
     }
   }
 
@@ -293,37 +297,38 @@ object ReelsWordTimingEngine {
 
         db.beginTransaction()
         try {
-          val stmt = db.compileStatement("INSERT INTO timings(sura, ayah, time, words) VALUES (?, ?, ?, ?)")
-          for (ch in 1..114) {
-            val arr = chapterTimings[ch] ?: continue
-            var maxTo = 0L
-            for (i in 0 until arr.length()) {
-              val vt = arr.optJSONObject(i) ?: continue
-              val vk = vt.optString("verse_key", "")
-              val colonIdx = vk.indexOf(':')
-              if (colonIdx <= 0 || colonIdx >= vk.lastIndex) continue
-              val sura = vk.substring(0, colonIdx).toIntOrNull() ?: continue
-              val ayah = vk.substring(colonIdx + 1).toIntOrNull() ?: continue
-              val tsFrom = maxOf(0L, vt.optLong("timestamp_from", 0L))
-              val tsTo = maxOf(tsFrom, vt.optLong("timestamp_to", tsFrom))
-              if (tsTo > maxTo) maxTo = tsTo
+          db.compileStatement("INSERT INTO timings(sura, ayah, time, words) VALUES (?, ?, ?, ?)").use { stmt ->
+            for (ch in 1..114) {
+              val arr = chapterTimings[ch] ?: continue
+              var maxTo = 0L
+              for (i in 0 until arr.length()) {
+                val vt = arr.optJSONObject(i) ?: continue
+                val vk = vt.optString("verse_key", "")
+                val colonIdx = vk.indexOf(':')
+                if (colonIdx <= 0 || colonIdx >= vk.lastIndex) continue
+                val sura = vk.substring(0, colonIdx).toIntOrNull() ?: continue
+                val ayah = vk.substring(colonIdx + 1).toIntOrNull() ?: continue
+                val tsFrom = maxOf(0L, vt.optLong("timestamp_from", 0L))
+                val tsTo = maxOf(tsFrom, vt.optLong("timestamp_to", tsFrom))
+                if (tsTo > maxTo) maxTo = tsTo
 
-              val cleanSegs = sanitizeQdcVerseSegments(vt.optJSONArray("segments"), tsFrom, tsTo)
-              val wordsCsv = cleanSegs.joinToString(",") { "${it.wordNumber}:${it.startMs}:${it.endMs}" }
-              stmt.clearBindings()
-              stmt.bindLong(1, sura.toLong())
-              stmt.bindLong(2, ayah.toLong())
-              stmt.bindDouble(3, tsFrom.toDouble())
-              stmt.bindString(4, wordsCsv)
-              stmt.executeInsert()
-            }
-            if (maxTo > 0L) {
-              stmt.clearBindings()
-              stmt.bindLong(1, ch.toLong())
-              stmt.bindLong(2, 999L)
-              stmt.bindDouble(3, maxTo.toDouble())
-              stmt.bindString(4, "")
-              stmt.executeInsert()
+                val cleanSegs = sanitizeQdcVerseSegments(vt.optJSONArray("segments"), tsFrom, tsTo)
+                val wordsCsv = cleanSegs.joinToString(",") { "${it.wordNumber}:${it.startMs}:${it.endMs}" }
+                stmt.clearBindings()
+                stmt.bindLong(1, sura.toLong())
+                stmt.bindLong(2, ayah.toLong())
+                stmt.bindDouble(3, tsFrom.toDouble())
+                stmt.bindString(4, wordsCsv)
+                stmt.executeInsert()
+              }
+              if (maxTo > 0L) {
+                stmt.clearBindings()
+                stmt.bindLong(1, ch.toLong())
+                stmt.bindLong(2, 999L)
+                stmt.bindDouble(3, maxTo.toDouble())
+                stmt.bindString(4, "")
+                stmt.executeInsert()
+              }
             }
           }
           db.execSQL("CREATE INDEX IF NOT EXISTS sura_ayah_idx ON timings(sura, ayah)")
@@ -346,6 +351,8 @@ object ReelsWordTimingEngine {
     } finally {
       tmpDb.delete()
       File("${tmpDb.absolutePath}-journal").delete()
+      File("${tmpDb.absolutePath}-wal").delete()
+      File("${tmpDb.absolutePath}-shm").delete()
     }
   }
 

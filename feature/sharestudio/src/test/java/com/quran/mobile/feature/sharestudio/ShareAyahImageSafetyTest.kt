@@ -8,6 +8,11 @@ import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -29,6 +34,7 @@ class ShareAyahImageSafetyTest {
 
   @After
   fun cleanup() {
+    RecitationMilestoneTracker.resetForTesting(context)
     ShareStudioHostProvider.setTestDependencies(null)
     File(context.cacheDir, "pending_share_card.json").delete()
     File(context.cacheDir, "outside_secret.json").delete()
@@ -254,11 +260,11 @@ class ShareAyahImageSafetyTest {
     assertThat(flagshipChain).hasSize(3)
     assertThat(flagshipChain[0].maxWidth).isEqualTo(1080)
     assertThat(flagshipChain[0].fps).isEqualTo(30)
-    assertThat(flagshipChain[0].bitRate).isEqualTo(6_200_000)
+    assertThat(flagshipChain[0].bitRate).isEqualTo(9_000_000)
     assertThat(flagshipChain[0].preferHighProfile).isTrue()
     assertThat(flagshipChain[1].maxWidth).isEqualTo(720)
     assertThat(flagshipChain[1].fps).isEqualTo(30)
-    assertThat(flagshipChain[1].bitRate).isEqualTo(4_500_000)
+    assertThat(flagshipChain[1].bitRate).isEqualTo(5_500_000)
     assertThat(flagshipChain[2].maxWidth).isEqualTo(720)
     assertThat(flagshipChain[2].fps).isEqualTo(24)
     assertThat(flagshipChain[2].preferHighProfile).isFalse()
@@ -295,6 +301,18 @@ class ShareAyahImageSafetyTest {
     } finally {
       exactSized.recycle()
     }
+
+    // Mid-high 6 GB phone (~5.2 GB reported after kernel carveout) qualifies for 1080p
+    val sixGbChain = AyahVideoExporter.buildExportProfileChain(
+      hasVideoBg = true,
+      isMultiSlide = false,
+      durationUs = 15_000_000L,
+      totalRamBytes = 5_200_000_000L,
+      isLowRamDevice = false,
+      sdkInt = 34,
+      capabilities = highCaps
+    )
+    assertThat(sixGbChain.first().maxWidth).isEqualTo(1080)
 
     // Mid-range 4 GB device gets 720p @ 30fps -> 720p @ 24fps fallback
     val midChain = AyahVideoExporter.buildExportProfileChain(
@@ -364,6 +382,24 @@ class ShareAyahImageSafetyTest {
     )
     assertThat(explicitHighMid.map { it.maxWidth to it.fps })
       .containsExactly(1080 to 30, 720 to 30, 720 to 24)
+      .inOrder()
+
+    // Software-only AVC encoders append a 480p@24 emergency fallback tier below 720p@24
+    val softwareChain = AyahVideoExporter.buildExportProfileChain(
+      hasVideoBg = true,
+      isMultiSlide = false,
+      durationUs = 12_000_000L,
+      totalRamBytes = 4_000_000_000L,
+      isLowRamDevice = false,
+      sdkInt = 29,
+      capabilities = highCaps.copy(
+        codecName = "c2.android.avc.encoder",
+        supports1080p30 = false,
+        isSoftwareEncoder = true
+      )
+    )
+    assertThat(softwareChain.map { it.maxWidth to it.fps })
+      .containsExactly(720 to 30, 720 to 24, 480 to 24)
       .inOrder()
   }
 
@@ -899,5 +935,714 @@ class ShareAyahImageSafetyTest {
     assertThat(exporter.computeSlideCrossfadeAlpha(1000L, 1000L, 1280L)).isWithin(0.001f).of(0f)
     assertThat(exporter.computeSlideCrossfadeAlpha(1140L, 1000L, 1280L)).isWithin(0.001f).of(0.5f)
     assertThat(exporter.computeSlideCrossfadeAlpha(1280L, 1000L, 1280L)).isWithin(0.001f).of(1f)
+  }
+
+  @Test
+  fun footerSupportsAllWatermarkModesWithSymmetricBottomPadding() {
+    val storyScale = 1080f / 360f
+    assertThat(AyahCardBitmapRenderer.resolveBottomPaddingPx(AyahCardAspectRatio.STORY, storyScale))
+      .isWithin(0.01f)
+      .of(48f)
+    assertThat(AyahCardBitmapRenderer.resolveBottomPaddingPx(AyahCardAspectRatio.PORTRAIT, storyScale))
+      .isWithin(0.01f)
+      .of(39f)
+    assertThat(AyahCardBitmapRenderer.resolveBottomPaddingPx(AyahCardAspectRatio.SQUARE, storyScale))
+      .isWithin(0.01f)
+      .of(30f)
+
+    val sample = AyahShareCardData(
+      referenceText = "Al-Baqarah 2:255",
+      arabicText = "ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلۡحَيُّ ٱلۡقَيُّومُ",
+      translationText = "Allah - there is no deity except Him, the Ever-Living.",
+      startSura = 2,
+      startAyah = 255,
+      endSura = 2,
+      endAyah = 255
+    )
+
+    for (mode in AyahCardWatermarkMode.entries) {
+      val rendered = AyahCardBitmapRenderer.render(
+        context = context,
+        data = sample,
+        theme = AyahCardTheme.EMERALD,
+        aspectRatio = AyahCardAspectRatio.STORY,
+        arabicFont = AyahCardArabicFont.SYSTEM,
+        textColorScheme = AyahCardTextColorScheme.THEME_DEFAULT,
+        fontSizeScale = 1.0f,
+        showArabic = true,
+        showTranslation = true,
+        showFootnotes = false,
+        transparentBackground = false,
+        cardWidthPx = 540,
+        watermarkMode = mode
+      )
+      try {
+        assertThat(rendered.width).isEqualTo(540)
+        assertThat(rendered.height).isEqualTo(960)
+      } finally {
+        rendered.recycle()
+      }
+    }
+  }
+
+  @Test
+  fun closingDuaConfigSanitizesInputHandlesBidiSafelyAndRendersEndFrames() {
+    val messy = "  https://evil.site  Abdul   Rahman 🚀\n123  "
+    val sanitized = ClosingDuaConfig.sanitizeDeceasedName(messy)
+    assertThat(sanitized).isEqualTo("Abdul Rahman")
+    assertThat(sanitized).doesNotContain("https")
+    assertThat(ClosingDuaConfig.sanitizeDeceasedName("A".repeat(45)).length).isEqualTo(30)
+
+    val invalidCustom = ClosingDuaConfig(mode = ClosingDuaMode.CUSTOM_DECEASED, deceasedName = "   123!  ")
+    assertThat(invalidCustom.isValid).isFalse()
+    assertThat(invalidCustom.isEnabledAndValid).isFalse()
+
+    // Latin name keeps Arabic supplication pure RTL (avoiding bidi mixing) while inserting name into localized text
+    val latinMale = ClosingDuaConfig(ClosingDuaMode.CUSTOM_DECEASED, "Ibrahim", DeceasedGender.MALE)
+    val latinLines = latinMale.buildLines(context, isKannada = false)!!
+    assertThat(latinLines.arabicText).isEqualTo("اللَّهُمَّ اغْفِرْ لَهُ وَارْحَمْهُ")
+    assertThat(latinLines.translationText).contains("Ibrahim")
+    assertThat(latinLines.translationText).contains("him")
+
+    val latinFemaleKn = ClosingDuaConfig(ClosingDuaMode.CUSTOM_DECEASED, "Amina", DeceasedGender.FEMALE)
+      .buildLines(context, isKannada = true)!!
+    assertThat(latinFemaleKn.arabicText).isEqualTo("اللَّهُمَّ اغْفِرْ لَهَا وَارْحَمْهَا")
+    assertThat(latinFemaleKn.translationText).contains("Amina")
+
+    // Pure Arabic name embeds cleanly inside the Arabic supplication
+    val arabicMale = ClosingDuaConfig(ClosingDuaMode.CUSTOM_DECEASED, "عبد الله", DeceasedGender.MALE)
+      .buildLines(context, isKannada = false)!!
+    assertThat(arabicMale.arabicText).contains("عبد الله")
+
+    // Multiple curated Closing Du'a presets (Quranic & general) render with adaptive duration & EN/KN copy
+    assertThat(ClosingDuaPreset.entries.size).isAtLeast(8)
+    for (preset in ClosingDuaPreset.entries) {
+      val cfg = ClosingDuaConfig(
+        mode = ClosingDuaMode.PARENTS_AND_ALL,
+        preset = preset
+      )
+      assertThat(cfg.isEnabledAndValid).isTrue()
+      assertThat(cfg.resolvedDurationMs).isEqualTo(preset.durationMs)
+      val enLines = cfg.buildLines(context, isKannada = false)!!
+      val knLines = cfg.buildLines(context, isKannada = true)!!
+      assertThat(enLines.arabicText).isNotEmpty()
+      assertThat(enLines.composeArabicText).isNotEmpty()
+      assertThat(enLines.translationText).isNotEmpty()
+      assertThat(knLines.translationText).isNotEmpty()
+      assertThat(enLines.isQuranicScript).isEqualTo(preset.isQuranic)
+      if (preset.ayahRef != null) {
+        assertThat(enLines.headerLabel).contains(preset.ayahRef!!)
+      }
+    }
+
+    val bothWorldsRendered = AyahCardBitmapRenderer.renderClosingDuaFrame(
+      context = context,
+      config = ClosingDuaConfig(
+        mode = ClosingDuaMode.PARENTS_AND_ALL,
+        preset = ClosingDuaPreset.GOOD_IN_BOTH_WORLDS
+      ),
+      isKannada = true,
+      theme = AyahCardTheme.EMERALD,
+      aspectRatio = AyahCardAspectRatio.STORY,
+      arabicFont = AyahCardArabicFont.SYSTEM,
+      translationFont = AyahCardTranslationFont.SANS,
+      cardWidthPx = 540,
+      watermarkMode = AyahCardWatermarkMode.FULL_BADGE
+    )
+    try {
+      assertThat(bothWorldsRendered.width).isEqualTo(540)
+      assertThat(bothWorldsRendered.height).isEqualTo(960)
+    } finally {
+      bothWorldsRendered.recycle()
+    }
+
+    // Deceased templates handle paradise & light-in-grave variants safely across genders
+    val paradiseFemale = ClosingDuaConfig(
+      mode = ClosingDuaMode.CUSTOM_DECEASED,
+      deceasedName = "Khadija",
+      gender = DeceasedGender.FEMALE,
+      deceasedTemplate = DeceasedDuaTemplate.GRANT_PARADISE
+    )
+    val paradiseLines = paradiseFemale.buildLines(context, isKannada = false)!!
+    assertThat(paradiseFemale.resolvedDurationMs).isEqualTo(3000L)
+    assertThat(paradiseLines.arabicText).contains("وَأَسْكِنْهَا")
+    assertThat(paradiseLines.translationText).contains("Khadija")
+
+    val frame = AyahCardBitmapRenderer.renderClosingDuaFrame(
+      context = context,
+      config = ClosingDuaConfig(ClosingDuaMode.PARENTS_AND_ALL),
+      isKannada = true,
+      theme = AyahCardTheme.EMERALD,
+      aspectRatio = AyahCardAspectRatio.STORY,
+      arabicFont = AyahCardArabicFont.SYSTEM,
+      translationFont = AyahCardTranslationFont.SANS,
+      cardWidthPx = 540,
+      watermarkMode = AyahCardWatermarkMode.MINIMAL_TEXT
+    )
+    try {
+      assertThat(frame.width).isEqualTo(540)
+      assertThat(frame.height).isEqualTo(960)
+    } finally {
+      frame.recycle()
+    }
+  }
+
+  @Test
+  fun buildFullCaptionTextIncludesArabicStrippedTranslationCitationAndShareUrl() {
+    val caption = AyahCardBitmapRenderer.buildFullCaptionText(
+      AyahShareCardData(
+        referenceText = "Surah Al-Kahf · 18:10",
+        arabicText = "رَبَّنَا آتِنَا مِن لَّدُنكَ رَحْمَةً",
+        translationText = "Our Lord, grant us from Yourself mercy [1].",
+        footnotes = listOf("Tafsir note")
+      ),
+      showArabic = true,
+      showTranslation = true,
+      showFootnotes = false
+    )
+    assertThat(caption).contains("رَبَّنَا آتِنَا مِن لَّدُنكَ رَحْمَةً")
+    assertThat(caption).contains("Our Lord, grant us from Yourself mercy.")
+    assertThat(caption).doesNotContain("[1]")
+    assertThat(caption).contains("[Surah Al-Kahf · 18:10]")
+    assertThat(caption).endsWith(AyahCardBitmapRenderer.SHARE_URL)
+  }
+
+  @Test
+  fun recitationMilestoneTrackerEnforcesAntiIdleFridayMultiplierAndTierUnlocks() {
+    // Active ticker: idle > 60s without audio returns 0; active audio/foreground returns 1 (or 2 on Friday)
+    assertThat(
+      RecitationMilestoneTracker.computeIncrementForTick(
+        isForeground = true,
+        nowElapsedMs = 100_000L,
+        lastInteractionElapsedMs = 30_000L, // 70s ago > 60s idle timeout
+        activeAudioSourceCount = 0,
+        isFriday = false
+      )
+    ).isEqualTo(0)
+
+    assertThat(
+      RecitationMilestoneTracker.computeIncrementForTick(
+        isForeground = false, // screen locked / backgrounded while audio plays
+        nowElapsedMs = 100_000L,
+        lastInteractionElapsedMs = 0L,
+        activeAudioSourceCount = 1,
+        isFriday = false
+      )
+    ).isEqualTo(1)
+
+    assertThat(
+      RecitationMilestoneTracker.computeIncrementForTick(
+        isForeground = true,
+        nowElapsedMs = 100_000L,
+        lastInteractionElapsedMs = 90_000L,
+        activeAudioSourceCount = 0,
+        isFriday = true
+      )
+    ).isEqualTo(2)
+
+    RecitationMilestoneTracker.resetForTesting(context)
+    val initial = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(initial.isMinimalUnlocked).isFalse()
+    assertThat(initial.isCleanUnlocked).isFalse()
+    assertThat(initial.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.FULL_BADGE)
+
+    // Locked watermark tiers reject premature selection
+    assertThat(
+      RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.MINIMAL_TEXT)
+    ).isFalse()
+
+    // Cross Tier 1 (45m = 2,700s)
+    RecitationMilestoneTracker.addDebugBonusPoints(context, RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
+    val afterMinimal = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(afterMinimal.isMinimalUnlocked).isTrue()
+    assertThat(afterMinimal.isCleanUnlocked).isFalse()
+    assertThat(afterMinimal.newlyUnlockedMinimal).isTrue()
+    assertThat(
+      RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.MINIMAL_TEXT)
+    ).isTrue()
+    assertThat(
+      RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.NONE)
+    ).isFalse()
+
+    RecitationMilestoneTracker.consumePendingCelebrations(context)
+    assertThat(RecitationMilestoneTracker.currentSnapshot(context).newlyUnlockedMinimal).isFalse()
+
+    // Cross Tier 2 (3h = 10,800s) + closing Du'a persistence check
+    RecitationMilestoneTracker.addDebugBonusPoints(
+      context,
+      RecitationMilestoneTracker.CLEAN_UNLOCK_POINTS - RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS
+    )
+    assertThat(
+      RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.NONE)
+    ).isTrue()
+    RecitationMilestoneTracker.updateClosingDuaConfig(
+      context,
+      ClosingDuaConfig(
+        mode = ClosingDuaMode.CUSTOM_DECEASED,
+        deceasedName = "  Maryam  ",
+        gender = DeceasedGender.FEMALE,
+        preset = ClosingDuaPreset.STEADFAST_HEART,
+        deceasedTemplate = DeceasedDuaTemplate.LIGHT_GRAVE
+      )
+    )
+    val finalSnap = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(finalSnap.isCleanUnlocked).isTrue()
+    assertThat(finalSnap.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.NONE)
+    assertThat(finalSnap.closingDuaConfig.sanitizedName).isEqualTo("Maryam")
+    assertThat(finalSnap.closingDuaConfig.gender).isEqualTo(DeceasedGender.FEMALE)
+    assertThat(finalSnap.closingDuaConfig.preset).isEqualTo(ClosingDuaPreset.STEADFAST_HEART)
+    assertThat(finalSnap.closingDuaConfig.deceasedTemplate).isEqualTo(DeceasedDuaTemplate.LIGHT_GRAVE)
+  }
+
+  @Test
+  fun outroCrossfadeTimestampsGenerateDenseIntermediateAnimationFrames() {
+    val exporter = AyahVideoExporter(context)
+    val dummyBmp = { _: Int, _: Int ->
+      android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+    val slides = listOf(
+      AyahVideoExporter.TimedSlideSource(
+        startMs = 0L,
+        endMs = 3000L,
+        transitionGroupId = 0,
+        renderBitmap = dummyBmp
+      ),
+      AyahVideoExporter.TimedSlideSource(
+        startMs = 3000L,
+        endMs = Long.MAX_VALUE,
+        transitionGroupId = 1,
+        transitionDurationMs = AyahVideoExporter.OUTRO_CROSSFADE_MS,
+        renderBitmap = dummyBmp
+      )
+    )
+
+    val timestampsUs = exporter.buildFrameTimestampsUs(
+      durationUs = 6_000_000L,
+      fps = 12,
+      slides = slides,
+      hasVideoBg = false
+    )
+    val fadeWindowFrames = timestampsUs.count { it in 3_000_000L..3_520_000L }
+    assertThat(fadeWindowFrames).isAtLeast(12)
+  }
+
+  @Test
+  fun progressiveBitmapDownscalingResizesCleanlyWithoutMutatingSource() {
+    val source = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888)
+    val scaled = AyahCardBitmapRenderer.scaleBitmapProgressive(source, 54, 54)
+    try {
+      assertThat(source.isRecycled).isFalse()
+      assertThat(scaled).isNotSameInstanceAs(source)
+      assertThat(scaled.width).isEqualTo(54)
+      assertThat(scaled.height).isEqualTo(54)
+    } finally {
+      if (!scaled.isRecycled && scaled !== source) scaled.recycle()
+      if (!source.isRecycled) source.recycle()
+    }
+  }
+
+  @Test
+  fun bottomUpRgbaToYuv420FlipsRowsCorrectlyAndCalculatesPlanarVsSemiPlanarSize() {
+    val width = 4
+    val height = 4
+    // Bottom-up buffer: row 0 (bottom) is pure white, row height-1 (top) is pure black
+    val rgbaBottomUp = ByteArray(width * height * 4)
+    for (x in 0 until width) {
+      val off = x * 4
+      rgbaBottomUp[off] = 0xFF.toByte()
+      rgbaBottomUp[off + 1] = 0xFF.toByte()
+      rgbaBottomUp[off + 2] = 0xFF.toByte()
+      rgbaBottomUp[off + 3] = 0xFF.toByte()
+    }
+
+    val yBuf = java.nio.ByteBuffer.allocate(width * height)
+    val uBuf = java.nio.ByteBuffer.allocate((width / 2) * (height / 2))
+    val vBuf = java.nio.ByteBuffer.allocate((width / 2) * (height / 2))
+    AyahVideoExporter.writeRgbaBottomUpToYuv420Planes(
+      rgbaBottomUp = rgbaBottomUp,
+      width = width,
+      height = height,
+      yBuf = yBuf,
+      yRowStride = width,
+      yPixelStride = 1,
+      uBuf = uBuf,
+      uRowStride = width / 2,
+      uPixelStride = 1,
+      vBuf = vBuf,
+      vRowStride = width / 2,
+      vPixelStride = 1
+    )
+
+    // Top visual row (y=0) came from black row index (height-1), so Y ~ 16
+    assertThat(yBuf.get(0).toInt() and 0xFF).isEqualTo(16)
+    // Bottom visual row (y=height-1) came from white row index 0, so Y ~ 235
+    assertThat(yBuf.get((height - 1) * width).toInt() and 0xFF).isEqualTo(235)
+
+    assertThat(
+      AyahVideoExporter.calculateYuv420InputByteCount(
+        height = 848,
+        yRowStride = 480,
+        uRowStride = 240,
+        vRowStride = 240,
+        uPixelStride = 1
+      )
+    ).isEqualTo(480 * 848 * 3 / 2)
+
+    assertThat(
+      AyahVideoExporter.calculateYuv420InputByteCount(
+        height = 848,
+        yRowStride = 480,
+        uRowStride = 480,
+        vRowStride = 480,
+        uPixelStride = 2
+      )
+    ).isEqualTo(480 * 848 * 3 / 2)
+  }
+
+  @Test
+  fun qrBitmapUsesUniformIntegerModulesWithoutAntiAliasedGrays() {
+    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+      AyahCardBitmapRenderer.SHARE_URL,
+      com.google.zxing.BarcodeFormat.QR_CODE,
+      0,
+      0,
+      mapOf(com.google.zxing.EncodeHintType.MARGIN to 0)
+    )
+    val bmp = AyahCardBitmapRenderer.generateQrBitmap(AyahCardBitmapRenderer.SHARE_URL, 89)
+    assertThat(bmp).isNotNull()
+    try {
+      val nonNullBmp = bmp!!
+      val modCount = matrix.width
+      val expectedModulePx = (89 / modCount).coerceAtLeast(1)
+      assertThat(nonNullBmp.width).isEqualTo(modCount * expectedModulePx)
+      assertThat(nonNullBmp.height).isEqualTo(modCount * expectedModulePx)
+
+      // Every modulePx x modulePx block must be uniformly solid black or solid white.
+      for (my in 0 until modCount) {
+        for (mx in 0 until modCount) {
+          val expectedColor = if (matrix.get(mx, my)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+          for (dy in 0 until expectedModulePx) {
+            for (dx in 0 until expectedModulePx) {
+              assertThat(nonNullBmp.getPixel(mx * expectedModulePx + dx, my * expectedModulePx + dy))
+                .isEqualTo(expectedColor)
+            }
+          }
+        }
+      }
+    } finally {
+      bmp?.recycle()
+    }
+  }
+
+  @Test
+  fun staticBitrateProfileAndOverlayContrastMaximizeSharpness() {
+    val caps = AyahVideoExporter.AvcEncoderCapabilities(
+      codecName = "c2.qti.avc.encoder",
+      widthAlignment = 2,
+      heightAlignment = 2,
+      supports1080p30 = true,
+      supports720p30 = true,
+      maxHighProfileLevel = android.media.MediaCodecInfo.CodecProfileLevel.AVCLevel42
+    )
+    val staticChain = AyahVideoExporter.buildExportProfileChain(
+      hasVideoBg = false,
+      isMultiSlide = false,
+      durationUs = 20_000_000L,
+      totalRamBytes = 12_000_000_000L,
+      isLowRamDevice = false,
+      sdkInt = 34,
+      capabilities = caps
+    )
+    assertThat(staticChain.map { it.maxWidth to it.bitRate })
+      .containsExactly(1080 to 7_500_000, 720 to 4_500_000)
+      .inOrder()
+
+    val card = AyahCardBitmapRenderer.render(
+      context = context,
+      data = AyahShareCardData(
+        referenceText = "Al-Isra 17:24",
+        arabicText = "وَٱخْفِضْ لَهُمَا",
+        translationText = "And lower to them"
+      ),
+      theme = AyahCardTheme.MIDNIGHT,
+      aspectRatio = AyahCardAspectRatio.STORY,
+      arabicFont = AyahCardArabicFont.SYSTEM,
+      textColorScheme = AyahCardTextColorScheme.PURE_WHITE,
+      fontSizeScale = 1.0f,
+      showArabic = true,
+      showTranslation = true,
+      showFootnotes = false,
+      transparentBackground = true,
+      cardWidthPx = 1080,
+      highlightCharRanges = listOf(0..6)
+    )
+    try {
+      assertThat(card.width).isEqualTo(1080)
+      assertThat(card.height).isEqualTo(1920)
+    } finally {
+      card.recycle()
+    }
+  }
+
+  @Test
+  fun milestoneTickerStopsWhenForegroundIdlePastTimeoutWithoutAudio() {
+    val timeout = RecitationMilestoneTracker.IDLE_TIMEOUT_MS
+    // Active foreground reading stays alive within timeout
+    assertThat(
+      RecitationMilestoneTracker.shouldKeepTickerRunning(
+        isForeground = true,
+        nowElapsedMs = 10_000L + timeout,
+        lastInteractionElapsedMs = 10_000L,
+        activeAudioSourceCount = 0
+      )
+    ).isTrue()
+
+    // Idle reading past timeout without active audio stops 1 Hz wakeups to save battery
+    assertThat(
+      RecitationMilestoneTracker.shouldKeepTickerRunning(
+        isForeground = true,
+        nowElapsedMs = 10_000L + timeout + 1L,
+        lastInteractionElapsedMs = 10_000L,
+        activeAudioSourceCount = 0
+      )
+    ).isFalse()
+
+    // Background audio playback keeps ticker running while listening
+    assertThat(
+      RecitationMilestoneTracker.shouldKeepTickerRunning(
+        isForeground = false,
+        nowElapsedMs = 500_000L,
+        lastInteractionElapsedMs = 10_000L,
+        activeAudioSourceCount = 1
+      )
+    ).isTrue()
+  }
+
+  @Test
+  fun remotePhotoDecodesFullResolutionAsArgb8888AndThumbnailAsRgb565() {
+    val repo = RemoteBackgroundRepository(context)
+    val src = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+    val pngBytes = java.io.ByteArrayOutputStream().use { out ->
+      src.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+      out.toByteArray()
+    }
+    src.recycle()
+
+    val thumb = repo.decodeBitmap(bytes = pngBytes, maxDimensionPx = 320)
+    val full = repo.decodeBitmap(bytes = pngBytes, maxDimensionPx = 1440)
+    assertThat(thumb).isNotNull()
+    assertThat(full).isNotNull()
+    try {
+      assertThat(thumb!!.config).isEqualTo(android.graphics.Bitmap.Config.RGB_565)
+      assertThat(full!!.config).isEqualTo(android.graphics.Bitmap.Config.ARGB_8888)
+    } finally {
+      thumb?.recycle()
+      full?.recycle()
+    }
+  }
+
+  @Test
+  fun minimalCreditLabelIncludesHttpsScheme() {
+    val label = AyahCardBitmapRenderer.formatMinimalCreditLabel(context)
+    assertThat(label).contains("https://")
+    assertThat(label).endsWith(AyahCardBitmapRenderer.DISPLAY_URL)
+  }
+
+  @Test
+  fun watermarkAndClosingDuaStaySessionScopedAndDefaultToFullBadgeAndOff() {
+    RecitationMilestoneTracker.resetForTesting(context)
+    RecitationMilestoneTracker.addDebugBonusPoints(context, RecitationMilestoneTracker.CLEAN_UNLOCK_POINTS)
+
+    // Defaults start at Full Badge (QR) and Closing Du'a OFF even when unlocked.
+    val initial = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(initial.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.FULL_BADGE)
+    assertThat(initial.closingDuaConfig.mode).isEqualTo(ClosingDuaMode.OFF)
+
+    // Session selections apply in memory immediately without persisting across sessions.
+    assertThat(RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.MINIMAL_TEXT))
+      .isTrue()
+    assertThat(RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.NONE))
+      .isTrue()
+    RecitationMilestoneTracker.updateClosingDuaConfig(
+      context,
+      ClosingDuaConfig(
+        mode = ClosingDuaMode.CUSTOM_DECEASED,
+        deceasedName = "Maryam",
+        gender = DeceasedGender.FEMALE,
+        preset = ClosingDuaPreset.STEADFAST_HEART,
+        deceasedTemplate = DeceasedDuaTemplate.LIGHT_GRAVE
+      )
+    )
+    val inSession = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(inSession.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.NONE)
+    assertThat(inSession.closingDuaConfig.mode).isEqualTo(ClosingDuaMode.CUSTOM_DECEASED)
+    assertThat(inSession.closingDuaConfig.sanitizedName).isEqualTo("Maryam")
+
+    val prefs = context.getSharedPreferences(
+      RecitationMilestoneTracker.PREFS_NAME,
+      android.content.Context.MODE_PRIVATE
+    )
+    assertThat(prefs.contains("selected_watermark_mode")).isFalse()
+    assertThat(prefs.contains("closing_dua_mode")).isFalse()
+    assertThat(prefs.contains("closing_dua_name")).isFalse()
+
+    // Exiting / reopening Studio resets watermark back to Full Badge and Closing Du'a to Off.
+    RecitationMilestoneTracker.resetSessionStudioChoices(context)
+    val reopened = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(reopened.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.FULL_BADGE)
+    assertThat(reopened.closingDuaConfig.mode).isEqualTo(ClosingDuaMode.OFF)
+    assertThat(reopened.isCleanUnlocked).isTrue()
+
+    // Even if legacy preferences had saved watermark / Closing Du'a values, cold-start clears them.
+    prefs.edit()
+      .putString("selected_watermark_mode", AyahCardWatermarkMode.MINIMAL_TEXT.id)
+      .putString("closing_dua_mode", ClosingDuaMode.CUSTOM_DECEASED.id)
+      .putString("closing_dua_name", "legacy")
+      .commit()
+    RecitationMilestoneTracker.toggleDebugFridayForced(context)
+    val debugField = RecitationMilestoneTracker::class.java.getDeclaredField("initialized")
+    debugField.isAccessible = true
+    debugField.setBoolean(RecitationMilestoneTracker, false)
+
+    val coldStart = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(coldStart.effectiveWatermarkMode).isEqualTo(AyahCardWatermarkMode.FULL_BADGE)
+    assertThat(coldStart.closingDuaConfig.mode).isEqualTo(ClosingDuaMode.OFF)
+    assertThat(prefs.contains("selected_watermark_mode")).isFalse()
+    assertThat(prefs.contains("closing_dua_mode")).isFalse()
+    val isAppDebuggable =
+      (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    assertThat(coldStart.isDebugFridayForced).isEqualTo(isAppDebuggable)
+  }
+
+  @Test
+  fun readingJournalTracksRealTimeDailyHistoryGoalAndPreservesMilestonesOnClear() {
+    RecitationMilestoneTracker.resetForTesting(context)
+    RecitationMilestoneTracker.addDebugBonusPoints(context, RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
+
+    // Friday 2026-11-27 (2 days ago relative to Sunday 2026-11-29) + Today Sunday 2026-11-29
+    val friday = java.util.Calendar.getInstance(java.util.Locale.US).apply {
+      set(2026, java.util.Calendar.NOVEMBER, 27, 13, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val sunday = java.util.Calendar.getInstance(java.util.Locale.US).apply {
+      set(2026, java.util.Calendar.NOVEMBER, 29, 21, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+
+    RecitationMilestoneTracker.recordActiveJournalSecondsForTesting(context, 420, friday) // 7m on Friday
+    RecitationMilestoneTracker.recordActiveJournalSecondsForTesting(context, 660, sunday) // 11m today
+
+    val snap = RecitationMilestoneTracker.currentJournalSnapshot(context, sunday)
+    assertThat(snap.todaySeconds).isEqualTo(660)
+    assertThat(snap.totalActiveSeconds).isEqualTo(1080)
+    assertThat(snap.totalActiveDays).isEqualTo(2)
+    assertThat(snap.fridayActiveSeconds).isEqualTo(420)
+    assertThat(snap.dailyGoalMinutes).isEqualTo(RecitationMilestoneTracker.DEFAULT_DAILY_GOAL_MINUTES)
+    assertThat(snap.isTodayGoalMet).isTrue()
+    assertThat(snap.todayGoalProgress).isEqualTo(1f)
+    assertThat(snap.last7Days).hasSize(7)
+    assertThat(snap.last7Days.last().dateKey).isEqualTo("2026-11-29")
+    assertThat(snap.last7Days.last().isToday).isTrue()
+    assertThat(snap.last7Days.last().activeSeconds).isEqualTo(660)
+    assertThat(snap.last7Days[4].dateKey).isEqualTo("2026-11-27")
+    assertThat(snap.last7Days[4].activeSeconds).isEqualTo(420)
+
+    // Raising goal to 30m updates goal progress cleanly
+    RecitationMilestoneTracker.setDailyGoalMinutes(context, 30)
+    val higherGoal = RecitationMilestoneTracker.currentJournalSnapshot(context, sunday)
+    assertThat(higherGoal.dailyGoalMinutes).isEqualTo(30)
+    assertThat(higherGoal.isTodayGoalMet).isFalse()
+    assertThat(higherGoal.todayGoalProgress).isWithin(0.01f).of(660f / 1800f)
+
+    // Cold-start reload preserves journal data
+    val initField = RecitationMilestoneTracker::class.java.getDeclaredField("initialized")
+    initField.isAccessible = true
+    initField.setBoolean(RecitationMilestoneTracker, false)
+    val reloaded = RecitationMilestoneTracker.currentJournalSnapshot(context, sunday)
+    assertThat(reloaded.totalActiveSeconds).isEqualTo(1080)
+    assertThat(reloaded.fridayActiveSeconds).isEqualTo(420)
+    assertThat(reloaded.dailyGoalMinutes).isEqualTo(30)
+
+    // Clearing the private journal resets journal metrics while keeping unlocked watermark milestones
+    RecitationMilestoneTracker.clearReadingJournal(context)
+    val cleared = RecitationMilestoneTracker.currentJournalSnapshot(context, sunday)
+    assertThat(cleared.totalActiveSeconds).isEqualTo(0)
+    assertThat(cleared.totalActiveDays).isEqualTo(0)
+    assertThat(cleared.fridayActiveSeconds).isEqualTo(0)
+    assertThat(cleared.todaySeconds).isEqualTo(0)
+
+    val milestoneAfterClear = RecitationMilestoneTracker.currentSnapshot(context)
+    assertThat(milestoneAfterClear.milestonePoints)
+      .isEqualTo(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
+    assertThat(milestoneAfterClear.isMinimalUnlocked).isTrue()
+  }
+
+  @Test
+  fun remoteBackgroundRepository_honorsCacheTtlHoursAndForceRefresh() = runTest {
+    val bgCacheDir = File(context.cacheDir, "remote_ayah_backgrounds")
+    bgCacheDir.deleteRecursively()
+    RemoteBackgroundRepository.resetCacheMetadataForTesting(context)
+
+    var requests = 0
+    val json = """
+      {
+        "version": 13,
+        "cacheTtlHours": 3,
+        "backgrounds": [
+          {
+            "id": "bg_test",
+            "name": "Test Background",
+            "thumbnailUrl": "https://example.com/thumb.jpg",
+            "imageUrl": "https://example.com/full.jpg"
+          }
+        ],
+        "videos": []
+      }
+    """.trimIndent()
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        requests++
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(json.toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      .build()
+
+    try {
+      val repo = RemoteBackgroundRepository(context, client)
+      val urls = listOf("https://example.com/data/api/backgrounds.json")
+      val t0 = 1_700_000_000_000L
+
+      val items1 = repo.fetchCatalog(forceRefresh = false, nowMs = t0, urlsOverride = urls)
+      assertThat(items1).hasSize(1)
+      assertThat(requests).isEqualTo(1)
+      assertThat(repo.shouldAutoFetch(t0 + 3_600_000L)).isFalse()
+
+      // Within 3h TTL -> skips network
+      val items2 = repo.fetchCatalog(forceRefresh = false, nowMs = t0 + 2L * 3_600_000L, urlsOverride = urls)
+      assertThat(items2).hasSize(1)
+      assertThat(requests).isEqualTo(1)
+
+      // After 3h TTL -> refreshes automatically
+      val items3 = repo.fetchCatalog(forceRefresh = false, nowMs = t0 + 3L * 3_600_000L + 1L, urlsOverride = urls)
+      assertThat(items3).hasSize(1)
+      assertThat(requests).isEqualTo(2)
+
+      // Manual forceRefresh bypasses TTL immediately
+      repo.fetchCatalog(forceRefresh = true, nowMs = t0 + 3L * 3_600_000L + 2L, urlsOverride = urls)
+      assertThat(requests).isEqualTo(3)
+
+      // Clamping checks
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{"cacheTtlHours":0}""")).isEqualTo(1)
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{"cacheTtlHours":999}""")).isEqualTo(168)
+      assertThat(RemoteBackgroundRepository.parseCacheTtlHours("""{}""")).isEqualTo(24)
+    } finally {
+      RemoteBackgroundRepository.resetCacheMetadataForTesting(context)
+      bgCacheDir.deleteRecursively()
+    }
   }
 }

@@ -6,14 +6,16 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import com.google.common.collect.ImmutableList
 import com.quran.data.model.audio.Qari
-import com.quran.data.source.PageProvider
+import com.quran.labs.androidquran.common.audio.util.QariUtil
+import com.quran.labs.androidquran.common.audio.util.resolveDisplayName
 import com.quran.mobile.di.qualifier.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import javax.inject.Inject
 
 class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val appContext: Context,
-                                                private val pageProvider: PageProvider) {
+                                                private val qariUtil: QariUtil) {
 
   private val qariMediaItem: MediaItem by lazy {
     MediaItem.Builder()
@@ -36,7 +38,7 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
       if (parentId == ROOT_ID) {
         ImmutableList.of(qariMediaItem)
       } else if (parentId == QARI_ID) {
-        val items = pageProvider.getQaris()
+        val items = qariUtil.getQariList()
           .filter { it.isGapless }
           .take(2)
           .map { qari -> makeMediaItem(qari) }
@@ -54,7 +56,7 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
   suspend fun child(mediaId: String): MediaItem? {
     return withContext(Dispatchers.IO) {
       val qariId = mediaId.substringAfterLast("_").toIntOrNull() ?: -1
-      val qari = pageProvider.getQaris().firstOrNull { it.id == qariId }
+      val qari = qariUtil.getQariList().firstOrNull { it.id == qariId }
       val isSura = mediaId.startsWith("sura_")
       if (isSura) {
         val sura = mediaId.substringAfter("_").substringBefore("_").toIntOrNull() ?: -1
@@ -84,8 +86,8 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
 
   suspend fun search(query: String): List<MediaItem> {
     return withContext(Dispatchers.IO) {
-      val matchingQaris = pageProvider.getQaris()
-        .filter { it.isGapless && appContext.getString(it.nameResource).contains(query, true) }
+      val matchingQaris = qariUtil.getQariList()
+        .filter { it.isGapless && it.resolveDisplayName(appContext).contains(query, true) }
         .map { makeMediaItem(it) }
 
       // TODO: add sura search
@@ -98,7 +100,7 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
    * Typically, this is a list of 114 [MediaItem]s, one for each sura.
    */
   private fun suraMediaItemsForQariId(qariId: Int): ImmutableList<MediaItem> {
-    val qari = pageProvider.getQaris().firstOrNull { it.id == qariId }
+    val qari = qariUtil.getQariList().firstOrNull { it.id == qariId }
     return if (qari != null) {
       (1..114).map { sura ->
         makeSuraMediaItem(qari, sura)
@@ -117,7 +119,7 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
       .setMediaId(mediaId)
       .setMediaMetadata(
         MediaMetadata.Builder()
-          .setTitle(appContext.getString(qari.nameResource))
+          .setTitle(qari.resolveDisplayName(appContext))
           .setIsBrowsable(true)
           .setMediaType(MediaMetadata.MEDIA_TYPE_ARTIST)
           .setIsPlayable(false)
@@ -131,6 +133,7 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
    */
   private fun makeSuraMediaItem(qari: Qari, sura: Int): MediaItem {
     val suraName = getSuraName(appContext, sura, true, false)
+    val remoteUrl = String.format(Locale.US, qari.urlPattern(), sura)
     return MediaItem.Builder()
       .setMediaId("sura_${sura}_${qari.id}")
       .setMediaMetadata(
@@ -141,11 +144,11 @@ class BrowsableSurahBuilder @Inject constructor(@ApplicationContext private val 
           .setDisplayTitle(suraName)
           .setTrackNumber(sura)
           .setTotalTrackCount(114)
-          .setArtist(appContext.getString(qari.nameResource))
+          .setArtist(qari.resolveDisplayName(appContext))
           .build()
       )
       .setMimeType(MimeTypes.AUDIO_MPEG)
-      .setUri(qari.url + makeThreeDigit(sura) + ".mp3")
+      .setUri(remoteUrl)
       .build()
   }
 

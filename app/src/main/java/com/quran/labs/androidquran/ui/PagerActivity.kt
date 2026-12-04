@@ -639,6 +639,8 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
         { ayah: SuraAyah -> ensurePage(ayah.sura, ayah.ayah) },
         { sliderPage: Int -> showSlider(slidingPagerAdapter.getPagePosition(sliderPage)) }
       ))
+
+    handleAutoShareFromIntent(intent)
   }
 
   private fun registerBackPressedCallbacks() {
@@ -1117,6 +1119,53 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
       }
 
       setIntent(intent)
+    }
+    handleAutoShareFromIntent(intent)
+  }
+
+  private fun handleAutoShareFromIntent(targetIntent: Intent?) {
+    val mode = targetIntent?.getStringExtra(EXTRA_AUTO_SHARE_MODE) ?: return
+    targetIntent.removeExtra(EXTRA_AUTO_SHARE_MODE)
+    val sura = targetIntent.getIntExtra(EXTRA_HIGHLIGHT_SURA, 1).coerceIn(1, Constants.SURAS_COUNT)
+    val maxAyah = quranInfo.getNumberOfAyahs(sura).coerceAtLeast(1)
+    val startAyah = targetIntent.getIntExtra(EXTRA_HIGHLIGHT_AYAH, 1).coerceIn(1, maxAyah)
+    val endAyah = targetIntent.getIntExtra(EXTRA_SHARE_END_AYAH, startAyah).coerceIn(startAyah, maxAyah)
+    val shareQariId = if (targetIntent.hasExtra(EXTRA_SHARE_QARI_ID)) {
+      targetIntent.getIntExtra(EXTRA_SHARE_QARI_ID, -1).takeIf { it >= 0 }
+    } else {
+      null
+    }
+    val shareBackgroundId = targetIntent.getStringExtra(EXTRA_SHARE_BACKGROUND_ID)
+      ?.takeIf { it.isNotBlank() }
+    targetIntent.removeExtra(EXTRA_SHARE_END_AYAH)
+    targetIntent.removeExtra(EXTRA_SHARE_QARI_ID)
+    targetIntent.removeExtra(EXTRA_SHARE_BACKGROUND_ID)
+
+    if (mode != AUTO_SHARE_MODE_IMAGE && mode != AUTO_SHARE_MODE_VIDEO) return
+    if (!quranFileUtils.hasArabicSearchDatabase()) {
+      showGetRequiredFilesDialog()
+      return
+    }
+
+    val versesCount = 1 + abs(
+      quranInfo.getAyahId(sura, startAyah) - quranInfo.getAyahId(sura, endAyah)
+    )
+    val verseRange = VerseRange(sura, startAyah, sura, endAyah, versesCount)
+    scope.launch {
+      val activeTranslations = translationPresenter.getTranslations(quranSettings)
+      val result = translationPresenter.getVerses(true, activeTranslations, verseRange)
+      if (isFinishing || isDestroyed) return@launch
+      val cardData = buildAyahShareCardData(result.ayahInformation, verseRange)
+      if (isFinishing || isDestroyed) return@launch
+      startActivity(
+        com.quran.mobile.feature.sharestudio.ShareAyahImageActivity.createIntent(
+          this@PagerActivity,
+          cardData,
+          isVideoMode = (mode == AUTO_SHARE_MODE_VIDEO),
+          initialQariId = shareQariId ?: qariManager.currentQari().id,
+          initialBackgroundId = shareBackgroundId
+        )
+      )
     }
   }
 
@@ -3354,6 +3403,12 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     const val EXTRA_JUMP_TO_TRANSLATION: String = "jumpToTranslation"
     const val EXTRA_HIGHLIGHT_SURA: String = "highlightSura"
     const val EXTRA_HIGHLIGHT_AYAH: String = "highlightAyah"
+    const val EXTRA_AUTO_SHARE_MODE: String = "autoShareMode"
+    const val EXTRA_SHARE_END_AYAH: String = "shareEndAyah"
+    const val EXTRA_SHARE_QARI_ID: String = "shareQariId"
+    const val EXTRA_SHARE_BACKGROUND_ID: String = "shareBackgroundId"
+    const val AUTO_SHARE_MODE_IMAGE: String = "image"
+    const val AUTO_SHARE_MODE_VIDEO: String = "video"
     const val LAST_WAS_DUAL_PAGES: String = "wasDualPages"
 
     private const val DEFAULT_HIDE_AFTER_TIME: Long = 2000

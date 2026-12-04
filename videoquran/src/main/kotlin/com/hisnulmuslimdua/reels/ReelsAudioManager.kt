@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import kotlinx.coroutines.CancellationException
@@ -68,6 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -293,40 +296,72 @@ object ReelsAudioStorage {
     val dbPath = qari.databasePath?.takeIf { it.isNotBlank() }
       ?: File(localDir, "$dbName.db").absolutePath
     val dbFile = File(dbPath)
-    if (dbFile.exists() && dbFile.length() > 4_096L &&
-      !ReelsWordTimingEngine.needsSchemaV2Upgrade(dbFile, dbName)
-    ) {
+    val hasExistingDb = dbFile.exists() && dbFile.length() > 4_096L
+    val needsUpgrade = hasExistingDb && ReelsWordTimingEngine.needsSchemaV2Upgrade(dbFile, dbName)
+    if (hasExistingDb && !needsUpgrade) {
       return
-    }
-    if (dbFile.exists() && ReelsWordTimingEngine.needsSchemaV2Upgrade(dbFile, dbName)) {
-      dbFile.delete()
     }
 
     val zipUrl = qari.gaplessDatabaseZipUrl
-      ?: throw IllegalStateException("Missing timing database URL for ${qari.name}")
-    val zipTmp = File(localDir, "$dbName.zip.tmp")
-    val dbTmp = File(dbFile.parentFile ?: localDir, "${dbFile.name}.tmp")
+    if (zipUrl.isNullOrBlank()) {
+      if (hasExistingDb) return
+      throw IllegalStateException("Missing timing database URL for ${qari.name}")
+    }
+    localDir.mkdirs()
+    val dbParentDir = (dbFile.parentFile ?: localDir).apply { mkdirs() }
+    val zipTmp = File.createTempFile("$dbName.", ".zip.tmp", localDir)
+    val dbTmp = File.createTempFile("${dbFile.name}.", ".tmp", dbParentDir)
+    val maxDecompressedBytes = 50L * 1024L * 1024L
     try {
       downloadFileWithProgress(deps.okHttpClient, zipUrl, zipTmp, minBytes = 1_024L)
       var extracted = false
-      ZipInputStream(zipTmp.inputStream()).use { zis ->
+      ZipInputStream(zipTmp.inputStream().buffered()).use { zis ->
         var entry = zis.nextEntry
         while (entry != null) {
           currentCoroutineContext().ensureActive()
-          if (!entry.isDirectory && entry.name.endsWith(".db", ignoreCase = true)) {
-            FileOutputStream(dbTmp).use { out -> zis.copyTo(out) }
+          val entryName = entry.name
+          if (!entry.isDirectory &&
+            !entryName.startsWith("__MACOSX") &&
+            ".." !in entryName &&
+            entryName.endsWith(".db", ignoreCase = true)
+          ) {
+            var totalDecompressed = 0L
+            FileOutputStream(dbTmp).use { out ->
+              val buffer = ByteArray(16 * 1024)
+              while (true) {
+                val read = zis.read(buffer)
+                if (read <= 0) break
+                totalDecompressed += read
+                if (totalDecompressed > maxDecompressedBytes) {
+                  throw IllegalStateException("Timing database zip exceeds max decompressed size")
+                }
+                out.write(buffer, 0, read)
+              }
+            }
             extracted = dbTmp.length() > 4_096L
-            break
           }
+          runCatching { zis.closeEntry() }
+          if (extracted) break
           entry = zis.nextEntry
         }
       }
       if (!extracted) throw IllegalStateException("Invalid timing database archive for ${qari.name}")
-      if (dbFile.exists()) dbFile.delete()
-      if (!dbTmp.renameTo(dbFile)) {
+      val saved = dbTmp.renameTo(dbFile) || runCatching {
+        dbTmp.copyTo(dbFile, overwrite = true)
+        true
+      }.getOrDefault(false)
+      if (!saved) {
         throw IllegalStateException("Could not save timing database for ${qari.name}")
       }
       deps.clearTimingDatabaseCache(dbPath)
+      ReelsWordTimingEngine.clearInMemoryCaches()
+    } catch (t: Throwable) {
+      if (t is kotlinx.coroutines.CancellationException) throw t
+      if (hasExistingDb && needsUpgrade && dbFile.exists() && dbFile.length() > 4_096L) {
+        Timber.w(t, "Keeping existing v1 timing database for %s after upgrade failure", qari.name)
+        return
+      }
+      throw t
     } finally {
       zipTmp.delete()
       if (dbTmp.exists()) dbTmp.delete()
@@ -400,9 +435,8 @@ fun AudioManagerSheet(
     (context.applicationContext as? com.quran.mobile.feature.sharestudio.ShareStudioHost)?.shareStudioDependencies
       ?: ReelsShareStudioDependencies(context.applicationContext, okhttp3.OkHttpClient())
   }
-  val allQaris = remember(deps) { deps.getAvailableQaris() }
-
   var inventoryRevision by remember { mutableIntStateOf(0) }
+  val allQaris = remember(deps, inventoryRevision) { deps.getAvailableQaris() }
   var selectedQariId by remember { mutableStateOf<Int?>(null) }
   var qariQuery by remember { mutableStateOf("") }
   var surahQuery by remember { mutableStateOf("") }
@@ -412,6 +446,7 @@ fun AudioManagerSheet(
   var activeDownloadPercent by remember { mutableIntStateOf(0) }
   var activeDownloadSura by remember { mutableIntStateOf(-1) }
   var isBulkDownloading by remember { mutableStateOf(false) }
+  var isCheckingUpdates by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var confirmDeleteQari by remember { mutableStateOf<QariAudioInventory?>(null) }
 
@@ -539,27 +574,85 @@ fun AudioManagerSheet(
     ) {
       if (activeInventory == null) {
         // Level 1: Reciters List
-        Text(
-          text = stringResource(R.string.reels_audio_mgr_title),
-          fontSize = 19.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = if (totalDownloadedSurahs > 0 || totalOfflineBytes > 0L) {
-            val formattedTotal = ReelsAudioStorage.formatStorageSize(totalOfflineBytes)
-            if (totalDownloadedSurahs == 1) {
-              stringResource(R.string.reels_audio_mgr_summary_one, formattedTotal)
-            } else {
-              stringResource(R.string.reels_audio_mgr_summary, totalDownloadedSurahs, formattedTotal)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.reels_audio_mgr_title),
+              fontSize = 19.sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.textPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = if (totalDownloadedSurahs > 0 || totalOfflineBytes > 0L) {
+                val formattedTotal = ReelsAudioStorage.formatStorageSize(totalOfflineBytes)
+                if (totalDownloadedSurahs == 1) {
+                  stringResource(R.string.reels_audio_mgr_summary_one, formattedTotal)
+                } else {
+                  stringResource(R.string.reels_audio_mgr_summary, totalDownloadedSurahs, formattedTotal)
+                }
+              } else {
+                stringResource(R.string.reels_audio_mgr_subtitle_empty)
+              },
+              fontSize = 12.sp,
+              color = palette.textSecondary
+            )
+          }
+          IconButton(
+            enabled = !isDownloading && !isCheckingUpdates,
+            onClick = {
+              isCheckingUpdates = true
+              errorMessage = null
+              scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                  DynamicQariCatalog.fetchAndCache(
+                    context = context,
+                    okHttpClient = deps.okHttpClient,
+                    isDebug = BuildConfig.DEBUG,
+                    forceRefresh = true
+                  )
+                  val refreshedQaris = deps.getAvailableQaris()
+                  ReelsAudioUpdater.checkAndApplyUpdates(
+                    context = context,
+                    okHttpClient = deps.okHttpClient,
+                    qaris = refreshedQaris,
+                    forceCheck = true
+                  )
+                }
+                inventoryRevision++
+                isCheckingUpdates = false
+                if (res.hasAnyUpdates) {
+                  inventoryRevision++
+                  onAudioChanged()
+                  val totalCleared = res.removedDbCount + res.removedAudioFileCount
+                  Toast.makeText(
+                    context,
+                    context.getString(R.string.reels_audio_updates_applied, totalCleared),
+                    Toast.LENGTH_LONG
+                  ).show()
+                } else if (res.errorMessage != null) {
+                  errorMessage = res.errorMessage
+                } else {
+                  Toast.makeText(
+                    context,
+                    R.string.reels_audio_up_to_date,
+                    Toast.LENGTH_SHORT
+                  ).show()
+                }
+              }
             }
-          } else {
-            stringResource(R.string.reels_audio_mgr_subtitle_empty)
-          },
-          fontSize = 12.sp,
-          color = palette.textSecondary
-        )
+          ) {
+            Icon(
+              Icons.Filled.Refresh,
+              contentDescription = stringResource(R.string.reels_audio_check_updates),
+              tint = palette.emeraldAccent
+            )
+          }
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         AudioManagerSearchField(
@@ -852,10 +945,7 @@ fun AudioManagerSheet(
           val q = surahQuery.trim()
           if (q.isEmpty()) surahs
           else surahs.filter { surah ->
-            surah.number.toString() == q ||
-              surah.name.contains(q, ignoreCase = true) ||
-              surah.meaningName.contains(q, ignoreCase = true) ||
-              surah.arabicName.contains(q, ignoreCase = true)
+            ReelsQuranRepository.matchesSurahQuery(surah, q)
           }
         }
 

@@ -20,13 +20,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
-class RemoteBackgroundRepository(context: Context) {
+class RemoteBackgroundRepository(
+  context: Context,
+  private val client: OkHttpClient = defaultOkHttpClient()
+) {
 
-  private val client = OkHttpClient.Builder()
-    .connectTimeout(12, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
-
+  private val appContext = context.applicationContext ?: context
+  private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val useDebugCatalog = ShareStudioHostProvider.resolve(context).useDebugBackgroundCatalog
 
   private val primaryCatalogUrl = if (useDebugCatalog) {
@@ -45,8 +45,38 @@ class RemoteBackgroundRepository(context: Context) {
   private val catalogCacheFile = File(cacheDir, "catalog_cache.json")
 
   companion object {
+    const val DEFAULT_CACHE_TTL_HOURS = 24
+    private const val MIN_CACHE_TTL_HOURS = 1
+    private const val MAX_CACHE_TTL_HOURS = 168
+    private const val PREFS_NAME = "remote_ayah_backgrounds_prefs"
+    private const val KEY_LAST_FETCH_MS = "last_fetch_ms"
+    private const val KEY_CACHE_TTL_HOURS = "cache_ttl_hours"
+
     private const val MAX_VIDEO_CACHE_BYTES = 120L * 1024L * 1024L
     private val videoDownloadMutexes = ConcurrentHashMap<String, Mutex>()
+
+    private fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+      .connectTimeout(12, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .build()
+
+    internal fun parseCacheTtlHours(jsonStr: String): Int {
+      return try {
+        JSONObject(jsonStr)
+          .optInt("cacheTtlHours", DEFAULT_CACHE_TTL_HOURS)
+          .coerceIn(MIN_CACHE_TTL_HOURS, MAX_CACHE_TTL_HOURS)
+      } catch (_: Exception) {
+        DEFAULT_CACHE_TTL_HOURS
+      }
+    }
+
+    internal fun resetCacheMetadataForTesting(context: Context) {
+      val appCtx = context.applicationContext ?: context
+      appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .clear()
+        .commit()
+    }
 
     // Shared across grid cells and recompositions so scrolling back never re-decodes bitmaps from disk.
     private val bitmapMemoryCache: LruCache<String, Bitmap> by lazy {
@@ -79,11 +109,36 @@ class RemoteBackgroundRepository(context: Context) {
     }
   }
 
-  suspend fun fetchCatalog(): List<RemoteAyahBackgroundItem> = withContext(Dispatchers.IO) {
-    val body = fetchString(primaryCatalogUrl) ?: fetchString(fallbackCatalogUrl)
+  /** Returns true when no valid cached catalog exists or cached `cacheTtlHours` has elapsed. */
+  fun shouldAutoFetch(nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (!catalogCacheFile.exists() || catalogCacheFile.length() == 0L) return true
+    val cached = getCachedCatalog()
+    if (cached.isNullOrEmpty()) return true
+    val lastFetchMs = prefs.getLong(KEY_LAST_FETCH_MS, 0L)
+    if (lastFetchMs <= 0L || nowMs < lastFetchMs) return true
+    val ttlHours = prefs.getInt(KEY_CACHE_TTL_HOURS, DEFAULT_CACHE_TTL_HOURS)
+      .coerceIn(MIN_CACHE_TTL_HOURS, MAX_CACHE_TTL_HOURS)
+    return nowMs - lastFetchMs >= ttlHours * 3_600_000L
+  }
+
+  suspend fun fetchCatalog(
+    forceRefresh: Boolean = false,
+    nowMs: Long = System.currentTimeMillis(),
+    urlsOverride: List<String>? = null
+  ): List<RemoteAyahBackgroundItem> = withContext(Dispatchers.IO) {
+    if (!forceRefresh && !shouldAutoFetch(nowMs)) {
+      getCachedCatalog()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+    }
+    val urls = urlsOverride ?: listOf(primaryCatalogUrl, fallbackCatalogUrl)
+    val body = urls.firstNotNullOfOrNull { fetchString(it) }
       ?: throw IllegalStateException("Unable to load cloud backgrounds catalog")
     val items = parseCatalog(body)
+    val ttlHours = parseCacheTtlHours(body)
     writeFileAtomically(catalogCacheFile) { it.writeText(body) }
+    prefs.edit()
+      .putLong(KEY_LAST_FETCH_MS, nowMs)
+      .putInt(KEY_CACHE_TTL_HOURS, ttlHours)
+      .apply()
     items
   }
 
@@ -152,7 +207,7 @@ class RemoteBackgroundRepository(context: Context) {
     return cacheKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
   }
 
-  private fun decodeBitmap(
+  internal fun decodeBitmap(
     file: File? = null,
     bytes: ByteArray? = null,
     maxDimensionPx: Int?
@@ -178,7 +233,9 @@ class RemoteBackgroundRepository(context: Context) {
     }
     val opts = BitmapFactory.Options().apply {
       inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.RGB_565
+      // Use full 32-bit ARGB_8888 for studio photos so dark/sky gradients don't band in 1440p PNG/1080p MP4;
+      // keep lightweight RGB_565 for small grid thumbnails.
+      inPreferredConfig = if (maxDimensionPx <= 320) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
     }
     return when {
       file != null -> BitmapFactory.decodeFile(file.absolutePath, opts)

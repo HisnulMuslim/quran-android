@@ -8,6 +8,7 @@ import androidx.preference.PreferenceManager
 import com.quran.labs.androidquran.BuildConfig
 import com.quran.labs.androidquran.QuranApplication
 import com.quran.labs.androidquran.R
+import com.quran.labs.androidquran.common.audio.repository.CurrentQariManager
 import com.quran.labs.androidquran.data.Constants
 import com.quran.labs.androidquran.database.SuraTimingDatabaseHandler
 import com.quran.labs.androidquran.ui.util.TypefaceManager
@@ -26,6 +27,7 @@ class AppShareStudioDependencies @Inject constructor(
   @ApplicationContext private val appContext: Context,
   private val audioUtils: AudioUtils,
   private val quranFileUtils: QuranFileUtils,
+  private val currentQariManager: CurrentQariManager,
   override val okHttpClient: OkHttpClient
 ) : ShareStudioDependencies {
 
@@ -35,6 +37,8 @@ class AppShareStudioDependencies @Inject constructor(
   override val useDebugBackgroundCatalog: Boolean = BuildConfig.DEBUG
 
   override val brandIconResId: Int = R.mipmap.ic_launcher
+  override val brandDisplayName: String
+    get() = appContext.getString(R.string.app_name)
 
   override fun getAvailableQaris(): List<ShareStudioQari> {
     return audioUtils.getQariList(appContext).map { qari ->
@@ -49,22 +53,14 @@ class AppShareStudioDependencies @Inject constructor(
         isGapless = qari.isGapless,
         databaseName = dbName,
         databasePath = audioUtils.getQariDatabasePathIfGapless(qari),
-        gaplessDatabaseZipUrl = dbName?.let {
+        gaplessDatabaseZipUrl = qari.databaseZipUrl ?: dbName?.let {
           quranFileUtils.gaplessDatabaseRootUrl + it + AudioUtils.ZIP_EXTENSION
         }
       )
     }
   }
 
-  override fun getDefaultQariId(): Int {
-    val qaris = audioUtils.getQariList(appContext)
-    val prefId = PreferenceManager.getDefaultSharedPreferences(appContext)
-      .getInt(Constants.PREF_DEFAULT_QARI, 9)
-    return qaris.firstOrNull { it.id == prefId }?.id
-      ?: qaris.firstOrNull { it.id == 9 }?.id
-      ?: qaris.firstOrNull()?.id
-      ?: 9
-  }
+  override fun getDefaultQariId(): Int = currentQariManager.currentQariId()
 
   override fun clearTimingDatabaseCache(dbPath: String) {
     SuraTimingDatabaseHandler.clearDatabaseHandlerIfExists(dbPath)

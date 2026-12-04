@@ -14,6 +14,9 @@ class TestApplication : QuranApplication() {
   override fun setupTimber() {
   }
 
+  override fun refreshDynamicQariCatalogAsync() {
+  }
+
   override fun initializeWorkManager() {
   }
 }

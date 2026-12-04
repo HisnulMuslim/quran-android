@@ -6,4 +6,6 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class AudioUpdates(
   @Json(name = "current_revision") val currentRevision: Int,
-  val updates: List<AudioSetUpdate> = emptyList())
+  val updates: List<AudioSetUpdate> = emptyList(),
+  @Json(name = "cacheTtlHours") val cacheTtlHours: Int? = null
+)

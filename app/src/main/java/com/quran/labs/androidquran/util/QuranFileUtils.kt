@@ -449,7 +449,8 @@ class QuranFileUtils @Inject constructor(
   }
 
   override fun urlForDatabase(qari: Qari): String {
-    return gaplessDatabaseRootUrl + qari.databaseName + AudioUtils.ZIP_EXTENSION
+    return qari.customDatabaseZipUrl?.takeIf { it.isNotBlank() }
+      ?: (gaplessDatabaseRootUrl + qari.databaseName + AudioUtils.ZIP_EXTENSION)
   }
 
   fun getQuranImagesBaseDirectory(): File {

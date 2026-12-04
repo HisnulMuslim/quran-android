@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -20,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.quran.mobile.feature.sharestudio.AyahVideoExporter
 import com.quran.mobile.feature.sharestudio.MpegPrecisionAudio
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
@@ -30,6 +32,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,6 +45,13 @@ import java.util.Locale
 
 enum class ReelsPlaybackPhase { IDLE, LOADING, PLAYING, PAUSED }
 
+enum class RepeatPauseMode(val fixedDelayMs: Long) {
+  OFF(0L),
+  SECONDS_2(2_000L),
+  SECONDS_5(5_000L),
+  MATCH_AYAH(-1L)
+}
+
 data class ReelsPlaybackUiState(
   val phase: ReelsPlaybackPhase = ReelsPlaybackPhase.IDLE,
   val activeSura: Int? = null,
@@ -49,6 +60,13 @@ data class ReelsPlaybackUiState(
   val rangeEndAyah: Int = 1,
   val isContinuous: Boolean = false,
   val repeatCount: Int = 0,
+  val ayahPlayCount: Int = 1,
+  val rangePlayCount: Int = 1,
+  val pauseMode: RepeatPauseMode = RepeatPauseMode.OFF,
+  val playbackSpeed: Float = 1.0f,
+  val recitePauseRemainingMs: Long? = null,
+  val currentAyahPlayIndex: Int = 1,
+  val currentRangePlayIndex: Int = 1,
   val sleepTimerMinutes: Int = 0,
   val sleepRemainingSeconds: Int = 0,
   val downloadPercent: Int? = null,
@@ -58,14 +76,23 @@ data class ReelsPlaybackUiState(
 ) {
   val isActive: Boolean
     get() = phase != ReelsPlaybackPhase.IDLE
+
+  val hasLearningOverrides: Boolean
+    get() = ayahPlayCount != 1 || rangePlayCount != 1 || pauseMode != RepeatPauseMode.OFF || playbackSpeed != 1.0f
 }
 
 /**
- * Pure state helpers for reading-page playback controls (Repeat, Sleep Timer, Ayah stepping).
+ * Pure state helpers for reading-page playback controls (Repeat, Learning Mode, Sleep Timer, Ayah stepping).
  */
 internal object ReelsAudioControls {
+  const val MAX_LEARNING_PLAY_COUNT = 25
   val REPEAT_VALUES = listOf(0, 1, 2, 3, -1)
+  val LEARNING_PLAY_COUNTS = listOf(1, 2, 3, 5, 7, 10, -1)
+  val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f)
   val SLEEP_TIMER_VALUES = listOf(0, 5, 10, 15, 30, 45, 60)
+
+  private const val MIN_MATCH_AYAH_PAUSE_MS = 2_000L
+  private const val MAX_MATCH_AYAH_PAUSE_MS = 30_000L
 
   sealed interface AdvanceAction {
     data class PlayAyah(
@@ -157,6 +184,101 @@ internal object ReelsAudioControls {
     }
     return AdvanceAction.Stop
   }
+
+  fun computeLearningAdvance(
+    currentAyah: Int,
+    rangeStart: Int,
+    rangeEnd: Int,
+    ayahPlayCount: Int,
+    rangePlayCount: Int,
+    itemRepeatsDone: Int,
+    rangeRepeatsDone: Int
+  ): AdvanceAction {
+    val shouldRepeatAyah = ayahPlayCount == -1 ||
+      (ayahPlayCount > 1 && itemRepeatsDone + 1 < ayahPlayCount)
+    if (shouldRepeatAyah) {
+      return AdvanceAction.PlayAyah(
+        ayah = currentAyah,
+        nextItemRepeatsDone = if (ayahPlayCount == -1) 0 else itemRepeatsDone + 1,
+        nextRangeRepeatsDone = rangeRepeatsDone
+      )
+    }
+
+    if (currentAyah < rangeEnd) {
+      return AdvanceAction.PlayAyah(
+        ayah = currentAyah + 1,
+        nextItemRepeatsDone = 0,
+        nextRangeRepeatsDone = rangeRepeatsDone
+      )
+    }
+
+    val shouldRepeatRange = rangePlayCount == -1 ||
+      (rangePlayCount > 1 && rangeRepeatsDone + 1 < rangePlayCount)
+    if (shouldRepeatRange) {
+      return AdvanceAction.PlayAyah(
+        ayah = rangeStart,
+        nextItemRepeatsDone = 0,
+        nextRangeRepeatsDone = if (rangePlayCount == -1) 0 else rangeRepeatsDone + 1
+      )
+    }
+    return AdvanceAction.Stop
+  }
+
+  fun resolveRecitePauseMs(
+    pauseMode: RepeatPauseMode,
+    ayahDurationMs: Long,
+    playbackSpeed: Float
+  ): Long {
+    return when (pauseMode) {
+      RepeatPauseMode.OFF -> 0L
+      RepeatPauseMode.SECONDS_2 -> 2_000L
+      RepeatPauseMode.SECONDS_5 -> 5_000L
+      RepeatPauseMode.MATCH_AYAH -> {
+        val safeSpeed = playbackSpeed.coerceIn(0.5f, 2.0f)
+        val scaled = (ayahDurationMs.coerceAtLeast(1_500L) / safeSpeed).toLong()
+        scaled.coerceIn(MIN_MATCH_AYAH_PAUSE_MS, MAX_MATCH_AYAH_PAUSE_MS)
+      }
+    }
+  }
+
+  fun formatLearningCount(playCount: Int): String = when {
+    playCount == -1 -> "∞"
+    playCount > 1 -> "${playCount}×"
+    else -> "1×"
+  }
+
+  fun formatPlaybackSpeedLabel(speed: Float): String = when {
+    kotlin.math.abs(speed - 0.5f) < 0.05f -> "0.5×"
+    kotlin.math.abs(speed - 0.75f) < 0.05f -> "0.75×"
+    kotlin.math.abs(speed - 1.25f) < 0.05f -> "1.25×"
+    kotlin.math.abs(speed - 1.5f) < 0.05f -> "1.5×"
+    else -> "1×"
+  }
+
+  fun formatLearningRepeatBadge(
+    ayahPlayCount: Int,
+    rangePlayCount: Int,
+    pauseMode: RepeatPauseMode,
+    playbackSpeed: Float
+  ): String {
+    val hasAyah = ayahPlayCount == -1 || ayahPlayCount > 1
+    val hasRange = rangePlayCount == -1 || rangePlayCount > 1
+    val ayahLabel = if (ayahPlayCount == -1) "∞" else "${ayahPlayCount}×"
+    val rangeLabel = if (rangePlayCount == -1) "∞" else "${rangePlayCount}×"
+    return when {
+      hasAyah && hasRange -> "$ayahLabel·$rangeLabel"
+      hasAyah -> ayahLabel
+      hasRange -> rangeLabel
+      kotlin.math.abs(playbackSpeed - 1.0f) >= 0.05f -> formatPlaybackSpeedLabel(playbackSpeed)
+      pauseMode != RepeatPauseMode.OFF -> when (pauseMode) {
+        RepeatPauseMode.SECONDS_2 -> "2s"
+        RepeatPauseMode.SECONDS_5 -> "5s"
+        RepeatPauseMode.MATCH_AYAH -> "⏸"
+        RepeatPauseMode.OFF -> ""
+      }
+      else -> ""
+    }
+  }
 }
 
 class ReelsAudioPlayer(
@@ -167,6 +289,17 @@ class ReelsAudioPlayer(
   private val _state = MutableStateFlow(ReelsPlaybackUiState())
   val state: StateFlow<ReelsPlaybackUiState> = _state.asStateFlow()
 
+  init {
+    scope.launch {
+      state
+        .map { it.phase == ReelsPlaybackPhase.PLAYING }
+        .distinctUntilChanged()
+        .collect { playing ->
+          RecitationMilestoneTracker.setAudioPlaying(context, "reader_player", playing)
+        }
+    }
+  }
+
   private var exoPlayer: ExoPlayer? = null
   private var activePlayerListener: Player.Listener? = null
   private var loadedFilePath: String? = null
@@ -175,10 +308,18 @@ class ReelsAudioPlayer(
   private var loadJob: Job? = null
   private var prefetchJob: Job? = null
   private var sleepTimerJob: Job? = null
+  private var recitePauseJob: Job? = null
+  private var pendingPauseTarget: Triple<Int, Int, Boolean>? = null
+  private var activePartStartedAtMs: Long = 0L
+  private var activePartPlannedDurationMs: Long = 0L
 
   private var activeQariId: Int = ReelsPreferences.DEFAULT_QARI_ID
   private var itemRepeatsDone: Int = 0
   private var rangeRepeatsDone: Int = 0
+  private var sessionAyahPlayCount: Int = 1
+  private var sessionRangePlayCount: Int = 1
+  private var sessionPauseMode: RepeatPauseMode = RepeatPauseMode.OFF
+  private var sessionPlaybackSpeed: Float = ReelsPreferences.getPlaybackSpeed(context)
   var continuousSurahAdvance: Boolean = false
 
   private val audioManager: AudioManager? by lazy {
@@ -308,6 +449,7 @@ class ReelsAudioPlayer(
     activeQariId = qariId
     itemRepeatsDone = 0
     rangeRepeatsDone = 0
+    pendingPauseTarget = null
     onLoadingCallback = onLoadingChanged
     onActiveAyahCallback = onActiveAyahChanged
     onFinishedCallback = onFinished
@@ -321,6 +463,13 @@ class ReelsAudioPlayer(
       rangeEndAyah = rangeEnd,
       isContinuous = isContinuous,
       repeatCount = prevRepeat,
+      ayahPlayCount = sessionAyahPlayCount,
+      rangePlayCount = sessionRangePlayCount,
+      pauseMode = sessionPauseMode,
+      playbackSpeed = sessionPlaybackSpeed,
+      recitePauseRemainingMs = null,
+      currentAyahPlayIndex = 1,
+      currentRangePlayIndex = 1,
       sleepTimerMinutes = prevSleepMinutes,
       sleepRemainingSeconds = prevSleepRemaining
     )
@@ -360,7 +509,6 @@ class ReelsAudioPlayer(
         val availableQaris = deps?.getAvailableQaris().orEmpty()
         val activeQariObj = availableQaris.firstOrNull { it.id == qariId }
           ?: availableQaris.firstOrNull()
-        ReelsWordTimingEngine.purgeStaleTimingDbIfNeeded(context, activeQariObj)
 
         val resolvedQariId = activeQariObj?.id ?: qariId
         val gaplessSegment = runCatching {
@@ -420,15 +568,7 @@ class ReelsAudioPlayer(
 
       // Trigger background prefetch of the next ayah cleanly while current ayah recites.
       val st = _state.value
-      val peekNext = ReelsAudioControls.computeNextAdvance(
-        currentAyah = ayah,
-        rangeStart = st.rangeStartAyah,
-        rangeEnd = st.rangeEndAyah,
-        isContinuous = st.isContinuous,
-        repeatSetting = st.repeatCount,
-        itemRepeatsDone = itemRepeatsDone,
-        rangeRepeatsDone = rangeRepeatsDone
-      )
+      val peekNext = computeNextForState(st, ayah)
       if (peekNext is ReelsAudioControls.AdvanceAction.PlayAyah && peekNext.ayah != ayah) {
         prefetchJob = scope.launch(Dispatchers.IO) {
           runCatching {
@@ -527,6 +667,7 @@ class ReelsAudioPlayer(
         if (kotlin.math.abs(curPos - startSeek) > 450L) {
           player.seekTo(startSeek)
         }
+        player.setPlaybackSpeed(sessionPlaybackSpeed)
         player.playWhenReady = true
       } else {
         existingPlayer?.let { old ->
@@ -556,12 +697,20 @@ class ReelsAudioPlayer(
           .build()
           .apply {
             volume = playerVolume
+            setPlaybackSpeed(sessionPlaybackSpeed)
             setMediaSource(mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.fromFile(part.file))), startSeek)
             prepare()
             playWhenReady = true
           }
         exoPlayer = player
         loadedFilePath = targetPath
+      }
+
+      activePartStartedAtMs = SystemClock.elapsedRealtime()
+      activePartPlannedDurationMs = if (part.endMs > part.startMs && part.endMs != Long.MAX_VALUE) {
+        part.endMs - part.startMs
+      } else {
+        0L
       }
 
       activePlayerListener?.let { player.removeListener(it) }
@@ -662,26 +811,75 @@ class ReelsAudioPlayer(
     val current = _state.value
     if (current.phase == ReelsPlaybackPhase.IDLE) return
 
-    when (
-      val action = ReelsAudioControls.computeNextAdvance(
-        currentAyah = ayah,
-        rangeStart = current.rangeStartAyah,
-        rangeEnd = current.rangeEndAyah,
-        isContinuous = current.isContinuous,
-        repeatSetting = current.repeatCount,
-        itemRepeatsDone = itemRepeatsDone,
-        rangeRepeatsDone = rangeRepeatsDone
-      )
-    ) {
+    when (val action = computeNextForState(current, ayah)) {
       is ReelsAudioControls.AdvanceAction.PlayAyah -> {
         val isRepeatingSameAyah = action.ayah == ayah
         itemRepeatsDone = action.nextItemRepeatsDone
         rangeRepeatsDone = action.nextRangeRepeatsDone
-        playAyahInternal(
-          sura = sura,
-          ayah = action.ayah,
-          allowSeamlessGapless = !isRepeatingSameAyah
+
+        val exoDuration = runCatching {
+          exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET }
+        }.getOrNull()
+        val elapsedMs = (SystemClock.elapsedRealtime() - activePartStartedAtMs).coerceAtLeast(1_500L)
+        val ayahDurationMs = activePartPlannedDurationMs.takeIf { it > 0L } ?: exoDuration ?: elapsedMs
+        val pauseMs = ReelsAudioControls.resolveRecitePauseMs(
+          pauseMode = current.pauseMode,
+          ayahDurationMs = ayahDurationMs,
+          playbackSpeed = current.playbackSpeed
         )
+
+        if (pauseMs <= 0L) {
+          _state.update {
+            it.copy(
+              recitePauseRemainingMs = null,
+              currentAyahPlayIndex = itemRepeatsDone + 1,
+              currentRangePlayIndex = rangeRepeatsDone + 1
+            )
+          }
+          playAyahInternal(
+            sura = sura,
+            ayah = action.ayah,
+            allowSeamlessGapless = !isRepeatingSameAyah
+          )
+        } else {
+          // Immediately pause ExoPlayer before countdown so the next ayah cannot bleed through
+          tickerJob?.cancel()
+          tickerJob = null
+          exoPlayer?.runCatching { playWhenReady = false }
+          val target = Triple(sura, action.ayah, !isRepeatingSameAyah)
+          pendingPauseTarget = target
+          recitePauseJob?.cancel()
+          _state.update {
+            it.copy(
+              phase = ReelsPlaybackPhase.PLAYING,
+              activeWord = null,
+              recitePauseRemainingMs = pauseMs,
+              currentAyahPlayIndex = itemRepeatsDone + 1,
+              currentRangePlayIndex = rangeRepeatsDone + 1
+            )
+          }
+          recitePauseJob = scope.launch {
+            var remaining = pauseMs
+            while (isActive && remaining > 0L) {
+              val step = kotlin.math.min(250L, remaining)
+              delay(step)
+              remaining -= step
+              _state.update { it.copy(recitePauseRemainingMs = remaining.coerceAtLeast(0L)) }
+            }
+            if (isActive && _state.value.phase == ReelsPlaybackPhase.PLAYING) {
+              val resolved = pendingPauseTarget
+              pendingPauseTarget = null
+              _state.update { it.copy(recitePauseRemainingMs = null) }
+              if (resolved != null) {
+                playAyahInternal(
+                  sura = resolved.first,
+                  ayah = resolved.second,
+                  allowSeamlessGapless = resolved.third
+                )
+              }
+            }
+          }
+        }
       }
 
       ReelsAudioControls.AdvanceAction.Stop -> {
@@ -694,14 +892,58 @@ class ReelsAudioPlayer(
     }
   }
 
+  private fun computeNextForState(st: ReelsPlaybackUiState, ayah: Int): ReelsAudioControls.AdvanceAction {
+    return if (sessionAyahPlayCount != 1 || sessionRangePlayCount != 1) {
+      ReelsAudioControls.computeLearningAdvance(
+        currentAyah = ayah,
+        rangeStart = st.rangeStartAyah,
+        rangeEnd = st.rangeEndAyah,
+        ayahPlayCount = sessionAyahPlayCount,
+        rangePlayCount = sessionRangePlayCount,
+        itemRepeatsDone = itemRepeatsDone,
+        rangeRepeatsDone = rangeRepeatsDone
+      )
+    } else {
+      ReelsAudioControls.computeNextAdvance(
+        currentAyah = ayah,
+        rangeStart = st.rangeStartAyah,
+        rangeEnd = st.rangeEndAyah,
+        isContinuous = st.isContinuous,
+        repeatSetting = st.repeatCount,
+        itemRepeatsDone = itemRepeatsDone,
+        rangeRepeatsDone = rangeRepeatsDone
+      )
+    }
+  }
+
+  fun skipRecitePauseNow() {
+    val resolved = pendingPauseTarget ?: return
+    recitePauseJob?.cancel()
+    recitePauseJob = null
+    pendingPauseTarget = null
+    _state.update { it.copy(recitePauseRemainingMs = null) }
+    playAyahInternal(
+      sura = resolved.first,
+      ayah = resolved.second,
+      allowSeamlessGapless = resolved.third
+    )
+  }
+
   fun togglePauseResume() {
     val current = _state.value
-    val player = exoPlayer ?: return
     when (current.phase) {
       ReelsPlaybackPhase.PLAYING -> {
         resumeOnAudioFocusGain = false
-        runCatching { player.playWhenReady = false }
-        _state.update { it.copy(phase = ReelsPlaybackPhase.PAUSED, activeWord = null) }
+        recitePauseJob?.cancel()
+        recitePauseJob = null
+        exoPlayer?.runCatching { playWhenReady = false }
+        _state.update {
+          it.copy(
+            phase = ReelsPlaybackPhase.PAUSED,
+            activeWord = null,
+            recitePauseRemainingMs = null
+          )
+        }
       }
 
       ReelsPlaybackPhase.PAUSED -> {
@@ -709,6 +951,18 @@ class ReelsAudioPlayer(
           requestSystemAudioFocus()
           registerNoisyReceiver()
         }
+        val queuedTarget = pendingPauseTarget
+        if (queuedTarget != null) {
+          pendingPauseTarget = null
+          _state.update { it.copy(phase = ReelsPlaybackPhase.PLAYING, recitePauseRemainingMs = null) }
+          playAyahInternal(
+            sura = queuedTarget.first,
+            ayah = queuedTarget.second,
+            allowSeamlessGapless = queuedTarget.third
+          )
+          return
+        }
+        val player = exoPlayer ?: return
         runCatching { player.playWhenReady = true }
         _state.update { it.copy(phase = ReelsPlaybackPhase.PLAYING) }
         if (manageSystemMediaSession) {
@@ -720,11 +974,27 @@ class ReelsAudioPlayer(
     }
   }
 
+  fun pauseIfPlaying() {
+    when (_state.value.phase) {
+      ReelsPlaybackPhase.PLAYING -> pauseFromSystem(abandonFocus = true)
+      ReelsPlaybackPhase.LOADING -> stop(notify = false)
+      else -> Unit
+    }
+  }
+
   private fun pauseFromSystem(abandonFocus: Boolean) {
     val current = _state.value
     if (current.phase == ReelsPlaybackPhase.PLAYING) {
+      recitePauseJob?.cancel()
+      recitePauseJob = null
       exoPlayer?.runCatching { playWhenReady = false }
-      _state.update { it.copy(phase = ReelsPlaybackPhase.PAUSED, activeWord = null) }
+      _state.update {
+        it.copy(
+          phase = ReelsPlaybackPhase.PAUSED,
+          activeWord = null,
+          recitePauseRemainingMs = null
+        )
+      }
     }
     if (abandonFocus && manageSystemMediaSession) {
       abandonSystemAudioFocus()
@@ -743,6 +1013,10 @@ class ReelsAudioPlayer(
     val current = _state.value
     val sura = current.activeSura ?: return
     val ayah = current.activeAyah ?: return
+    recitePauseJob?.cancel()
+    recitePauseJob = null
+    pendingPauseTarget = null
+    _state.update { it.copy(recitePauseRemainingMs = null, currentAyahPlayIndex = 1) }
     if (current.isContinuous) {
       if (!forward && ayah <= 1 && sura > 1) {
         advanceToSurah(targetSura = sura - 1, startAtEnd = true)
@@ -790,13 +1064,140 @@ class ReelsAudioPlayer(
   fun cycleRepeat() {
     itemRepeatsDone = 0
     rangeRepeatsDone = 0
-    _state.update { it.copy(repeatCount = ReelsAudioControls.nextRepeatValue(it.repeatCount)) }
+    val nextRepeat = ReelsAudioControls.nextRepeatValue(_state.value.repeatCount)
+    val isCont = _state.value.isContinuous
+    sessionAyahPlayCount = if (isCont) {
+      when {
+        nextRepeat == -1 -> -1
+        nextRepeat > 0 -> nextRepeat + 1
+        else -> 1
+      }
+    } else {
+      1
+    }
+    sessionRangePlayCount = if (!isCont) {
+      when {
+        nextRepeat == -1 -> -1
+        nextRepeat > 0 -> nextRepeat + 1
+        else -> 1
+      }
+    } else {
+      1
+    }
+    _state.update {
+      it.copy(
+        repeatCount = nextRepeat,
+        ayahPlayCount = sessionAyahPlayCount,
+        rangePlayCount = sessionRangePlayCount,
+        currentAyahPlayIndex = 1,
+        currentRangePlayIndex = 1
+      )
+    }
   }
 
   fun setInfiniteRepeat(enabled: Boolean) {
     itemRepeatsDone = 0
     rangeRepeatsDone = 0
-    _state.update { it.copy(repeatCount = if (enabled) -1 else 0) }
+    sessionAyahPlayCount = if (enabled && _state.value.isContinuous) -1 else 1
+    sessionRangePlayCount = if (enabled && !_state.value.isContinuous) -1 else 1
+    _state.update {
+      it.copy(
+        repeatCount = if (enabled) -1 else 0,
+        ayahPlayCount = sessionAyahPlayCount,
+        rangePlayCount = sessionRangePlayCount,
+        currentAyahPlayIndex = 1,
+        currentRangePlayIndex = 1
+      )
+    }
+  }
+
+  fun applyLearningSettings(
+    ayahPlayCount: Int,
+    rangePlayCount: Int,
+    pauseMode: RepeatPauseMode,
+    playbackSpeed: Float,
+    newRangeStart: Int? = null,
+    newRangeEnd: Int? = null,
+    makeFullSurahContinuous: Boolean? = null,
+    surahAyahCount: Int? = null
+  ) {
+    val normalizedAyah = if (ayahPlayCount == -1) -1 else ayahPlayCount.coerceIn(1, ReelsAudioControls.MAX_LEARNING_PLAY_COUNT)
+    val normalizedRange = if (rangePlayCount == -1) -1 else rangePlayCount.coerceIn(1, ReelsAudioControls.MAX_LEARNING_PLAY_COUNT)
+    val normalizedSpeed = ReelsPreferences.normalizePlaybackSpeed(playbackSpeed)
+    ReelsPreferences.setPlaybackSpeed(context, normalizedSpeed)
+
+    sessionAyahPlayCount = normalizedAyah
+    sessionRangePlayCount = normalizedRange
+    sessionPauseMode = pauseMode
+    sessionPlaybackSpeed = normalizedSpeed
+
+    itemRepeatsDone = 0
+    rangeRepeatsDone = 0
+    recitePauseJob?.cancel()
+    recitePauseJob = null
+    pendingPauseTarget = null
+    exoPlayer?.runCatching { setPlaybackSpeed(normalizedSpeed) }
+
+    val legacyRepeat = when {
+      normalizedAyah == -1 || normalizedRange == -1 -> -1
+      normalizedAyah > 1 -> normalizedAyah - 1
+      normalizedRange > 1 -> normalizedRange - 1
+      else -> 0
+    }
+
+    val current = _state.value
+    val updatedStart = newRangeStart?.coerceAtLeast(1) ?: current.rangeStartAyah
+    val updatedContinuous = makeFullSurahContinuous ?: current.isContinuous
+    if (makeFullSurahContinuous != null) {
+      continuousSurahAdvance = updatedContinuous
+    }
+    val maxBound = (surahAyahCount ?: current.rangeEndAyah).coerceAtLeast(updatedStart)
+    val updatedEnd = if (updatedContinuous && surahAyahCount != null) {
+      surahAyahCount.coerceAtLeast(updatedStart)
+    } else {
+      (newRangeEnd ?: current.rangeEndAyah).coerceIn(updatedStart, maxBound)
+    }
+
+    _state.update {
+      it.copy(
+        rangeStartAyah = updatedStart,
+        rangeEndAyah = updatedEnd,
+        isContinuous = updatedContinuous,
+        repeatCount = legacyRepeat,
+        ayahPlayCount = normalizedAyah,
+        rangePlayCount = normalizedRange,
+        pauseMode = pauseMode,
+        playbackSpeed = normalizedSpeed,
+        recitePauseRemainingMs = null,
+        currentAyahPlayIndex = 1,
+        currentRangePlayIndex = 1
+      )
+    }
+
+    val sura = current.activeSura
+    val activeAyah = current.activeAyah
+    if (current.isActive && sura != null && activeAyah != null) {
+      if (activeAyah < updatedStart || activeAyah > updatedEnd) {
+        playAyahInternal(sura = sura, ayah = updatedStart, allowSeamlessGapless = false)
+      }
+    }
+  }
+
+  fun setPlaybackSpeed(speed: Float) {
+    val normalizedSpeed = ReelsPreferences.normalizePlaybackSpeed(speed)
+    ReelsPreferences.setPlaybackSpeed(context, normalizedSpeed)
+    sessionPlaybackSpeed = normalizedSpeed
+    exoPlayer?.runCatching { setPlaybackSpeed(normalizedSpeed) }
+    _state.update { it.copy(playbackSpeed = normalizedSpeed) }
+  }
+
+  fun resetLearningSettings() {
+    applyLearningSettings(
+      ayahPlayCount = 1,
+      rangePlayCount = 1,
+      pauseMode = RepeatPauseMode.OFF,
+      playbackSpeed = 1.0f
+    )
   }
 
   fun cycleSleepTimer() {
@@ -838,6 +1239,13 @@ class ReelsAudioPlayer(
     }
   }
 
+  fun clearUiCallbacks() {
+    onActiveAyahCallback = null
+    onLoadingCallback = null
+    onFinishedCallback = null
+    onErrorCallback = null
+  }
+
   fun stop(notify: Boolean = true, onFinished: (() -> Unit)? = null) {
     val finishCb = onFinished ?: onFinishedCallback
     releasePlaybackJobs(resetMediaPlayer = true)
@@ -845,12 +1253,16 @@ class ReelsAudioPlayer(
     sleepTimerJob = null
     itemRepeatsDone = 0
     rangeRepeatsDone = 0
+    sessionAyahPlayCount = 1
+    sessionRangePlayCount = 1
+    sessionPauseMode = RepeatPauseMode.OFF
+    pendingPauseTarget = null
     resumeOnAudioFocusGain = false
     if (manageSystemMediaSession) {
       unregisterNoisyReceiver()
       abandonSystemAudioFocus()
     }
-    _state.value = ReelsPlaybackUiState()
+    _state.value = ReelsPlaybackUiState(playbackSpeed = sessionPlaybackSpeed)
     onActiveAyahCallback = null
     onLoadingCallback = null
     onFinishedCallback = null
@@ -926,6 +1338,8 @@ class ReelsAudioPlayer(
     tickerJob = null
     prefetchJob?.cancel()
     prefetchJob = null
+    recitePauseJob?.cancel()
+    recitePauseJob = null
     if (resetMediaPlayer) {
       exoPlayer?.let { old ->
         activePlayerListener?.let { old.removeListener(it) }

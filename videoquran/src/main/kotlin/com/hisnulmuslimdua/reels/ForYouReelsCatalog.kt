@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import com.quran.mobile.feature.sharestudio.RemoteAyahBackgroundItem
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
+import java.util.Calendar
 import kotlin.random.Random
 
 enum class ReelsHomeTab {
@@ -87,7 +88,8 @@ object ForYouReelsCatalog {
     dailyVerseFeed: ReelsDailyVerseFeed,
     topic: ForYouTopic,
     shuffleSeed: Int = 0,
-    fallbackTargetEntry: ReelsDailyVerseEntry? = null
+    fallbackTargetEntry: ReelsDailyVerseEntry? = null,
+    now: Calendar = Calendar.getInstance()
   ): List<ForYouReelEntry> {
     val ayahCountBySura = surahs.associate { it.number to it.ayahCount }
     val seen = HashSet<String>()
@@ -127,18 +129,21 @@ object ForYouReelsCatalog {
     val secondaryEntries = ArrayList<ForYouReelEntry>()
 
     if (topic == ForYouTopic.CURATED) {
-      dailyVerseFeed.pinned?.let { pinned ->
-        appendEntry(
-          target = pinnedEntries,
-          sura = pinned.sura,
-          start = pinned.startAyah,
-          end = pinned.endAyah,
-          entryTopic = ForYouTopic.fromTag(pinned.tag),
-          paletteIdx = 0,
-          backgroundId = pinned.backgroundId,
-          qariId = pinned.qariId
-        )
-      }
+      val todayIso = ReelsDailyVerseCatalog.formatIsoDate(now)
+      dailyVerseFeed.pinned
+        ?.takeIf { !ReelsDailyVerseCatalog.isExpired(dailyVerseFeed.pinnedExpiresAt, todayIso) }
+        ?.let { pinned ->
+          appendEntry(
+            target = pinnedEntries,
+            sura = pinned.sura,
+            start = pinned.startAyah,
+            end = pinned.endAyah,
+            entryTopic = ForYouTopic.fromTag(pinned.tag),
+            paletteIdx = 0,
+            backgroundId = pinned.backgroundId,
+            qariId = pinned.qariId
+          )
+        }
       dailyVerseFeed.previewVerses.forEachIndexed { idx, entry ->
         appendEntry(
           target = primaryEntries,

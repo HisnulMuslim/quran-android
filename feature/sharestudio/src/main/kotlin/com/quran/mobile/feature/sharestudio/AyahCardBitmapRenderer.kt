@@ -31,29 +31,55 @@ object AyahCardBitmapRenderer {
   const val SHARE_URL = "https://quran.hisnulmuslimdua.com/"
   const val DISPLAY_URL = "https://quran.hisnulmuslimdua.com"
 
+  internal fun formatMinimalCreditLabel(context: Context): String {
+    val brandName = ShareStudioHostProvider.resolve(context).brandDisplayName.ifBlank { "Video Quran" }
+    return "$brandName  •  $DISPLAY_URL"
+  }
+
   private val FOOTNOTE_MARKER_REGEX = Regex(" *\\[\\d+\\]")
   private val MULTI_SPACE_REGEX = Regex(" {2,}")
   private val qrBitmapCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
   @Volatile private var cachedLogoBitmap: Bitmap? = null
   @Volatile private var cachedLogoResId: Int = 0
 
+  private fun createFooterTextPaint(
+    color: Int,
+    textSize: Float,
+    typeface: Typeface? = null
+  ): TextPaint {
+    return createTextPaint(
+      color = color,
+      textSize = textSize,
+      typeface = typeface,
+      addShadow = false,
+      scale = 1f,
+      useLinearText = false
+    )
+  }
+
   private fun createTextPaint(
     color: Int,
     textSize: Float,
     typeface: Typeface? = null,
     addShadow: Boolean = false,
-    scale: Float = 1f
+    scale: Float = 1f,
+    useLinearText: Boolean = true
   ): TextPaint {
-    return TextPaint(
+    // Omit LINEAR_TEXT_FLAG on Latin/UI chrome so stem hinting stays crisp on video encoders;
+    // keep it on Arabic script where smooth bezier ligatures matter more than grid hinting.
+    val flags = if (useLinearText) {
       Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
-    ).apply {
+    } else {
+      Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+    }
+    return TextPaint(flags).apply {
       this.color = color
       this.textSize = textSize
       if (typeface != null) {
         this.typeface = typeface
       }
       if (addShadow) {
-        setShadowLayer(1.6f * scale, 0f, 0.8f * scale, Color.argb(135, 0, 0, 0))
+        setShadowLayer(0.95f * scale, 0f, 0.55f * scale, Color.argb(120, 0, 0, 0))
       }
     }
   }
@@ -109,7 +135,8 @@ object AyahCardBitmapRenderer {
     val fgColor = when {
       theme.isLight -> if (baseArabicColor == Color.rgb(13, 110, 82)) Color.rgb(166, 108, 12) else Color.rgb(13, 110, 82)
       baseArabicColor == Color.rgb(255, 235, 179) -> Color.WHITE
-      else -> Color.rgb(255, 193, 7)
+      // Higher-luminance gold preserves sharp 4:2:0 diacritic edges over dark scrims.
+      else -> Color.rgb(255, 214, 79)
     }
     val builder = SpannableStringBuilder(baseText)
     for (range in highlightRanges) {
@@ -141,6 +168,191 @@ object AyahCardBitmapRenderer {
     }.joinToString("\n")
   }
 
+  fun buildFullCaptionText(
+    data: AyahShareCardData,
+    showArabic: Boolean = true,
+    showTranslation: Boolean = true,
+    showFootnotes: Boolean = false
+  ): String = buildString {
+    if (showArabic && data.arabicText.isNotBlank()) {
+      append(data.arabicText.trim())
+      append("\n\n")
+    }
+    if (showTranslation && data.translationText.isNotBlank()) {
+      val trans = if (showFootnotes && data.footnotes.isNotEmpty()) {
+        data.translationText
+      } else {
+        stripFootnoteMarkers(data.translationText)
+      }.trim()
+      if (trans.isNotEmpty()) {
+        append(trans)
+        append("\n\n")
+      }
+    }
+    if (showFootnotes && data.footnotes.isNotEmpty()) {
+      append(formatNumberedFootnotes(data.footnotes))
+      append("\n\n")
+    }
+    if (data.referenceText.isNotBlank()) {
+      append("[${data.referenceText.trim()}]\n")
+    }
+    append(SHARE_URL)
+  }
+
+  private data class CardFrameShell(
+    val bitmap: Bitmap,
+    val canvas: Canvas,
+    val scale: Float,
+    val useDarkScrimOverlay: Boolean,
+    val outerPadding: Float,
+    val contentLeft: Float,
+    val contentRight: Float,
+    val contentWidth: Int,
+    val headerBottom: Float,
+    val middleTop: Float,
+    val middleBottom: Float
+  ) {
+    val middleHeight: Float
+      get() = (middleBottom - middleTop).coerceAtLeast(10f * scale)
+  }
+
+  internal fun resolveBottomPaddingPx(
+    aspectRatio: AyahCardAspectRatio,
+    scale: Float
+  ): Float {
+    return when (aspectRatio) {
+      AyahCardAspectRatio.STORY -> 16f * scale
+      AyahCardAspectRatio.PORTRAIT -> 13f * scale
+      AyahCardAspectRatio.SQUARE -> 10f * scale
+    }
+  }
+
+  private fun createCardFrameShell(
+    context: Context,
+    headerBadgeText: String,
+    theme: AyahCardTheme,
+    aspectRatio: AyahCardAspectRatio,
+    headerColorScheme: AyahCardTextColorScheme,
+    photoBackground: Bitmap?,
+    photoScale: Float,
+    transparentBackground: Boolean,
+    backgroundTint: Float,
+    cardWidthPx: Int,
+    cardHeightPxOverride: Int?,
+    watermarkMode: AyahCardWatermarkMode
+  ): CardFrameShell {
+    val cardHeightPx = (cardHeightPxOverride ?: aspectRatio.heightFor(cardWidthPx.toFloat()).toInt())
+      .coerceAtLeast(1)
+    val scale = cardWidthPx / BASE_WIDTH
+    val useDarkScrimOverlay = photoBackground != null || transparentBackground
+
+    val bitmap = Bitmap.createBitmap(cardWidthPx, cardHeightPx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    // 1. Background (photo + scrim, scrim-only overlay over video, or theme gradient)
+    drawBackground(
+      canvas = canvas,
+      width = cardWidthPx.toFloat(),
+      height = cardHeightPx.toFloat(),
+      theme = theme,
+      photo = photoBackground,
+      photoScale = photoScale,
+      transparentBackground = transparentBackground,
+      backgroundTint = backgroundTint
+    )
+
+    // 2. Inner ornate border (square-edged across both image & video exports)
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 1f * scale
+      color = theme.innerBorderColor
+    }
+    val innerMargin = 6f * scale
+    canvas.drawRect(
+      innerMargin,
+      innerMargin,
+      cardWidthPx - innerMargin,
+      cardHeightPx - innerMargin,
+      borderPaint
+    )
+
+    val outerPadding = when (aspectRatio) {
+      AyahCardAspectRatio.STORY -> 28f * scale
+      AyahCardAspectRatio.PORTRAIT -> 24f * scale
+      AyahCardAspectRatio.SQUARE -> 22f * scale
+    }
+    val bottomPadding = resolveBottomPaddingPx(aspectRatio, scale)
+
+    val contentLeft = outerPadding
+    val contentRight = cardWidthPx - outerPadding
+    val contentWidth = (contentRight - contentLeft).toInt().coerceAtLeast(10)
+
+    // 3. Header pill badge
+    val headerBottom = drawHeaderBadge(
+      canvas = canvas,
+      text = headerBadgeText,
+      theme = theme,
+      textColorScheme = headerColorScheme,
+      hasPhoto = useDarkScrimOverlay,
+      centerX = cardWidthPx / 2f,
+      topY = outerPadding + 2f * scale,
+      scale = scale
+    )
+
+    // 4. Footer watermark positioned inside platform safe zone
+    val footerTop = drawFooter(
+      context = context,
+      canvas = canvas,
+      theme = theme,
+      hasPhoto = useDarkScrimOverlay,
+      left = contentLeft,
+      right = contentRight,
+      bottomY = cardHeightPx - bottomPadding,
+      scale = scale,
+      watermarkMode = watermarkMode
+    )
+
+    val middleTop = headerBottom + 4f * scale
+    val middleBottom = (footerTop - 4f * scale).coerceAtLeast(middleTop + 10f * scale)
+    return CardFrameShell(
+      bitmap = bitmap,
+      canvas = canvas,
+      scale = scale,
+      useDarkScrimOverlay = useDarkScrimOverlay,
+      outerPadding = outerPadding,
+      contentLeft = contentLeft,
+      contentRight = contentRight,
+      contentWidth = contentWidth,
+      headerBottom = headerBottom,
+      middleTop = middleTop,
+      middleBottom = middleBottom
+    )
+  }
+
+  private fun finishOuterBorder(
+    canvas: Canvas,
+    cardWidthPx: Int,
+    cardHeightPx: Int,
+    scale: Float,
+    theme: AyahCardTheme,
+    transparentBackground: Boolean
+  ) {
+    if (transparentBackground) return
+    val outerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 1.5f * scale
+      color = theme.borderColor
+    }
+    val halfStroke = 0.75f * scale
+    canvas.drawRect(
+      halfStroke,
+      halfStroke,
+      cardWidthPx - halfStroke,
+      cardHeightPx - halfStroke,
+      outerStrokePaint
+    )
+  }
+
   fun render(
     context: Context,
     data: AyahShareCardData,
@@ -162,93 +374,30 @@ object AyahCardBitmapRenderer {
     backgroundTint: Float = 0.5f,
     cardWidthPx: Int = 1080,
     cardHeightPxOverride: Int? = null,
-    highlightCharRanges: List<IntRange> = emptyList()
+    highlightCharRanges: List<IntRange> = emptyList(),
+    watermarkMode: AyahCardWatermarkMode = AyahCardWatermarkMode.FULL_BADGE
   ): Bitmap {
-    val cardHeightPx = (cardHeightPxOverride ?: aspectRatio.heightFor(cardWidthPx.toFloat()).toInt())
-      .coerceAtLeast(1)
-    val scale = cardWidthPx / BASE_WIDTH
-    val useDarkScrimOverlay = photoBackground != null || transparentBackground
-
-    val bitmap = Bitmap.createBitmap(cardWidthPx, cardHeightPx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    // 1. Background (photo + scrim, scrim-only overlay over video, or theme gradient)
-    drawBackground(
-      canvas = canvas,
-      width = cardWidthPx.toFloat(),
-      height = cardHeightPx.toFloat(),
+    val shell = createCardFrameShell(
+      context = context,
+      headerBadgeText = data.referenceText,
       theme = theme,
-      photo = photoBackground,
+      aspectRatio = aspectRatio,
+      headerColorScheme = textColorScheme,
+      photoBackground = photoBackground,
       photoScale = photoScale,
       transparentBackground = transparentBackground,
-      backgroundTint = backgroundTint
+      backgroundTint = backgroundTint,
+      cardWidthPx = cardWidthPx,
+      cardHeightPxOverride = cardHeightPxOverride,
+      watermarkMode = watermarkMode
     )
 
-    // 2. Inner ornate border + outer border (square-edged across both image & video exports)
-    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeWidth = 1f * scale
-      color = theme.innerBorderColor
-    }
-    val innerMargin = 6f * scale
-    canvas.drawRect(
-      innerMargin,
-      innerMargin,
-      cardWidthPx - innerMargin,
-      cardHeightPx - innerMargin,
-      borderPaint
-    )
-
-    val outerPadding = when (aspectRatio) {
-      AyahCardAspectRatio.STORY -> 28f * scale
-      AyahCardAspectRatio.PORTRAIT -> 24f * scale
-      AyahCardAspectRatio.SQUARE -> 22f * scale
-    }
-    val bottomPadding = when (aspectRatio) {
-      AyahCardAspectRatio.STORY -> 16f * scale
-      AyahCardAspectRatio.PORTRAIT -> 13f * scale
-      AyahCardAspectRatio.SQUARE -> 10f * scale
-    }
-
-    val contentLeft = outerPadding
-    val contentRight = cardWidthPx - outerPadding
-    val contentWidth = (contentRight - contentLeft).toInt().coerceAtLeast(10)
-
-    // 3. Header: Citation Pill Badge (pinned at top)
-    val headerBottom = drawHeaderBadge(
-      canvas = canvas,
-      text = data.referenceText,
-      theme = theme,
-      textColorScheme = textColorScheme,
-      hasPhoto = useDarkScrimOverlay,
-      centerX = cardWidthPx / 2f,
-      topY = outerPadding + 2f * scale,
-      scale = scale
-    )
-
-    // 4. Footer: App Logo + Permanent App Store / Google Play Badges & URL + Permanent QR Code
-    val footerTop = drawFooter(
-      context = context,
-      canvas = canvas,
-      theme = theme,
-      hasPhoto = useDarkScrimOverlay,
-      left = contentLeft,
-      right = contentRight,
-      bottomY = cardHeightPx - bottomPadding,
-      scale = scale
-    )
-
-    // 5. Middle Content (strictly clipped between headerBottom and footerTop)
-    val middleTop = headerBottom + 4f * scale
-    val middleBottom = (footerTop - 4f * scale).coerceAtLeast(middleTop + 10f * scale)
-    val middleHeight = middleBottom - middleTop
-
-    canvas.save()
-    canvas.clipRect(contentLeft, middleTop, contentRight, middleBottom)
+    shell.canvas.save()
+    shell.canvas.clipRect(shell.contentLeft, shell.middleTop, shell.contentRight, shell.middleBottom)
 
     drawMiddleContent(
       context = context,
-      canvas = canvas,
+      canvas = shell.canvas,
       data = data,
       theme = theme,
       arabicFont = arabicFont,
@@ -261,35 +410,211 @@ object AyahCardBitmapRenderer {
       showArabic = showArabic,
       showTranslation = showTranslation,
       showFootnotes = showFootnotes,
-      hasPhoto = useDarkScrimOverlay,
-      left = contentLeft,
-      width = contentWidth,
-      middleTop = middleTop,
-      middleHeight = middleHeight,
-      scale = scale,
+      hasPhoto = shell.useDarkScrimOverlay,
+      left = shell.contentLeft,
+      width = shell.contentWidth,
+      middleTop = shell.middleTop,
+      middleHeight = shell.middleHeight,
+      scale = shell.scale,
       highlightCharRanges = highlightCharRanges
     )
 
-    canvas.restore()
+    shell.canvas.restore()
 
-    // Outer card border
-    if (!transparentBackground) {
-      val outerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f * scale
-        color = theme.borderColor
+    finishOuterBorder(
+      canvas = shell.canvas,
+      cardWidthPx = cardWidthPx,
+      cardHeightPx = shell.bitmap.height,
+      scale = shell.scale,
+      theme = theme,
+      transparentBackground = transparentBackground
+    )
+
+    return shell.bitmap
+  }
+
+  fun renderClosingDuaFrame(
+    context: Context,
+    config: ClosingDuaConfig,
+    isKannada: Boolean,
+    theme: AyahCardTheme,
+    aspectRatio: AyahCardAspectRatio,
+    arabicFont: AyahCardArabicFont = AyahCardArabicFont.UTHMANIC,
+    translationFont: AyahCardTranslationFont = AyahCardTranslationFont.SERIF,
+    fontSizeScale: Float = 1.0f,
+    photoBackground: Bitmap? = null,
+    photoScale: Float = 1.0f,
+    transparentBackground: Boolean = false,
+    backgroundTint: Float = 0.5f,
+    cardWidthPx: Int = 1080,
+    cardHeightPxOverride: Int? = null,
+    watermarkMode: AyahCardWatermarkMode = AyahCardWatermarkMode.FULL_BADGE
+  ): Bitmap {
+    val lines = config.buildLines(context, isKannada) ?: ClosingDuaConfig(
+      mode = ClosingDuaMode.PARENTS_AND_ALL
+    ).buildLines(context, isKannada)!!
+
+    val shell = createCardFrameShell(
+      context = context,
+      headerBadgeText = lines.headerLabel,
+      theme = theme,
+      aspectRatio = aspectRatio,
+      headerColorScheme = AyahCardTextColorScheme.THEME_DEFAULT,
+      photoBackground = photoBackground,
+      photoScale = photoScale,
+      transparentBackground = transparentBackground,
+      backgroundTint = backgroundTint,
+      cardWidthPx = cardWidthPx,
+      cardHeightPxOverride = cardHeightPxOverride,
+      watermarkMode = watermarkMode
+    )
+
+    val scale = shell.scale
+    val hasPhoto = shell.useDarkScrimOverlay
+    val arabicColor = when {
+      hasPhoto -> Color.rgb(245, 224, 152)
+      theme.isLight -> Color.rgb(13, 59, 46)
+      else -> Color.rgb(245, 224, 152)
+    }
+    val translationColor = if (hasPhoto) {
+      Color.WHITE
+    } else {
+      theme.translationTextColor
+    }
+    val ameenColor = Color.argb(
+      195,
+      Color.red(arabicColor),
+      Color.green(arabicColor),
+      Color.blue(arabicColor)
+    )
+    val dividerColor = if (hasPhoto) Color.argb(140, 255, 255, 255) else theme.dividerColor
+
+    val useUthmaniMushafFont =
+      lines.isQuranicScript && (arabicFont == AyahCardArabicFont.UTHMANIC || arabicFont == AyahCardArabicFont.CLASSIC)
+    val arabicTypeface = if (useUthmaniMushafFont) {
+      arabicFont.typeface(context)
+    } else {
+      when (arabicFont) {
+        AyahCardArabicFont.KITAB,
+        AyahCardArabicFont.NASKH,
+        AyahCardArabicFont.SYSTEM -> arabicFont.typeface(context)
+        else -> ShareStudioHostProvider.resolve(context).loadTafseerFallbackTypeface(context)
       }
-      val halfStroke = 0.75f * scale
-      canvas.drawRect(
-        halfStroke,
-        halfStroke,
-        cardWidthPx - halfStroke,
-        cardHeightPx - halfStroke,
-        outerStrokePaint
+    }
+    val arabicRenderText = if (useUthmaniMushafFont) lines.arabicText else lines.composeArabicText
+    val transTypeface = translationFont.typeface()
+    val maxWidth = (shell.contentWidth - (16f * scale).toInt()).coerceAtLeast(10)
+
+    shell.canvas.save()
+    shell.canvas.clipRect(shell.contentLeft, shell.middleTop, shell.contentRight, shell.middleBottom)
+
+    fun buildDuaBlocks(candidateScale: Float): Pair<Float, List<Pair<Float, (Canvas, Float) -> Unit>>> {
+      val shrinkRatio = if (fontSizeScale > 0f) (candidateScale / fontSizeScale).coerceIn(0.45f, 1f) else 1f
+      val blocks = mutableListOf<Pair<Float, (Canvas, Float) -> Unit>>()
+
+      // Top ornament line separating Du'a frame visually
+      val topRuleH = 8f * scale * shrinkRatio
+      blocks.add(topRuleH to { c, y ->
+        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = dividerColor
+          strokeWidth = 1f * scale
+        }
+        val cx = shell.contentLeft + shell.contentWidth / 2f
+        val cy = y + topRuleH / 2f
+        val halfW = 24f * scale
+        c.drawLine(cx - halfW, cy, cx + halfW, cy, rulePaint)
+      })
+      blocks.add((10f * scale * shrinkRatio) to { _, _ -> })
+
+      val arabicPaint = createTextPaint(
+        color = arabicColor,
+        textSize = 20f * scale * candidateScale,
+        typeface = arabicTypeface,
+        addShadow = hasPhoto,
+        scale = scale
       )
+      val arabicLayout = StaticLayout.Builder
+        .obtain(arabicRenderText, 0, arabicRenderText.length, arabicPaint, maxWidth)
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .setLineSpacing(5f * scale * candidateScale, 1.15f)
+        .build()
+      blocks.add(arabicLayout.height.toFloat() to { c, y ->
+        c.save()
+        c.translate(kotlin.math.round(shell.contentLeft + 8f * scale), kotlin.math.round(y))
+        arabicLayout.draw(c)
+        c.restore()
+      })
+
+      if (lines.translationText.isNotBlank()) {
+        blocks.add((10f * scale * shrinkRatio) to { _, _ -> })
+        val transPaint = createTextPaint(
+          color = translationColor,
+          textSize = 14f * scale * candidateScale,
+          typeface = transTypeface,
+          addShadow = hasPhoto,
+          scale = scale,
+          useLinearText = false
+        )
+        val transLayout = StaticLayout.Builder
+          .obtain(lines.translationText, 0, lines.translationText.length, transPaint, maxWidth)
+          .setAlignment(Layout.Alignment.ALIGN_CENTER)
+          .setLineSpacing(4f * scale * candidateScale, 1.15f)
+          .build()
+        blocks.add(transLayout.height.toFloat() to { c, y ->
+          c.save()
+          c.translate(kotlin.math.round(shell.contentLeft + 8f * scale), kotlin.math.round(y))
+          transLayout.draw(c)
+          c.restore()
+        })
+      }
+
+      blocks.add((10f * scale * shrinkRatio) to { _, _ -> })
+      val ameenPaint = createTextPaint(
+        color = ameenColor,
+        textSize = 11.5f * scale * candidateScale,
+        typeface = Typeface.create(transTypeface, Typeface.ITALIC),
+        addShadow = hasPhoto,
+        scale = scale,
+        useLinearText = false
+      )
+      val ameenLayout = StaticLayout.Builder
+        .obtain(lines.ameenLabel, 0, lines.ameenLabel.length, ameenPaint, maxWidth)
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .build()
+      blocks.add(ameenLayout.height.toFloat() to { c, y ->
+        c.save()
+        c.translate(kotlin.math.round(shell.contentLeft + 8f * scale), kotlin.math.round(y))
+        ameenLayout.draw(c)
+        c.restore()
+      })
+
+      return blocks.sumOf { it.first.toDouble() }.toFloat() to blocks
     }
 
-    return bitmap
+    val (totalHeight, blocks) = fitContentWithinHeight(
+      maxHeight = shell.middleHeight,
+      requestedScale = fontSizeScale,
+      minScale = 0.35f,
+      buildAtScale = ::buildDuaBlocks
+    )
+    var drawY = shell.middleTop + max(0f, (shell.middleHeight - totalHeight) / 2f)
+    for ((blockHeight, drawer) in blocks) {
+      drawer(shell.canvas, drawY)
+      drawY += blockHeight
+    }
+
+    shell.canvas.restore()
+
+    finishOuterBorder(
+      canvas = shell.canvas,
+      cardWidthPx = cardWidthPx,
+      cardHeightPx = shell.bitmap.height,
+      scale = scale,
+      theme = theme,
+      transparentBackground = transparentBackground
+    )
+
+    return shell.bitmap
   }
 
   fun resolveBackgroundScrimAlphas(tint: Float): Triple<Int, Int, Int> {
@@ -385,7 +710,8 @@ object AyahCardBitmapRenderer {
       textSize = 13f * scale,
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
       addShadow = hasPhoto,
-      scale = scale
+      scale = scale,
+      useLinearText = false
     )
     val textWidth = textPaint.measureText(text)
     val fm = textPaint.fontMetrics
@@ -402,8 +728,8 @@ object AyahCardBitmapRenderer {
     }
     canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, bgPaint)
 
-    val baselineY = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
-    canvas.drawText(text, centerX - textWidth / 2f, baselineY, textPaint)
+    val baselineY = kotlin.math.round(pillRect.centerY() - (fm.ascent + fm.descent) / 2f)
+    canvas.drawText(text, kotlin.math.round(centerX - textWidth / 2f), baselineY, textPaint)
     return pillRect.bottom
   }
 
@@ -449,13 +775,8 @@ object AyahCardBitmapRenderer {
     }
     val resolvedTransOverride = resolveSchemeColor(translationTextColorScheme, customTranslationColor)
     val translationColor = when {
-      resolvedTransOverride != null -> Color.argb(
-        242,
-        Color.red(resolvedTransOverride),
-        Color.green(resolvedTransOverride),
-        Color.blue(resolvedTransOverride)
-      )
-      hasPhoto -> Color.argb(242, 255, 255, 255)
+      resolvedTransOverride != null -> resolvedTransOverride
+      hasPhoto -> Color.WHITE
       else -> theme.translationTextColor
     }
     val dividerColor = when {
@@ -517,7 +838,7 @@ object AyahCardBitmapRenderer {
         val h = layout.height.toFloat()
         blocks.add(h to { c, y ->
           c.save()
-          c.translate(left + 6f * scale, y)
+          c.translate(kotlin.math.round(left + 6f * scale), kotlin.math.round(y))
           layout.draw(c)
           c.restore()
         })
@@ -536,7 +857,8 @@ object AyahCardBitmapRenderer {
           textSize = 15f * scale * candidateScale,
           typeface = transTypeface,
           addShadow = hasPhoto,
-          scale = scale
+          scale = scale,
+          useLinearText = false
         )
         val layout = StaticLayout.Builder
           .obtain(displayTranslation, 0, displayTranslation.length, transPaint, (width - (12f * scale).toInt()).coerceAtLeast(10))
@@ -546,7 +868,7 @@ object AyahCardBitmapRenderer {
         val h = layout.height.toFloat()
         blocks.add(h to { c, y ->
           c.save()
-          c.translate(left + 6f * scale, y)
+          c.translate(kotlin.math.round(left + 6f * scale), kotlin.math.round(y))
           layout.draw(c)
           c.restore()
         })
@@ -558,7 +880,7 @@ object AyahCardBitmapRenderer {
 
         val notePaint = createTextPaint(
           color = Color.argb(
-            220,
+            235,
             Color.red(translationColor),
             Color.green(translationColor),
             Color.blue(translationColor)
@@ -566,7 +888,8 @@ object AyahCardBitmapRenderer {
           textSize = 10.5f * scale * candidateScale,
           typeface = Typeface.DEFAULT,
           addShadow = hasPhoto,
-          scale = scale
+          scale = scale,
+          useLinearText = false
         )
         val boxPad = 9f * scale * shrinkRatio
         val innerW = (width - (boxPad * 2 + 12f * scale).toInt()).coerceAtLeast(10)
@@ -589,7 +912,7 @@ object AyahCardBitmapRenderer {
           c.drawRoundRect(rect, 10f * scale, 10f * scale, fillPaint)
           c.drawRoundRect(rect, 10f * scale, 10f * scale, strokePaint)
           c.save()
-          c.translate(rect.left + boxPad, rect.top + boxPad)
+          c.translate(kotlin.math.round(rect.left + boxPad), kotlin.math.round(rect.top + boxPad))
           layout.draw(c)
           c.restore()
         })
@@ -681,15 +1004,49 @@ object AyahCardBitmapRenderer {
     left: Float,
     right: Float,
     bottomY: Float,
-    scale: Float
+    scale: Float,
+    watermarkMode: AyahCardWatermarkMode
   ): Float {
-    val footerColor = if (hasPhoto) Color.argb(242, 255, 255, 255) else theme.footerTextColor
+    if (watermarkMode == AyahCardWatermarkMode.NONE) {
+      return bottomY
+    }
+
+    val footerColor = if (hasPhoto) Color.WHITE else theme.footerTextColor
     val isDarkFooterText =
       (Color.red(footerColor) + Color.green(footerColor) + Color.blue(footerColor)) < 384
 
+    if (watermarkMode == AyahCardWatermarkMode.MINIMAL_TEXT) {
+      val label = formatMinimalCreditLabel(context)
+      val minimalColor = if (isDarkFooterText) {
+        Color.argb(190, Color.red(footerColor), Color.green(footerColor), Color.blue(footerColor))
+      } else {
+        Color.argb(195, 255, 255, 255)
+      }
+      val minimalPaint = createTextPaint(
+        color = minimalColor,
+        textSize = 8.8f * scale,
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
+        addShadow = hasPhoto,
+        scale = scale,
+        useLinearText = false
+      )
+      val maxTextWidth = (right - left - 16f * scale).coerceAtLeast(80f * scale)
+      val measuredW = minimalPaint.measureText(label)
+      if (measuredW > maxTextWidth) {
+        minimalPaint.textSize *= (maxTextWidth / measuredW)
+      }
+      val fm = minimalPaint.fontMetrics
+      val textW = minimalPaint.measureText(label)
+      val centerX = (left + right) / 2f
+      val textH = fm.descent - fm.ascent
+      val textY = kotlin.math.round(bottomY - fm.descent - 2f * scale)
+      canvas.drawText(label, kotlin.math.round(centerX - textW / 2f), textY, minimalPaint)
+      return bottomY - textH - 6f * scale
+    }
+
     val logoBitmap = getLogoBitmap(context)
 
-    val logoSize = 25f * scale
+    val logoSize = 27f * scale
     val qrSize = 33f * scale
     val qrPad = 2.5f * scale
     val qrBoxSize = qrSize + qrPad * 2f
@@ -698,58 +1055,60 @@ object AyahCardBitmapRenderer {
     val rowTop = bottomY - rowHeight
     val qrLeft = right - 4f * scale - qrBoxSize
 
-    // Left: Square App Logo + Store Badge Pill (App Store • Google Play) + Domain Sub-caption
+    // Left: Square App Logo + Store Badge Pill (App Store | Google Play) + Domain Sub-caption
     var cursorX = left + 4f * scale
     if (logoBitmap != null) {
-      val logoTop = rowTop + (rowHeight - logoSize) / 2f
-      val logoRect = RectF(cursorX, logoTop, cursorX + logoSize, logoTop + logoSize)
-      drawRoundedBitmap(canvas, logoBitmap, logoRect, 5f * scale)
+      val logoPx = kotlin.math.round(logoSize).toFloat()
+      val logoLeft = kotlin.math.round(cursorX).toFloat()
+      val logoTop = kotlin.math.round(rowTop + (rowHeight - logoPx) / 2f).toFloat()
+      val logoRect = RectF(logoLeft, logoTop, logoLeft + logoPx, logoTop + logoPx)
+      drawRoundedBitmap(canvas, logoBitmap, logoRect, 5.5f * scale)
       val logoBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 0.75f * scale
-        color = if (isDarkFooterText) Color.argb(45, 0, 0, 0) else Color.argb(90, 255, 255, 255)
+        color = if (isDarkFooterText) Color.argb(45, 0, 0, 0) else Color.argb(95, 255, 255, 255)
       }
-      canvas.drawRoundRect(logoRect, 5f * scale, 5f * scale, logoBorder)
-      cursorX += logoSize + 7f * scale
+      canvas.drawRoundRect(logoRect, 5.5f * scale, 5.5f * scale, logoBorder)
+      cursorX += logoSize + 7.5f * scale
     }
 
     val maxLeftWidth = (qrLeft - 8f * scale - cursorX).coerceAtLeast(80f * scale)
 
     val pillColorPrimary = if (isDarkFooterText) footerColor else Color.WHITE
-    val storeTextPaint = createTextPaint(
+    val storeTextPaint = createFooterTextPaint(
       color = pillColorPrimary,
-      textSize = 7.4f * scale,
+      textSize = 8.2f * scale,
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     )
-    val sepPaint = createTextPaint(
+    val sepPaint = createFooterTextPaint(
       color = Color.argb(
-        140,
+        150,
         Color.red(pillColorPrimary),
         Color.green(pillColorPrimary),
         Color.blue(pillColorPrimary)
       ),
-      textSize = 7.4f * scale,
+      textSize = 8.2f * scale,
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     )
-    val urlPaint = createTextPaint(
-      color = Color.argb(
-        225,
-        Color.red(footerColor),
-        Color.green(footerColor),
-        Color.blue(footerColor)
-      ),
-      textSize = 7.2f * scale,
-      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
-      addShadow = hasPhoto,
-      scale = scale
-    )
+    val urlColor = if (isDarkFooterText) {
+      Color.argb(240, Color.red(footerColor), Color.green(footerColor), Color.blue(footerColor))
+    } else {
+      Color.WHITE
+    }
+    val urlPaint = createFooterTextPaint(
+      color = urlColor,
+      textSize = 8.8f * scale,
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    ).apply {
+      letterSpacing = 0.015f
+    }
     val measuredUrlW = urlPaint.measureText(DISPLAY_URL)
     if (measuredUrlW > maxLeftWidth) {
       urlPaint.textSize *= (maxLeftWidth / measuredUrlW)
     }
 
-    val iconSize = 8.8f * scale
-    val iconLabelGap = 3f * scale
+    val iconSize = 9.6f * scale
+    val iconLabelGap = 3.2f * scale
     val dividerStr = "  |  "
     val appStoreLabel = "App Store"
     val playStoreLabel = "Google Play"
@@ -757,8 +1116,8 @@ object AyahCardBitmapRenderer {
     val appStoreTextW = storeTextPaint.measureText(appStoreLabel)
     val playStoreTextW = storeTextPaint.measureText(playStoreLabel)
     val dividerW = sepPaint.measureText(dividerStr)
-    val pillPadH = 6.5f * scale
-    val pillPadV = 3.2f * scale
+    val pillPadH = 7f * scale
+    val pillPadV = 3.5f * scale
 
     val pillContentW = iconSize + iconLabelGap + appStoreTextW + dividerW + iconSize + iconLabelGap + playStoreTextW
     val rawPillW = pillContentW + pillPadH * 2f
@@ -767,7 +1126,7 @@ object AyahCardBitmapRenderer {
     val pillHeight = (iconSize + pillPadV * 2f) * pillScale + 2.5f * scale
     val urlFm = urlPaint.fontMetrics
     val urlHeight = urlFm.descent - urlFm.ascent
-    val stackGap = 3.5f * scale
+    val stackGap = 3.2f * scale
     val totalStackH = pillHeight + stackGap + urlHeight
     val stackTop = rowTop + (rowHeight - totalStackH) / 2f
 
@@ -775,12 +1134,12 @@ object AyahCardBitmapRenderer {
     val drawnPillW = rawPillW * pillScale
     val pillRect = RectF(cursorX, stackTop, cursorX + drawnPillW, stackTop + pillHeight)
     val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = if (isDarkFooterText) Color.argb(22, 15, 23, 42) else Color.argb(115, 0, 0, 0)
+      color = if (isDarkFooterText) Color.argb(24, 15, 23, 42) else Color.argb(148, 0, 0, 0)
     }
     val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.STROKE
-      strokeWidth = 0.7f * scale
-      color = if (isDarkFooterText) Color.argb(48, 15, 23, 42) else Color.argb(72, 255, 255, 255)
+      strokeWidth = 0.75f * scale
+      color = if (isDarkFooterText) Color.argb(52, 15, 23, 42) else Color.argb(88, 255, 255, 255)
     }
     val pillRadius = pillHeight / 2f
     canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBgPaint)
@@ -799,7 +1158,7 @@ object AyahCardBitmapRenderer {
     drawAppleIcon(canvas, innerX, pillCenterY - iconSize / 2f - 0.3f * scale, iconSize, pillColorPrimary)
     innerX += iconSize + iconLabelGap
     val storeFm = storeTextPaint.fontMetrics
-    val storeTextY = pillCenterY - (storeFm.ascent + storeFm.descent) / 2f
+    val storeTextY = kotlin.math.round(pillCenterY - (storeFm.ascent + storeFm.descent) / 2f)
     canvas.drawText(appStoreLabel, innerX, storeTextY, storeTextPaint)
     innerX += appStoreTextW
 
@@ -814,11 +1173,12 @@ object AyahCardBitmapRenderer {
     canvas.restore()
 
     // Draw clean domain sub-caption underneath the store pill
-    val urlY = stackTop + pillHeight + stackGap - urlFm.ascent
-    canvas.drawText(DISPLAY_URL, cursorX + 1.5f * scale, urlY, urlPaint)
+    val urlY = kotlin.math.round(stackTop + pillHeight + stackGap - urlFm.ascent)
+    canvas.drawText(DISPLAY_URL, kotlin.math.round(cursorX + 1.5f * scale), urlY, urlPaint)
 
-    // Right: Permanent white padded QR Code (nearest-neighbor to keep square modules razor-sharp)
-    val qrBitmap = getCachedQrBitmap(SHARE_URL, (qrSize * 3).toInt().coerceAtLeast(180))
+    // Right: Permanent white padded QR Code (exact integer module grid drawn 1:1 when fitting inside box)
+    val targetQrPx = kotlin.math.round(qrSize).toInt().coerceAtLeast(1)
+    val qrBitmap = getCachedQrBitmap(SHARE_URL, targetQrPx)
     if (qrBitmap != null) {
       val qrBoxRect = RectF(qrLeft, rowTop, qrLeft + qrBoxSize, rowTop + qrBoxSize)
       val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -831,14 +1191,21 @@ object AyahCardBitmapRenderer {
         }
         canvas.drawRoundRect(qrBoxRect, 5f * scale, 5f * scale, qrBorderPaint)
       }
-      val qrDrawRect = Rect(
-        (qrLeft + qrPad).toInt(),
-        (rowTop + qrPad).toInt(),
-        (qrLeft + qrPad + qrSize).toInt(),
-        (rowTop + qrPad + qrSize).toInt()
-      )
+      val maxInnerPx = kotlin.math.round(qrBoxSize - qrPad).toInt().coerceAtLeast(1)
+      val qrDrawRect = if (qrBitmap.width <= maxInnerPx && qrBitmap.height <= maxInnerPx) {
+        val drawLeft = kotlin.math.round(qrBoxRect.centerX() - qrBitmap.width / 2f).toInt()
+        val drawTop = kotlin.math.round(qrBoxRect.centerY() - qrBitmap.height / 2f).toInt()
+        Rect(drawLeft, drawTop, drawLeft + qrBitmap.width, drawTop + qrBitmap.height)
+      } else {
+        Rect(
+          kotlin.math.round(qrLeft + qrPad).toInt(),
+          kotlin.math.round(rowTop + qrPad).toInt(),
+          kotlin.math.round(qrLeft + qrPad + qrSize).toInt(),
+          kotlin.math.round(rowTop + qrPad + qrSize).toInt()
+        )
+      }
       val qrDrawPaint = Paint().apply {
-        isFilterBitmap = false
+        isFilterBitmap = qrBitmap.width > qrDrawRect.width()
         isAntiAlias = false
       }
       canvas.drawBitmap(qrBitmap, null, qrDrawRect, qrDrawPaint)
@@ -945,25 +1312,73 @@ object AyahCardBitmapRenderer {
     canvas.restore()
   }
 
+  /** Progressive halving preserves fine calligraphy edges when shrinking large icon bitmaps. */
+  internal fun scaleBitmapProgressive(source: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+    val dstW = targetWidth.coerceAtLeast(1)
+    val dstH = targetHeight.coerceAtLeast(1)
+    if (source.width == dstW && source.height == dstH) return source
+    var current = source
+    val temps = mutableListOf<Bitmap>()
+    return try {
+      while (current.width / 2 >= dstW && current.height / 2 >= dstH) {
+        val next = Bitmap.createScaledBitmap(current, current.width / 2, current.height / 2, true)
+        if (next !== current) {
+          temps.add(next)
+          current = next
+        } else {
+          break
+        }
+      }
+      if (current.width != dstW || current.height != dstH) {
+        Bitmap.createScaledBitmap(current, dstW, dstH, true)
+      } else {
+        temps.remove(current)
+        current
+      }
+    } finally {
+      for (temp in temps) {
+        if (!temp.isRecycled) temp.recycle()
+      }
+    }
+  }
+
   private fun drawRoundedBitmap(canvas: Canvas, bitmap: Bitmap, rect: RectF, radius: Float) {
+    val targetW = kotlin.math.round(rect.width()).toInt().coerceAtLeast(1)
+    val targetH = kotlin.math.round(rect.height()).toInt().coerceAtLeast(1)
+    val scaled = scaleBitmapProgressive(bitmap, targetW, targetH)
     canvas.save()
-    val path = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
-    canvas.clipPath(path)
-    canvas.drawBitmap(bitmap, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    canvas.restore()
+    try {
+      val path = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+      canvas.clipPath(path)
+      canvas.drawBitmap(scaled, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+    } finally {
+      canvas.restore()
+      if (scaled !== bitmap && !scaled.isRecycled) {
+        scaled.recycle()
+      }
+    }
   }
 
   fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
     return try {
+      val safeTarget = sizePx.coerceAtLeast(1)
       val hints = mapOf(EncodeHintType.MARGIN to 0)
-      val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-      val width = matrix.width
-      val height = matrix.height
+      val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
+      val modW = matrix.width.coerceAtLeast(1)
+      val modH = matrix.height.coerceAtLeast(1)
+      val modulePx = (safeTarget / maxOf(modW, modH)).coerceAtLeast(1)
+      val width = modW * modulePx
+      val height = modH * modulePx
       val pixels = IntArray(width * height)
-      for (y in 0 until height) {
-        val offset = y * width
-        for (x in 0 until width) {
-          pixels[offset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+      for (my in 0 until modH) {
+        val rowStart = my * modulePx * width
+        for (mx in 0 until modW) {
+          val color = if (matrix.get(mx, my)) Color.BLACK else Color.WHITE
+          val colStart = mx * modulePx
+          for (dy in 0 until modulePx) {
+            val offset = rowStart + dy * width + colStart
+            java.util.Arrays.fill(pixels, offset, offset + modulePx, color)
+          }
         }
       }
       Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {

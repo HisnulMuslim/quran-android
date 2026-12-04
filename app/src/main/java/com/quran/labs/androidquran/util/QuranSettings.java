@@ -403,6 +403,24 @@ public class QuranSettings {
     perInstallationPrefs.edit().putLong(Constants.PREF_LAST_UPDATED_TRANSLATIONS, date).apply();
   }
 
+  public int getTranslationCacheTtlHours() {
+    return perInstallationPrefs.getInt(Constants.PREF_TRANSLATION_CACHE_TTL_HOURS,
+        Constants.DEFAULT_TRANSLATION_CACHE_TTL_HOURS);
+  }
+
+  public void setTranslationCacheTtlHours(int hours) {
+    perInstallationPrefs.edit().putInt(Constants.PREF_TRANSLATION_CACHE_TTL_HOURS, hours).apply();
+  }
+
+  public int getAudioUpdateCacheTtlHours() {
+    return perInstallationPrefs.getInt(Constants.PREF_AUDIO_UPDATE_CACHE_TTL_HOURS,
+        Constants.DEFAULT_AUDIO_UPDATE_CACHE_TTL_HOURS);
+  }
+
+  public void setAudioUpdateCacheTtlHours(int hours) {
+    perInstallationPrefs.edit().putInt(Constants.PREF_AUDIO_UPDATE_CACHE_TTL_HOURS, hours).apply();
+  }
+
   public String getLastDownloadItemWithError() {
     return perInstallationPrefs.getString(QuranDownloadService.PREF_LAST_DOWNLOAD_ITEM, "");
   }

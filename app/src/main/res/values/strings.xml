@@ -343,7 +343,7 @@
   <!-- Preferences End -->
 
   <!-- tafaseer -->
-  <string name="more_arabic" translatable="false">المزيد…</string>
+  <string name="more_arabic">Read more…</string>
   <string name="see_tafseer_of_verse">This ayah\'s tafseer is included with the tafseer of ayah %d (Click to expand).</string>
 
   <!-- translation updates -->
@@ -490,6 +490,8 @@
   <!-- notification channel names [CHAR LIMIT=40] -->
   <string name="notification_channel_download">Quran Downloads</string>
   <string name="notification_channel_audio">Quran Recitation</string>
+  <string name="notification_channel_general">Updates &amp; Announcements</string>
+  <string name="push_message_share">Share</string>
 
   <!-- KQACR6 -->
   <string name="prefs_language_title" translatable="false">Application Language</string>

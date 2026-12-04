@@ -13,7 +13,9 @@ data class QariItem(
   val url: String,
   val path: String,
   val hasGaplessAlternative: Boolean,
-  val db: String? = null
+  val db: String? = null,
+  val urlPattern: String? = null,
+  val databaseZipUrl: String? = null
 ) : Parcelable {
   @IgnoredOnParcel
   val databaseName = if (db.isNullOrEmpty()) null else db
@@ -25,11 +27,13 @@ data class QariItem(
     fun fromQari(context: Context, qari: Qari): QariItem {
       return QariItem(
         id = qari.id,
-        name = context.getString(qari.nameResource),
+        name = qari.customName?.takeIf { it.isNotBlank() } ?: context.getString(qari.nameResource),
         url = qari.url,
         path = qari.path,
         hasGaplessAlternative = qari.hasGaplessAlternative,
-        db = qari.db
+        db = qari.db,
+        urlPattern = qari.urlPattern(),
+        databaseZipUrl = qari.customDatabaseZipUrl
       )
     }
   }

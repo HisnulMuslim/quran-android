@@ -61,6 +61,8 @@ data class VideoExportRequest(
   val stagedPhotoPath: String? = null,
   val preResolvedAudioSegment: AyahVideoExporter.AudioSegment? = null,
   val shareCaptionText: String? = null,
+  val watermarkMode: AyahCardWatermarkMode = AyahCardWatermarkMode.FULL_BADGE,
+  val closingDuaConfig: ClosingDuaConfig = ClosingDuaConfig(),
   val targetEndAyah: Int = cardData.endAyah.takeIf {
     cardData.endSura == cardData.startSura && it >= cardData.startAyah
   } ?: cardData.startAyah,
@@ -336,6 +338,30 @@ object VideoExportCoordinator {
         }
       }
 
+      val closingDuaRenderer: ((Int, Int) -> Bitmap)? = if (request.closingDuaConfig.isEnabledAndValid) {
+        { w, h ->
+          AyahCardBitmapRenderer.renderClosingDuaFrame(
+            context = appContext,
+            config = request.closingDuaConfig,
+            isKannada = request.isKannada,
+            theme = request.theme,
+            aspectRatio = request.aspectRatio,
+            arabicFont = request.arabicFont,
+            translationFont = request.translationFont,
+            fontSizeScale = request.fontSizeScale,
+            photoBackground = staticPhoto?.takeIf { !it.isRecycled },
+            photoScale = request.photoScale,
+            transparentBackground = useTransparentOverlay,
+            backgroundTint = request.backgroundTint,
+            cardWidthPx = w,
+            cardHeightPxOverride = h,
+            watermarkMode = request.watermarkMode
+          )
+        }
+      } else {
+        null
+      }
+
       val exportedMp4 = exporter.exportMp4WithSlides(
         baseWidth = baseWidth,
         baseHeight = baseHeight,
@@ -372,10 +398,13 @@ object VideoExportCoordinator {
               backgroundTint = request.backgroundTint,
               cardWidthPx = w,
               cardHeightPxOverride = h,
-              highlightCharRanges = highlightCharRanges
+              highlightCharRanges = highlightCharRanges,
+              watermarkMode = request.watermarkMode
             )
           }
         },
+        trailingSilenceMs = request.closingDuaConfig.resolvedDurationMs,
+        closingDuaSlideRenderer = closingDuaRenderer,
         recycleProducedBitmaps = true,
         requestedQuality = request.requestedQuality,
         isCancelled = { isCancelled(request.jobId) },

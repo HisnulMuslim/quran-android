@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,15 +31,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +54,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -63,24 +69,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import com.quran.mobile.feature.sharestudio.VideoExportCoordinator
@@ -118,10 +134,24 @@ fun TranslationsManagerSheet(
   var downloadingFile by remember { mutableStateOf<String?>(null) }
   var downloadProgress by remember { mutableFloatStateOf(0f) }
   var isRefreshingCatalog by remember { mutableStateOf(false) }
+  var isUpdatingAll by remember { mutableStateOf(false) }
   var statusError by remember { mutableStateOf<String?>(null) }
   var installedRevision by remember { mutableIntStateOf(0) }
 
-  val startDownload: (ReelsTranslationItem) -> Unit = { item ->
+  val outdatedFiles by produceState(
+    initialValue = emptySet<String>(),
+    key1 = catalog,
+    key2 = installedRevision,
+    key3 = downloadingFile
+  ) {
+    value = withContext(Dispatchers.IO) {
+      catalog.filter { ReelsTranslationCatalog.hasTranslationUpdate(context, it) }
+        .map { it.fileName }
+        .toSet()
+    }
+  }
+
+  val startDownload: (ReelsTranslationItem, Boolean) -> Unit = { item, selectAfter ->
     statusError = null
     downloadingFile = item.fileName
     downloadProgress = 0.05f
@@ -130,14 +160,17 @@ fun TranslationsManagerSheet(
         ReelsTranslationCatalog.downloadAndInstallTranslation(
           context = context,
           okHttpClient = okHttpClient,
-          item = item
+          item = item,
+          forceReplace = !selectAfter
         ) { p -> downloadProgress = p }
       }
       downloadingFile = null
       if (res.isSuccess) {
         installedRevision++
-        ReelsPreferences.selectSingleTranslation(context, item.fileName, item.languageCode)
-        activeFile = item.fileName
+        if (selectAfter) {
+          ReelsPreferences.selectSingleTranslation(context, item.fileName, item.languageCode)
+          activeFile = item.fileName
+        }
         onTranslationsChanged()
       } else {
         statusError = context.getString(R.string.reels_download_failed)
@@ -145,8 +178,42 @@ fun TranslationsManagerSheet(
     }
   }
 
+  val startUpdateAll: () -> Unit = {
+    if (!isUpdatingAll && downloadingFile == null && outdatedFiles.isNotEmpty()) {
+      isUpdatingAll = true
+      statusError = null
+      val toUpdate = catalog.filter { it.fileName in outdatedFiles }
+      scope.launch {
+        var failed = false
+        for (item in toUpdate) {
+          downloadingFile = item.fileName
+          downloadProgress = 0.05f
+          val res = withContext(Dispatchers.IO) {
+            ReelsTranslationCatalog.downloadAndInstallTranslation(
+              context = context,
+              okHttpClient = okHttpClient,
+              item = item,
+              forceReplace = true
+            ) { p -> downloadProgress = p }
+          }
+          if (res.isSuccess) {
+            installedRevision++
+          } else {
+            failed = true
+          }
+        }
+        downloadingFile = null
+        isUpdatingAll = false
+        onTranslationsChanged()
+        if (failed) {
+          statusError = context.getString(R.string.reels_download_failed)
+        }
+      }
+    }
+  }
+
   ModalBottomSheet(
-    onDismissRequest = { if (downloadingFile == null) onDismiss() },
+    onDismissRequest = { if (downloadingFile == null && !isUpdatingAll) onDismiss() },
     sheetState = sheetState,
     containerColor = palette.cardSurface
   ) {
@@ -181,7 +248,11 @@ fun TranslationsManagerSheet(
             statusError = null
             scope.launch {
               val latest = withContext(Dispatchers.IO) {
-                ReelsTranslationCatalog.fetchAndCacheCatalog(context, okHttpClient)
+                ReelsTranslationCatalog.fetchAndCacheCatalog(
+                  context = context,
+                  okHttpClient = okHttpClient,
+                  forceRefresh = true
+                )
               }
               onCatalogUpdated(latest)
               isRefreshingCatalog = false
@@ -203,6 +274,52 @@ fun TranslationsManagerSheet(
           color = MaterialTheme.colorScheme.error,
           fontSize = 12.sp
         )
+      }
+
+      if (outdatedFiles.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = palette.badgeBg,
+          border = BorderStroke(1.dp, palette.emeraldAccent.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(
+              text = if (isUpdatingAll) {
+                stringResource(R.string.reels_updating_translations)
+              } else {
+                stringResource(R.string.reels_updates_available_banner, outdatedFiles.size)
+              },
+              color = palette.textPrimary,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.emeraldAccent,
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = !isUpdatingAll && downloadingFile == null) {
+                  startUpdateAll()
+                }
+            ) {
+              Text(
+                text = stringResource(R.string.reels_update_all),
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+              )
+            }
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(12.dp))
@@ -296,7 +413,7 @@ fun TranslationsManagerSheet(
                   activeFile = item.fileName
                   onTranslationsChanged()
                 } else {
-                  startDownload(item)
+                  startDownload(item, true)
                 }
               }
           ) {
@@ -378,25 +495,62 @@ fun TranslationsManagerSheet(
                       )
                     }
                   }
-                } else if (!item.bundled && item.fileName != ReelsTranslationCatalog.BUNDLED_ENGLISH_DB) {
-                  IconButton(
-                    enabled = downloadingFile == null,
-                    onClick = {
-                      ReelsTranslationCatalog.deleteDownloadedTranslation(context, item)
-                      activeFile = if (ReelsPreferences.getIsIncludeTranslation(context)) {
-                        ReelsPreferences.getActiveTranslationFileNames(context).firstOrNull()
-                      } else {
-                        null
-                      }
-                      installedRevision++
-                      onTranslationsChanged()
-                    }
+                } else {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                   ) {
-                    Icon(
-                      Icons.Filled.DeleteOutline,
-                      contentDescription = stringResource(R.string.reels_delete_pack),
-                      tint = MaterialTheme.colorScheme.error
-                    )
+                    if (item.fileName in outdatedFiles) {
+                      Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = palette.emeraldAccent.copy(alpha = 0.14f),
+                        modifier = Modifier
+                          .clip(RoundedCornerShape(10.dp))
+                          .clickable(enabled = downloadingFile == null && !isThisDownloading && !isUpdatingAll) {
+                            startDownload(item, false)
+                          }
+                      ) {
+                        Row(
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                          Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = palette.emeraldAccent,
+                            modifier = Modifier.size(14.dp)
+                          )
+                          Text(
+                            text = stringResource(R.string.reels_update_badge),
+                            color = palette.emeraldAccent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                          )
+                        }
+                      }
+                    }
+                    if (!item.bundled && item.fileName != ReelsTranslationCatalog.BUNDLED_ENGLISH_DB) {
+                      IconButton(
+                        enabled = downloadingFile == null && !isUpdatingAll,
+                        onClick = {
+                          ReelsTranslationCatalog.deleteDownloadedTranslation(context, item)
+                          activeFile = if (ReelsPreferences.getIsIncludeTranslation(context)) {
+                            ReelsPreferences.getActiveTranslationFileNames(context).firstOrNull()
+                          } else {
+                            null
+                          }
+                          installedRevision++
+                          onTranslationsChanged()
+                        }
+                      ) {
+                        Icon(
+                          Icons.Filled.DeleteOutline,
+                          contentDescription = stringResource(R.string.reels_delete_pack),
+                          tint = MaterialTheme.colorScheme.error
+                        )
+                      }
+                    }
                   }
                 }
               }
@@ -422,6 +576,79 @@ fun TranslationsManagerSheet(
   }
 }
 
+private enum class SettingsSheetTab {
+  GENERAL,
+  READING,
+  AUDIO
+}
+
+@Composable
+private fun SettingsTabStrip(
+  tabs: List<SettingsSheetTab>,
+  selectedTab: SettingsSheetTab,
+  palette: ReelsUiPalette,
+  onSelect: (SettingsSheetTab) -> Unit
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+  ) {
+    tabs.forEach { tab ->
+      val selected = tab == selectedTab
+      val (labelRes, tabIcon) = when (tab) {
+        SettingsSheetTab.GENERAL -> R.string.reels_settings_tab_general to Icons.Filled.Tune
+        SettingsSheetTab.READING -> R.string.reels_settings_tab_reading to Icons.Filled.MenuBook
+        SettingsSheetTab.AUDIO -> R.string.reels_settings_tab_audio to Icons.Filled.GraphicEq
+      }
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+          .background(if (selected) palette.textPrimary.copy(alpha = 0.05f) else Color.Transparent)
+          .clickable { onSelect(tab) }
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 11.dp, start = 6.dp, end = 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = tabIcon,
+            contentDescription = null,
+            tint = if (selected) palette.textPrimary else palette.textSecondary,
+            modifier = Modifier.size(15.dp)
+          )
+          Text(
+            text = stringResource(labelRes),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) palette.textPrimary else palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Box(
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth(0.76f)
+            .height(3.dp)
+            .clip(RoundedCornerShape(topStart = 999.dp, topEnd = 999.dp))
+            .background(
+              if (selected) {
+                if (palette.isDark) palette.tabIndicator else palette.accentFill
+              } else {
+                Color.Transparent
+              }
+            )
+        )
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DisplaySettingsSheet(
@@ -430,6 +657,7 @@ fun DisplaySettingsSheet(
   onContentModeChanged: () -> Unit = onStyleChanged,
   onDailyNotificationChanged: () -> Unit = {},
   onOpenAudioManager: () -> Unit = {},
+  onOpenReadingJournal: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -441,6 +669,7 @@ fun DisplaySettingsSheet(
   }
 
   var appThemeMode by remember { mutableIntStateOf(ReelsPreferences.getAppThemeMode(context)) }
+  var darkThemeStyle by remember { mutableIntStateOf(ReelsPreferences.getDarkThemeStyle(context)) }
   var readingTheme by remember { mutableIntStateOf(ReelsPreferences.getReadingTheme(context)) }
   var ayahSize by remember { mutableIntStateOf(ReelsPreferences.getAyahTextSize(context)) }
   var translationSize by remember { mutableIntStateOf(ReelsPreferences.getTranslationTextSize(context)) }
@@ -449,16 +678,20 @@ fun DisplaySettingsSheet(
   var includeTranslation by remember { mutableStateOf(ReelsPreferences.getIsIncludeTranslation(context)) }
   var translationBlockStyle by remember { mutableIntStateOf(ReelsPreferences.getTranslationBlockStyle(context)) }
   var selectedQariId by remember { mutableIntStateOf(ReelsPreferences.getDefaultQariId(context)) }
+  var showReciterPicker by remember { mutableStateOf(false) }
   var notifEnabled by remember { mutableStateOf(ReelsPreferences.isDailyNotificationEnabled(context)) }
   var wordHighlightEnabled by remember { mutableStateOf(ReelsPreferences.isWordByWordHighlightEnabled(context)) }
+  var playbackSpeed by remember { mutableFloatStateOf(ReelsPreferences.getPlaybackSpeed(context)) }
   var notifHour by remember { mutableIntStateOf(ReelsPreferences.getDailyNotificationHour(context)) }
   var notifMinute by remember { mutableIntStateOf(ReelsPreferences.getDailyNotificationMinute(context)) }
   var pendingTestAfterGrant by remember { mutableStateOf(false) }
   var cacheSizeBytes by remember { mutableLongStateOf(0L) }
   var isClearingCache by remember { mutableStateOf(false) }
   val exportState by VideoExportCoordinator.state.collectAsState()
+  val journalSnapshot by RecitationMilestoneTracker.journalState.collectAsState()
 
   LaunchedEffect(Unit) {
+    RecitationMilestoneTracker.currentJournalSnapshot(context)
     cacheSizeBytes = withContext(Dispatchers.IO) {
       ReelsCacheManager.calculateCacheSizeBytes(context)
     }
@@ -471,6 +704,7 @@ fun DisplaySettingsSheet(
     ReelsPreferences.setDailyNotificationTime(context, h, m)
     ReelsPreferences.setDailyNotificationEnabled(context, true)
     ReelsDailyNotificationManager.scheduleDailyReminder(context)
+    ReelsAnalytics.logDailyReminderToggled(context, true)
     onDailyNotificationChanged()
     val formatted = ReelsDailyNotificationManager.formatReminderTime(h, m)
     Toast.makeText(
@@ -525,47 +759,33 @@ fun DisplaySettingsSheet(
     }
   }
 
+  val tabOrder = remember(openedFromHome) {
+    if (openedFromHome) {
+      listOf(SettingsSheetTab.GENERAL, SettingsSheetTab.READING, SettingsSheetTab.AUDIO)
+    } else {
+      listOf(SettingsSheetTab.READING, SettingsSheetTab.AUDIO, SettingsSheetTab.GENERAL)
+    }
+  }
+  var selectedTab by remember(openedFromHome) {
+    mutableStateOf(if (openedFromHome) SettingsSheetTab.GENERAL else SettingsSheetTab.READING)
+  }
+  val isReadingOverlay = !openedFromHome && selectedTab == SettingsSheetTab.READING
+
+  val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = palette.cardSurface
+    shape = sheetShape,
+    containerColor = palette.cardSurface,
+    scrimColor = when {
+      isReadingOverlay -> Color.Black.copy(alpha = 0.12f)
+      palette.isDark -> Color.Black.copy(alpha = 0.68f)
+      else -> BottomSheetDefaults.ScrimColor
+    },
+    dragHandle = null
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp)
-        .navigationBarsPadding(),
-      verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-      Text(
-        text = stringResource(
-          if (openedFromHome) R.string.reels_home_settings_title else R.string.reels_display_settings_title
-        ),
-        fontSize = 19.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.textPrimary
-      )
-
-      // App Theme Segmented Switch
-      SegmentedSettingRow(
-        label = stringResource(R.string.reels_app_theme_label),
-        options = listOf(
-          ReelsPreferences.APP_THEME_SYSTEM to stringResource(R.string.reels_theme_system),
-          ReelsPreferences.APP_THEME_LIGHT to stringResource(R.string.reels_theme_light),
-          ReelsPreferences.APP_THEME_DARK to stringResource(R.string.reels_theme_dark)
-        ),
-        selectedOption = appThemeMode,
-        palette = palette,
-        onSelect = { mode ->
-          appThemeMode = mode
-          ReelsPreferences.setAppThemeMode(context, mode, syncReadingTheme = true)
-          readingTheme = ReelsPreferences.getReadingTheme(context)
-          onStyleChanged()
-        }
-      )
-
-      val renderDailyReminderCard: @Composable () -> Unit = {
+    val renderDailyReminderCard: @Composable () -> Unit = {
         DailyNotificationSettingsCard(
           enabled = notifEnabled,
           selectedHour = notifHour,
@@ -580,6 +800,7 @@ fun DisplaySettingsSheet(
               notifEnabled = false
               ReelsPreferences.setDailyNotificationEnabled(context, false)
               ReelsDailyNotificationManager.cancelDailyReminder(context)
+              ReelsAnalytics.logDailyReminderToggled(context, false)
               onDailyNotificationChanged()
               Toast.makeText(context, R.string.reels_daily_notif_disabled_toast, Toast.LENGTH_SHORT).show()
             }
@@ -600,21 +821,101 @@ fun DisplaySettingsSheet(
         )
       }
 
-      val renderReciterSelector: @Composable () -> Unit = {
-        val offlineAudioBytes = remember(qaris) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          ReciterSettingsRow(
-            qaris = qaris,
-            selectedQariId = selectedQariId,
-            palette = palette,
-            onSelect = { qari ->
-              selectedQariId = qari.id
-              ReelsPreferences.setDefaultQariId(context, qari.id)
-              onStyleChanged()
+      val renderReciterCard: @Composable () -> Unit = {
+        val activeQari = remember(qaris, selectedQariId) {
+          qaris.firstOrNull { it.id == selectedQariId } ?: qaris.firstOrNull()
+        }
+        val activeSupportsWordSync by produceState(
+          initialValue = false,
+          key1 = activeQari?.id,
+          key2 = activeQari?.databasePath
+        ) {
+          value = withContext(Dispatchers.IO) {
+            activeQari != null && ReelsWordTimingEngine.supportsWordSync(context, activeQari)
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = palette.surfaceElevated,
+          border = BorderStroke(1.dp, palette.cardStroke),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = qaris.isNotEmpty()) { showReciterPicker = true }
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Filled.GraphicEq,
+                contentDescription = null,
+                tint = palette.iconNeutral,
+                modifier = Modifier.size(19.dp)
+              )
+              Text(
+                text = activeQari?.name ?: stringResource(R.string.reels_audio_select_reciter),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+              )
+              if (activeSupportsWordSync) {
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = palette.goldAccent.copy(alpha = 0.14f),
+                  border = BorderStroke(0.75.dp, palette.goldAccent.copy(alpha = 0.4f))
+                ) {
+                  Text(
+                    text = stringResource(R.string.reels_video_mode_word_sync),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.goldAccent,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                  )
+                }
+              }
             }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = palette.pillActionBg,
+              border = BorderStroke(1.dp, palette.pillActionBorder)
+            ) {
+              Text(
+                text = stringResource(com.quran.mobile.feature.sharestudio.R.string.share_range_change),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.emeraldAccent,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+              )
+            }
+          }
+        }
+      }
+
+      val renderOfflineStorageSection: @Composable () -> Unit = {
+        val offlineAudioBytes by produceState(initialValue = 0L, key1 = qaris) {
+          value = withContext(Dispatchers.IO) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = stringResource(R.string.reels_audio_section_offline_storage),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textSecondary
           )
           Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = palette.surfaceElevated,
             border = BorderStroke(1.dp, palette.cardStroke),
             modifier = Modifier
@@ -625,20 +926,20 @@ fun DisplaySettingsSheet(
               }
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
               Icon(
                 imageVector = Icons.Filled.CloudDownload,
                 contentDescription = null,
-                tint = palette.emeraldAccent,
-                modifier = Modifier.size(18.dp)
+                tint = palette.iconNeutral,
+                modifier = Modifier.size(19.dp)
               )
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text = stringResource(R.string.reels_audio_mgr_entry_title),
-                  fontSize = 13.sp,
+                  fontSize = 13.5.sp,
                   fontWeight = FontWeight.SemiBold,
                   color = palette.textPrimary
                 )
@@ -667,10 +968,7 @@ fun DisplaySettingsSheet(
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = palette.surfaceElevated,
-          border = BorderStroke(
-            1.dp,
-            if (wordHighlightEnabled) palette.emeraldAccent.copy(alpha = 0.45f) else palette.cardStroke
-          )
+          border = BorderStroke(1.dp, palette.cardStroke)
         ) {
           Row(
             modifier = Modifier
@@ -682,7 +980,7 @@ fun DisplaySettingsSheet(
             Icon(
               imageVector = Icons.Filled.AutoAwesome,
               contentDescription = null,
-              tint = if (wordHighlightEnabled) palette.emeraldAccent else palette.textSecondary,
+              tint = if (wordHighlightEnabled) palette.iconNeutral else palette.textSecondary,
               modifier = Modifier.size(19.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -707,8 +1005,12 @@ fun DisplaySettingsSheet(
                 onStyleChanged()
               },
               colors = SwitchDefaults.colors(
-                checkedThumbColor = if (palette.isDark) Color(0xFF02241C) else Color.White,
-                checkedTrackColor = palette.emeraldAccent
+                checkedThumbColor = palette.onAccentFill,
+                checkedTrackColor = palette.accentFill,
+                checkedBorderColor = palette.activeBorder,
+                uncheckedThumbColor = palette.textSecondary,
+                uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+                uncheckedBorderColor = palette.cardStroke
               )
             )
           }
@@ -756,124 +1058,315 @@ fun DisplaySettingsSheet(
         )
       }
 
-      if (openedFromHome) {
-        renderDailyReminderCard()
-        renderReciterSelector()
-        renderWordHighlightCard()
-        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
-        Text(
-          text = stringResource(R.string.reels_reader_section_label),
-          fontSize = 13.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.emeraldAccent
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(sheetShape)
+        .drawWithContent {
+          drawContent()
+          val strokePx = 1.dp.toPx()
+          val radiusPx = 24.dp.toPx().coerceAtMost(size.width / 2f)
+          val inset = strokePx / 2f
+          val path = Path().apply {
+            moveTo(inset, radiusPx)
+            arcTo(
+              rect = Rect(inset, inset, radiusPx * 2f - inset, radiusPx * 2f - inset),
+              startAngleDegrees = 180f,
+              sweepAngleDegrees = 90f,
+              forceMoveTo = false
+            )
+            lineTo(size.width - radiusPx, inset)
+            arcTo(
+              rect = Rect(size.width - radiusPx * 2f + inset, inset, size.width - inset, radiusPx * 2f - inset),
+              startAngleDegrees = 270f,
+              sweepAngleDegrees = 90f,
+              forceMoveTo = false
+            )
+          }
+          drawPath(
+            path = path,
+            color = palette.sheetTopRim,
+            style = Stroke(width = strokePx)
+          )
+        }
+        .heightIn(
+          min = when {
+            isReadingOverlay -> 0.dp
+            openedFromHome -> 580.dp
+            else -> 430.dp
+          },
+          max = if (isReadingOverlay) 430.dp else 640.dp
         )
-        renderReaderAppearance()
-      } else {
-        renderReaderAppearance()
-        renderReciterSelector()
-        renderWordHighlightCard()
-        renderDailyReminderCard()
+        .navigationBarsPadding()
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        Box(
+          modifier = Modifier
+            .size(width = 36.dp, height = 4.dp)
+            .clip(CircleShape)
+            .background(palette.textSecondary.copy(alpha = 0.45f))
+        )
       }
+
+      Text(
+        text = stringResource(
+          if (openedFromHome) R.string.reels_home_settings_title else R.string.reels_display_settings_title
+        ),
+        fontSize = 19.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.textPrimary,
+        modifier = Modifier.padding(horizontal = 20.dp)
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      SettingsTabStrip(
+        tabs = tabOrder,
+        selectedTab = selectedTab,
+        palette = palette,
+        onSelect = { selectedTab = it }
+      )
 
       HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
 
-      Text(
-        text = stringResource(R.string.reels_storage_section_label),
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.emeraldAccent
-      )
-
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = palette.surfaceElevated,
-        border = BorderStroke(1.dp, palette.cardStroke)
-      ) {
-        Row(
+      if (openedFromHome && selectedTab == SettingsSheetTab.READING) {
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
-          Icon(
-            imageVector = Icons.Filled.DeleteOutline,
-            contentDescription = null,
-            tint = palette.emeraldAccent,
-            modifier = Modifier.size(19.dp)
+          ReaderLivePreviewCard(
+            readingTheme = readingTheme,
+            darkStyle = darkThemeStyle,
+            arabicFont = arabicFont,
+            wantArabic = wantArabic,
+            includeTranslation = includeTranslation,
+            ayahSize = ayahSize,
+            translationSize = translationSize,
+            palette = palette
           )
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.reels_clear_cache_title),
-              fontSize = 13.5.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = palette.textPrimary
-            )
-            Text(
-              text = if (cacheSizeBytes > 0L) {
-                stringResource(
-                  R.string.reels_clear_cache_subtitle,
-                  ReelsCacheManager.formatCacheSize(cacheSizeBytes)
+        }
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+      }
+
+      key(selectedTab) {
+        Column(
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          when (selectedTab) {
+            SettingsSheetTab.GENERAL -> {
+              // App Theme Segmented Switch
+              SegmentedSettingRow(
+                label = stringResource(R.string.reels_app_theme_label),
+                options = listOf(
+                  ReelsPreferences.APP_THEME_SYSTEM to stringResource(R.string.reels_theme_system),
+                  ReelsPreferences.APP_THEME_LIGHT to stringResource(R.string.reels_theme_light),
+                  ReelsPreferences.APP_THEME_DARK to stringResource(R.string.reels_theme_dark)
+                ),
+                selectedOption = appThemeMode,
+                palette = palette,
+                onSelect = { mode ->
+                  appThemeMode = mode
+                  ReelsPreferences.setAppThemeMode(context, mode, syncReadingTheme = true)
+                  readingTheme = ReelsPreferences.getReadingTheme(context)
+                  onStyleChanged()
+                }
+              )
+
+              if (palette.isDark) {
+                DarkStyleSelectorRow(
+                  selectedStyle = darkThemeStyle,
+                  palette = palette,
+                  onSelect = { style ->
+                    darkThemeStyle = style
+                    ReelsPreferences.setDarkThemeStyle(context, style)
+                    onStyleChanged()
+                  }
                 )
-              } else {
-                stringResource(R.string.reels_clear_cache_empty)
-              },
-              fontSize = 11.sp,
-              lineHeight = 14.5.sp,
-              color = palette.textSecondary
-            )
-          }
-          TextButton(
-            enabled = !isClearingCache && cacheSizeBytes > 0L,
-            onClick = {
-              if (exportState is VideoExportJobState.Running) {
-                Toast.makeText(
-                  context,
-                  R.string.reels_clear_cache_export_running,
-                  Toast.LENGTH_SHORT
-                ).show()
-                return@TextButton
               }
-              isClearingCache = true
-              scope.launch {
-                val freed = withContext(Dispatchers.IO) {
-                  ReelsCacheManager.clearAppCache(context)
-                }
-                cacheSizeBytes = withContext(Dispatchers.IO) {
-                  ReelsCacheManager.calculateCacheSizeBytes(context)
-                }
-                isClearingCache = false
-                if (freed > 0L) {
-                  Toast.makeText(
-                    context,
-                    context.getString(
-                      R.string.reels_clear_cache_done,
-                      ReelsCacheManager.formatCacheSize(freed)
-                    ),
-                    Toast.LENGTH_SHORT
-                  ).show()
-                } else {
-                  Toast.makeText(context, R.string.reels_clear_cache_already_empty, Toast.LENGTH_SHORT).show()
+
+              if (openedFromHome) {
+                ReadingJournalEntryCard(
+                  snapshot = journalSnapshot,
+                  palette = palette,
+                  onClick = {
+                    onDismiss()
+                    onOpenReadingJournal()
+                  }
+                )
+              }
+
+              renderDailyReminderCard()
+
+              HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+              Text(
+                text = stringResource(R.string.reels_storage_section_label),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (palette.isDark) palette.textSecondary else palette.emeraldAccent
+              )
+
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.surfaceElevated,
+                border = BorderStroke(1.dp, palette.cardStroke)
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = null,
+                    tint = palette.iconNeutral,
+                    modifier = Modifier.size(19.dp)
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = stringResource(R.string.reels_clear_cache_title),
+                      fontSize = 13.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = palette.textPrimary
+                    )
+                    Text(
+                      text = if (cacheSizeBytes > 0L) {
+                        stringResource(
+                          R.string.reels_clear_cache_subtitle,
+                          ReelsCacheManager.formatCacheSize(cacheSizeBytes)
+                        )
+                      } else {
+                        stringResource(R.string.reels_clear_cache_empty)
+                      },
+                      fontSize = 11.sp,
+                      lineHeight = 14.5.sp,
+                      color = palette.textSecondary
+                    )
+                  }
+                  TextButton(
+                    enabled = !isClearingCache && cacheSizeBytes > 0L,
+                    onClick = {
+                      if (exportState is VideoExportJobState.Running) {
+                        Toast.makeText(
+                          context,
+                          R.string.reels_clear_cache_export_running,
+                          Toast.LENGTH_SHORT
+                        ).show()
+                        return@TextButton
+                      }
+                      isClearingCache = true
+                      scope.launch {
+                        val freed = withContext(Dispatchers.IO) {
+                          ReelsCacheManager.clearAppCache(context)
+                        }
+                        cacheSizeBytes = withContext(Dispatchers.IO) {
+                          ReelsCacheManager.calculateCacheSizeBytes(context)
+                        }
+                        isClearingCache = false
+                        if (freed > 0L) {
+                          Toast.makeText(
+                            context,
+                            context.getString(
+                              R.string.reels_clear_cache_done,
+                              ReelsCacheManager.formatCacheSize(freed)
+                            ),
+                            Toast.LENGTH_SHORT
+                          ).show()
+                        } else {
+                          Toast.makeText(context, R.string.reels_clear_cache_already_empty, Toast.LENGTH_SHORT).show()
+                        }
+                      }
+                    }
+                  ) {
+                    Text(
+                      text = stringResource(R.string.reels_clear_cache_action),
+                      fontSize = 12.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = if (cacheSizeBytes > 0L && !isClearingCache) {
+                        palette.emeraldAccent
+                      } else {
+                        palette.textSecondary
+                      }
+                    )
+                  }
                 }
               }
             }
-          ) {
-            Text(
-              text = stringResource(R.string.reels_clear_cache_action),
-              fontSize = 12.5.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = if (cacheSizeBytes > 0L && !isClearingCache) {
-                palette.emeraldAccent
-              } else {
-                palette.textSecondary
+
+            SettingsSheetTab.READING -> {
+              renderReaderAppearance()
+            }
+
+            SettingsSheetTab.AUDIO -> {
+              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                  text = stringResource(R.string.reels_audio_section_recitation),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = palette.textSecondary
+                )
+                renderReciterCard()
+                renderWordHighlightCard()
+                SegmentedSettingRow(
+                  label = stringResource(R.string.reels_audio_playback_speed_label),
+                  options = ReelsPreferences.SUPPORTED_PLAYBACK_SPEEDS.map { speedOption ->
+                    speedOption to ReelsAudioControls.formatPlaybackSpeedLabel(speedOption)
+                  },
+                  selectedOption = playbackSpeed,
+                  palette = palette,
+                  onSelect = { nextSpeed ->
+                    playbackSpeed = nextSpeed
+                    val audioPlayer = (context.applicationContext as? ReelsApplication)?.reelsAudioPlayer
+                    if (audioPlayer != null) {
+                      audioPlayer.setPlaybackSpeed(nextSpeed)
+                    } else {
+                      ReelsPreferences.setPlaybackSpeed(context, nextSpeed)
+                    }
+                    onStyleChanged()
+                  }
+                )
               }
-            )
+
+              HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+              renderOfflineStorageSection()
+            }
           }
+
+          Spacer(modifier = Modifier.height(8.dp))
         }
       }
-
-      Spacer(modifier = Modifier.height(10.dp))
     }
+  }
+
+  if (showReciterPicker) {
+    ReciterPickerSheet(
+      selectedQariId = selectedQariId,
+      onQariSelected = { qari ->
+        selectedQariId = qari.id
+        ReelsPreferences.setDefaultQariId(context, qari.id)
+        onStyleChanged()
+      },
+      onOpenAudioManager = {
+        showReciterPicker = false
+        onDismiss()
+        onOpenAudioManager()
+      },
+      onDismiss = { showReciterPicker = false }
+    )
   }
 }
 
@@ -892,12 +1385,12 @@ private fun DailyNotificationSettingsCard(
   val context = LocalContext.current
   val presetTimes = listOf(7 to 0, 8 to 0, 13 to 0, 20 to 0)
   val isCustomSelected = enabled && presetTimes.none { (h, m) -> h == selectedHour && m == selectedMinute }
-  val selectedOnAccent = if (palette.isDark) Color(0xFF02241C) else Color.White
+  val selectedOnAccent = palette.onAccentFill
 
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = palette.surfaceElevated,
-    border = BorderStroke(1.dp, if (enabled) palette.emeraldAccent.copy(alpha = 0.5f) else palette.cardStroke)
+    border = BorderStroke(1.dp, if (enabled) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke)
   ) {
     Column(
       modifier = Modifier
@@ -913,7 +1406,7 @@ private fun DailyNotificationSettingsCard(
         Icon(
           Icons.Filled.NotificationsActive,
           contentDescription = null,
-          tint = if (enabled) palette.emeraldAccent else palette.textSecondary,
+          tint = if (enabled) palette.iconNeutral else palette.textSecondary,
           modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -934,8 +1427,12 @@ private fun DailyNotificationSettingsCard(
           checked = enabled,
           onCheckedChange = onToggle,
           colors = SwitchDefaults.colors(
-            checkedThumbColor = if (palette.isDark) Color(0xFF02241C) else Color.White,
-            checkedTrackColor = palette.emeraldAccent
+            checkedThumbColor = palette.onAccentFill,
+            checkedTrackColor = palette.accentFill,
+            checkedBorderColor = palette.activeBorder,
+            uncheckedThumbColor = palette.textSecondary,
+            uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+            uncheckedBorderColor = palette.cardStroke
           )
         )
       }
@@ -957,10 +1454,10 @@ private fun DailyNotificationSettingsCard(
           )
           Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (isCustomSelected) palette.emeraldAccent else palette.badgeBg,
+            color = if (isCustomSelected) palette.accentFill else palette.badgeBg,
             border = BorderStroke(
               1.dp,
-              if (isCustomSelected) palette.emeraldAccent else palette.emeraldAccent.copy(alpha = 0.45f)
+              if (isCustomSelected) palette.activeBorder else palette.cardStroke
             ),
             modifier = Modifier.clickable { showTimePicker = true }
           ) {
@@ -972,7 +1469,7 @@ private fun DailyNotificationSettingsCard(
               Icon(
                 imageVector = Icons.Filled.Schedule,
                 contentDescription = stringResource(R.string.reels_daily_notif_custom_time_desc),
-                tint = if (isCustomSelected) selectedOnAccent else palette.emeraldAccent,
+                tint = if (isCustomSelected) selectedOnAccent else palette.iconNeutral,
                 modifier = Modifier.size(13.5.dp)
               )
               Text(
@@ -994,8 +1491,11 @@ private fun DailyNotificationSettingsCard(
             val isChosen = enabled && selectedHour == hour && selectedMinute == minute
             Surface(
               shape = RoundedCornerShape(10.dp),
-              color = if (isChosen) palette.emeraldAccent else palette.cardSurface,
-              border = BorderStroke(1.dp, if (isChosen) palette.emeraldAccent else palette.cardStroke),
+              color = if (isChosen) palette.accentFill else palette.cardSurface,
+              border = BorderStroke(
+                1.dp,
+                if (isChosen) palette.activeBorder else palette.cardStroke
+              ),
               modifier = Modifier
                 .weight(1f)
                 .clickable { onSelectTime(hour, minute) }
@@ -1073,14 +1573,16 @@ private fun DailyNotificationSettingsCard(
               clockDialColor = palette.cardSurface,
               clockDialSelectedContentColor = selectedOnAccent,
               clockDialUnselectedContentColor = palette.textPrimary,
-              selectorColor = palette.emeraldAccent,
+              selectorColor = palette.accentFill,
               containerColor = palette.surfaceElevated,
               periodSelectorBorderColor = palette.cardStroke,
-              periodSelectorSelectedContainerColor = palette.emeraldAccent,
+              periodSelectorSelectedContainerColor = palette.accentFill,
               periodSelectorUnselectedContainerColor = palette.cardSurface,
               periodSelectorSelectedContentColor = selectedOnAccent,
               periodSelectorUnselectedContentColor = palette.textSecondary,
-              timeSelectorSelectedContainerColor = palette.emeraldAccent.copy(alpha = 0.22f),
+              timeSelectorSelectedContainerColor = palette.accentFill.copy(
+                alpha = if (palette.isDark) 0.45f else 0.16f
+              ),
               timeSelectorUnselectedContainerColor = palette.cardSurface,
               timeSelectorSelectedContentColor = palette.textPrimary,
               timeSelectorUnselectedContentColor = palette.textSecondary
@@ -1101,7 +1603,7 @@ private fun DailyNotificationSettingsCard(
             Spacer(modifier = Modifier.width(6.dp))
             Surface(
               shape = RoundedCornerShape(10.dp),
-              color = palette.emeraldAccent,
+              color = palette.accentFill,
               modifier = Modifier.clickable {
                 showTimePicker = false
                 onSelectTime(pickerState.hour, pickerState.minute)
@@ -1123,44 +1625,135 @@ private fun DailyNotificationSettingsCard(
 }
 
 @Composable
-private fun ReciterSettingsRow(
-  qaris: List<ShareStudioQari>,
-  selectedQariId: Int,
+private fun DarkStyleSelectorRow(
+  selectedStyle: Int,
   palette: ReelsUiPalette,
-  onSelect: (ShareStudioQari) -> Unit
+  onSelect: (Int) -> Unit
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
-      text = stringResource(R.string.reels_reciter_label),
+      text = stringResource(R.string.reels_dark_style_label),
       fontSize = 12.sp,
       fontWeight = FontWeight.SemiBold,
       color = palette.textSecondary
     )
-    Row(
-      modifier = Modifier.horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.background else palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke)
     ) {
-      qaris.forEach { qari ->
-        val selected = selectedQariId == qari.id
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = if (selected) palette.emeraldAccent else palette.surfaceElevated,
-          border = if (selected) null else BorderStroke(1.dp, palette.cardStroke),
-          modifier = Modifier.clickable { onSelect(qari) }
-        ) {
-          Text(
-            text = qari.name,
-            color = if (selected) {
-              if (palette.isDark) Color(0xFF02241C) else Color.White
-            } else {
-              palette.textPrimary
-            },
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        val options = listOf(
+          Triple(
+            ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD,
+            R.string.reels_dark_style_obsidian,
+            Color(0xFF1A1B1B) to Color(0xFF0E5A47)
+          ),
+          Triple(
+            ReelsPreferences.DARK_STYLE_SMOKED_ESPRESSO,
+            R.string.reels_dark_style_espresso,
+            Color(0xFF191614) to Color(0xFF0E5A47)
           )
+        )
+        options.forEach { (style, labelRes, swatchPair) ->
+          val selected = selectedStyle == style
+          val (swatchSurface, swatchAccent) = swatchPair
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) palette.accentFill else Color.Transparent,
+            border = if (selected) BorderStroke(0.8.dp, palette.activeBorder) else null,
+            modifier = Modifier
+              .weight(1f)
+              .clickable { onSelect(style) }
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+              horizontalArrangement = Arrangement.Center,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(14.dp)
+                  .clip(CircleShape)
+                  .background(swatchSurface)
+                  .border(2.dp, swatchAccent, CircleShape)
+              )
+              Spacer(modifier = Modifier.width(7.dp))
+              Text(
+                text = stringResource(labelRes),
+                color = if (selected) palette.onAccentFill else palette.textSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ReaderLivePreviewCard(
+  readingTheme: Int,
+  darkStyle: Int = ReelsPreferences.DARK_STYLE_OBSIDIAN_EMERALD,
+  arabicFont: String,
+  wantArabic: Boolean,
+  includeTranslation: Boolean,
+  ayahSize: Int,
+  translationSize: Int,
+  palette: ReelsUiPalette
+) {
+  val context = LocalContext.current
+  val previewChrome = remember(readingTheme, darkStyle) {
+    resolveReaderChromeColors(readingTheme, darkStyle)
+  }
+  val previewArabicFont = remember(arabicFont) {
+    ReelsComposeFonts.arabicFontFamily(context, arabicFont)
+  }
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = previewChrome.canvasBg,
+    border = BorderStroke(1.dp, palette.cardStroke),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      if (wantArabic) {
+        Text(
+          text = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+          fontFamily = previewArabicFont,
+          fontSize = ayahSize.coerceIn(16, 36).sp,
+          lineHeight = (ayahSize.coerceIn(16, 36) * 1.45f).sp,
+          color = previewChrome.onBarText,
+          textAlign = TextAlign.End,
+          style = TextStyle(textDirection = TextDirection.Rtl),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth()
+        )
+      }
+      if (includeTranslation) {
+        Text(
+          text = stringResource(R.string.reels_preview_sample_translation),
+          fontSize = translationSize.coerceIn(12, 24).sp,
+          lineHeight = (translationSize.coerceIn(12, 24) * 1.35f).sp,
+          color = previewChrome.onBarSecondary,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth()
+        )
       }
     }
   }
@@ -1185,7 +1778,7 @@ private fun ReaderDisplayControlsSection(
   val context = LocalContext.current
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    // Circular Theme Swatches
+    // 1. Circular Theme Swatches
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
         text = stringResource(R.string.reels_reading_theme_label),
@@ -1202,7 +1795,7 @@ private fun ReaderDisplayControlsSection(
           Triple(TranslationViewStyleSettings.THEME_SEPIA, stringResource(R.string.reels_reading_cream), Color(0xFFFFF8E8)),
           Triple(TranslationViewStyleSettings.THEME_SAGE, stringResource(R.string.reels_reading_sage), Color(0xFFE0EDE4)),
           Triple(TranslationViewStyleSettings.THEME_SLATE, stringResource(R.string.reels_reading_slate), Color(0xFF1E242B)),
-          Triple(TranslationViewStyleSettings.THEME_NIGHT, stringResource(R.string.reels_theme_dark), Color(0xFF101010))
+          Triple(TranslationViewStyleSettings.THEME_NIGHT, stringResource(R.string.reels_theme_dark), Color(0xFF101211))
         )
         themes.forEach { (themeId, label, swatchColor) ->
           val selected = readingTheme == themeId
@@ -1222,7 +1815,11 @@ private fun ReaderDisplayControlsSection(
                 .background(swatchColor)
                 .border(
                   width = if (selected) 2.5.dp else 1.dp,
-                  color = if (selected) palette.emeraldAccent else palette.cardStroke,
+                  color = if (selected) {
+                    if (palette.isDark && !isDarkSwatch) palette.activeBorder else palette.emeraldAccent
+                  } else {
+                    palette.cardStroke
+                  },
                   shape = CircleShape
                 ),
               contentAlignment = Alignment.Center
@@ -1231,7 +1828,7 @@ private fun ReaderDisplayControlsSection(
                 Icon(
                   Icons.Filled.Check,
                   contentDescription = null,
-                  tint = if (isDarkSwatch) Color.White else palette.emeraldAccent,
+                  tint = if (isDarkSwatch) Color.White else Color(0xFF0E634B),
                   modifier = Modifier.size(18.dp)
                 )
               }
@@ -1248,46 +1845,67 @@ private fun ReaderDisplayControlsSection(
       }
     }
 
-    // Text Mode Segmented Switch
-    val modeIndex = when {
-      wantArabic && includeTranslation -> 0
-      !wantArabic && includeTranslation -> 1
-      else -> 2
-    }
-    SegmentedSettingRow(
-      label = stringResource(R.string.reels_display_mode_label),
-      options = listOf(
-        0 to stringResource(R.string.reels_mode_both),
-        1 to stringResource(R.string.reels_mode_translation),
-        2 to stringResource(R.string.reels_mode_arabic)
-      ),
-      selectedOption = modeIndex,
-      palette = palette,
-      onSelect = { idx ->
-        when (idx) {
-          0 -> onTextModeSelect(true, true)
-          1 -> onTextModeSelect(false, true)
-          2 -> onTextModeSelect(true, false)
+    // 2. Unified Text Sizes Card (custom sliders + Reset)
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = stringResource(R.string.reels_text_size_section_label),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textSecondary
+          )
+          if (ayahSize != 24 || translationSize != 16) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = palette.badgeBg,
+              modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { onTextSizeChange(24, 16) }
+            ) {
+              Text(
+                text = stringResource(R.string.reels_text_size_reset),
+                color = palette.emeraldAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+              )
+            }
+          }
         }
+        FontSizeSliderRow(
+          label = stringResource(R.string.reels_arabic_size_label),
+          value = ayahSize,
+          range = 14f..48f,
+          palette = palette,
+          onValueChange = { next -> onTextSizeChange(next, translationSize) }
+        )
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
+        FontSizeSliderRow(
+          label = stringResource(R.string.reels_translation_size_label),
+          value = translationSize,
+          range = 12f..36f,
+          palette = palette,
+          onValueChange = { next -> onTextSizeChange(ayahSize, next) }
+        )
       }
-    )
-
-    if (includeTranslation) {
-      SegmentedSettingRow(
-        label = stringResource(R.string.reels_translation_layout_label),
-        options = listOf(
-          TranslationViewStyleSettings.BLOCK_STYLE_CLASSIC to stringResource(R.string.reels_layout_divider),
-          TranslationViewStyleSettings.BLOCK_STYLE_BANDS to stringResource(R.string.reels_layout_bands),
-          TranslationViewStyleSettings.BLOCK_STYLE_CARDS to stringResource(R.string.reels_layout_cards),
-          TranslationViewStyleSettings.BLOCK_STYLE_LEFT_ACCENT to stringResource(R.string.reels_layout_left_bar)
-        ),
-        selectedOption = translationBlockStyle,
-        palette = palette,
-        onSelect = onTranslationBlockStyleSelect
-      )
     }
 
-    // Arabic Script Typeface Preview Cards
+    // 3. Arabic Script Typeface Preview Cards
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
         text = stringResource(R.string.reels_arabic_font_label),
@@ -1311,10 +1929,14 @@ private fun ReaderDisplayControlsSection(
           }
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (selected) palette.badgeBg else palette.surfaceElevated,
+            color = if (selected) {
+              if (palette.isDark) palette.accentFill else palette.badgeBg
+            } else {
+              palette.surfaceElevated
+            },
             border = BorderStroke(
               width = if (selected) 1.5.dp else 1.dp,
-              color = if (selected) palette.emeraldAccent else palette.cardStroke
+              color = if (selected) palette.activeBorder else palette.cardStroke
             ),
             modifier = Modifier.clickable { onArabicFontSelect(fontAsset) }
           ) {
@@ -1340,20 +1962,45 @@ private fun ReaderDisplayControlsSection(
       }
     }
 
-    FontSizeSliderRow(
-      label = stringResource(R.string.reels_arabic_size_label),
-      value = ayahSize,
-      range = 14f..48f,
+    // 4. Text Mode Segmented Switch
+    val modeIndex = when {
+      wantArabic && includeTranslation -> 0
+      !wantArabic && includeTranslation -> 1
+      else -> 2
+    }
+    SegmentedSettingRow(
+      label = stringResource(R.string.reels_display_mode_label),
+      options = listOf(
+        0 to stringResource(R.string.reels_mode_both),
+        1 to stringResource(R.string.reels_mode_translation),
+        2 to stringResource(R.string.reels_mode_arabic)
+      ),
+      selectedOption = modeIndex,
       palette = palette,
-      onValueChange = { next -> onTextSizeChange(next, translationSize) }
+      onSelect = { idx ->
+        when (idx) {
+          0 -> onTextModeSelect(true, true)
+          1 -> onTextModeSelect(false, true)
+          2 -> onTextModeSelect(true, false)
+        }
+      }
     )
-    FontSizeSliderRow(
-      label = stringResource(R.string.reels_translation_size_label),
-      value = translationSize,
-      range = 12f..36f,
-      palette = palette,
-      onValueChange = { next -> onTextSizeChange(ayahSize, next) }
-    )
+
+    // 5. Translation Layout Segmented Switch
+    if (includeTranslation) {
+      SegmentedSettingRow(
+        label = stringResource(R.string.reels_translation_layout_label),
+        options = listOf(
+          TranslationViewStyleSettings.BLOCK_STYLE_CLASSIC to stringResource(R.string.reels_layout_divider),
+          TranslationViewStyleSettings.BLOCK_STYLE_BANDS to stringResource(R.string.reels_layout_bands),
+          TranslationViewStyleSettings.BLOCK_STYLE_CARDS to stringResource(R.string.reels_layout_cards),
+          TranslationViewStyleSettings.BLOCK_STYLE_LEFT_ACCENT to stringResource(R.string.reels_layout_left_bar)
+        ),
+        selectedOption = translationBlockStyle,
+        palette = palette,
+        onSelect = onTranslationBlockStyleSelect
+      )
+    }
   }
 }
 
@@ -1374,7 +2021,7 @@ private fun <T> SegmentedSettingRow(
     )
     Surface(
       shape = RoundedCornerShape(14.dp),
-      color = palette.surfaceElevated,
+      color = if (palette.isDark) palette.background else palette.surfaceElevated,
       border = BorderStroke(1.dp, palette.cardStroke)
     ) {
       Row(
@@ -1387,7 +2034,12 @@ private fun <T> SegmentedSettingRow(
           val selected = selectedOption == value
           Surface(
             shape = RoundedCornerShape(10.dp),
-            color = if (selected) palette.emeraldAccent else Color.Transparent,
+            color = if (selected) palette.accentFill else Color.Transparent,
+            border = if (selected && palette.isDark) {
+              BorderStroke(0.8.dp, palette.activeBorder)
+            } else {
+              null
+            },
             modifier = Modifier
               .weight(1f)
               .clickable { onSelect(value) }
@@ -1398,11 +2050,7 @@ private fun <T> SegmentedSettingRow(
             ) {
               Text(
                 text = optionLabel,
-                color = if (selected) {
-                  if (palette.isDark) Color(0xFF02241C) else Color.White
-                } else {
-                  palette.textSecondary
-                },
+                color = if (selected) palette.onAccentFill else palette.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1416,6 +2064,7 @@ private fun <T> SegmentedSettingRow(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FontSizeSliderRow(
   label: String,
@@ -1424,7 +2073,12 @@ private fun FontSizeSliderRow(
   palette: ReelsUiPalette,
   onValueChange: (Int) -> Unit
 ) {
-  Column {
+  val minInt = range.start.roundToInt()
+  val maxInt = range.endInclusive.roundToInt()
+  val canDec = value > minInt
+  val canInc = value < maxInt
+
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1436,29 +2090,109 @@ private fun FontSizeSliderRow(
         fontWeight = FontWeight.SemiBold,
         color = palette.textPrimary
       )
-      Text(
-        text = "${value}sp",
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.emeraldAccent
-      )
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = palette.badgeBg
+      ) {
+        Text(
+          text = "${value}sp",
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.emeraldAccent,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+      }
     }
-    Slider(
-      value = value.toFloat(),
-      onValueChange = { next ->
-        val rounded = next.roundToInt()
-        if (rounded != value) onValueChange(rounded)
-      },
-      valueRange = range,
-      modifier = Modifier.height(36.dp),
-      colors = SliderDefaults.colors(
-        thumbColor = palette.emeraldAccent,
-        activeTrackColor = palette.emeraldAccent,
-        inactiveTrackColor = palette.cardStroke,
-        activeTickColor = Color.Transparent,
-        inactiveTickColor = Color.Transparent
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = palette.cardSurface,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier
+          .size(28.dp)
+          .clip(CircleShape)
+          .clickable(enabled = canDec) {
+            onValueChange((value - 1).coerceAtLeast(minInt))
+          }
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            Icons.Filled.Remove,
+            contentDescription = null,
+            tint = palette.textPrimary.copy(alpha = if (canDec) 1f else 0.32f),
+            modifier = Modifier.size(14.dp)
+          )
+        }
+      }
+      Slider(
+        value = value.toFloat(),
+        onValueChange = { next ->
+          val rounded = next.roundToInt().coerceIn(minInt, maxInt)
+          if (rounded != value) onValueChange(rounded)
+        },
+        valueRange = range,
+        modifier = Modifier
+          .weight(1f)
+          .height(28.dp),
+        thumb = {
+          Box(
+            modifier = Modifier
+              .size(18.dp)
+              .clip(CircleShape)
+              .background(palette.sliderThumb)
+              .border(
+                2.dp,
+                if (palette.isDark) palette.sliderTrackActive else palette.surfaceElevated,
+                CircleShape
+              )
+          )
+        },
+        track = { sliderState ->
+          val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+            .coerceAtLeast(1f)
+          val fraction = ((sliderState.value - sliderState.valueRange.start) / span)
+            .coerceIn(0f, 1f)
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(4.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(palette.cardStroke)
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(fraction)
+                .fillMaxHeight()
+                .background(palette.sliderTrackActive)
+            )
+          }
+        }
       )
-    )
+      Surface(
+        shape = CircleShape,
+        color = palette.cardSurface,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier
+          .size(28.dp)
+          .clip(CircleShape)
+          .clickable(enabled = canInc) {
+            onValueChange((value + 1).coerceAtMost(maxInt))
+          }
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            Icons.Filled.Add,
+            contentDescription = null,
+            tint = palette.textPrimary.copy(alpha = if (canInc) 1f else 0.32f),
+            modifier = Modifier.size(14.dp)
+          )
+        }
+      }
+    }
   }
 }
 
@@ -1478,11 +2212,8 @@ fun SurahPickerSheet(
   val filtered = remember(surahs, query) {
     val q = query.trim()
     if (q.isEmpty()) surahs
-    else surahs.filter {
-      it.number.toString() == q ||
-        it.name.contains(q, ignoreCase = true) ||
-        it.meaningName.contains(q, ignoreCase = true) ||
-        it.arabicName.contains(q)
+    else surahs.filter { info ->
+      ReelsQuranRepository.matchesSurahQuery(info, q)
     }
   }
 
@@ -1544,18 +2275,14 @@ fun SurahPickerSheet(
               modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (active) palette.emeraldAccent else palette.badgeBg),
+                .background(if (active) palette.accentFill else palette.badgeBg),
               contentAlignment = Alignment.Center
             ) {
               Text(
                 text = surah.number.toString(),
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
-                color = if (active) {
-                  if (palette.isDark) Color(0xFF02241C) else Color.White
-                } else {
-                  palette.badgeText
-                }
+                color = if (active) palette.onAccentFill else palette.badgeText
               )
             }
             Spacer(modifier = Modifier.width(12.dp))

@@ -6,9 +6,15 @@ import android.os.Build
 
 object NotificationChannelUtil {
 
-  fun setupNotificationChannel(notificationManager: NotificationManager, channelId: String, channelName: String) {
+  @JvmOverloads
+  fun setupNotificationChannel(
+    notificationManager: NotificationManager,
+    channelId: String,
+    channelName: String,
+    importance: Int = NotificationManager.IMPORTANCE_LOW
+  ) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val notificationChannel = NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_LOW)
+      val notificationChannel = NotificationChannel(channelId, channelName, importance)
       if (notificationManager.getNotificationChannel(channelId) == null) {
         notificationManager.createNotificationChannel(notificationChannel)
       }

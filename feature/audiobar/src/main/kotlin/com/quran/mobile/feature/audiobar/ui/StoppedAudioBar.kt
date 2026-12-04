@@ -41,7 +41,7 @@ internal fun StoppedAudioBar(
       onClick = { eventSink(AudioBarUiEvent.StoppedPlaybackEvent.ChangeQari) }
     ) {
       Text(
-        text = stringResource(state.qariNameResource),
+        text = state.qariName?.takeIf { it.isNotBlank() } ?: stringResource(state.qariNameResource),
         color = LocalQuranColors.current.defaultTextColor
       )
       Spacer(modifier = Modifier.weight(1f))

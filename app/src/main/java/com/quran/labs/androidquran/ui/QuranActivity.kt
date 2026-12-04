@@ -1,5 +1,6 @@
 package com.quran.labs.androidquran.ui
 
+import android.Manifest
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AlertDialog.Builder
@@ -28,7 +30,11 @@ import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentPagerAdapter
+import androidx.preference.PreferenceManager
 import androidx.viewpager.widget.ViewPager
+import com.quran.data.core.QuranInfo
+import com.quran.labs.androidquran.push.PushNotificationRouter
+import com.quran.labs.androidquran.service.util.PermissionUtil
 import kotlinx.coroutines.launch
 import com.quran.labs.androidquran.AboutUsActivity
 import com.quran.labs.androidquran.HelpActivity
@@ -98,8 +104,11 @@ class QuranActivity : AppCompatActivity(),
   lateinit var latestPageObservable: Observable<Int>
 
   private var backStackListener: FragmentManager.OnBackStackChangedListener? = null
+  private lateinit var indexPager: ViewPager
   private lateinit var searchItemCollapserCallback: OnBackPressedCallback
   private lateinit var supportActionModeClearingCallback: OnBackPressedCallback
+  private val pushNotificationPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
   @Inject
   lateinit var settings: QuranSettings
@@ -117,6 +126,8 @@ class QuranActivity : AppCompatActivity(),
   lateinit var quranFileUtils: QuranFileUtils
   @Inject
   lateinit var translationsDataSource: com.quran.mobile.translation.data.TranslationsDataSource
+  @Inject
+  lateinit var quranInfo: QuranInfo
 
   public override fun onCreate(savedInstanceState: Bundle?) {
     val quranApp = application as QuranApplication
@@ -198,6 +209,7 @@ class QuranActivity : AppCompatActivity(),
 
 
     val pager = findViewById<ViewPager>(R.id.index_pager)
+    indexPager = pager
     pager.offscreenPageLimit = 3
     val pagerAdapter = PagerAdapter(supportFragmentManager)
     pager.adapter = pagerAdapter
@@ -231,6 +243,117 @@ class QuranActivity : AppCompatActivity(),
     updateTranslationsListAsNeeded()
     quranIndexEventLogger.logAnalytics()
     checkAndAutoDownloadTranslation()
+    requestPushNotificationPermissionIfNeeded()
+    handlePushRouteIntent(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handlePushRouteIntent(intent)
+  }
+
+  private fun requestPushNotificationPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (PermissionUtil.havePostNotificationPermission(this)) return
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    if (!prefs.getBoolean(PREF_REQUESTED_PUSH_NOTIFICATION_PERMISSION, false)) {
+      prefs.edit().putBoolean(PREF_REQUESTED_PUSH_NOTIFICATION_PERMISSION, true).apply()
+      pushNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+
+  private fun handlePushRouteIntent(targetIntent: Intent?) {
+    val route = PushNotificationRouter.parseRoute(targetIntent?.extras) ?: return
+    PushNotificationRouter.clearRouteExtras(targetIntent)
+
+    when (route.target) {
+      PushNotificationRouter.TARGET_TRANSLATIONS -> {
+        val i = Intent(this, TranslationManagerActivity::class.java).apply {
+          putExtra(TranslationManagerActivity.EXTRA_FORCE_REFRESH, true)
+        }
+        startActivity(i)
+      }
+      PushNotificationRouter.TARGET_SURAH -> {
+        val surah = route.surah ?: return
+        val maxAyah = quranInfo.getNumberOfAyahs(surah).coerceAtLeast(1)
+        val clampedAyah = route.ayah.coerceIn(1, maxAyah)
+        val page = quranInfo.getPageFromSuraAyah(surah, clampedAyah)
+        jumpToAndHighlight(page, surah, clampedAyah)
+      }
+      PushNotificationRouter.TARGET_JUZ -> {
+        val juz = route.juz ?: return
+        val page = quranInfo.getStartingPageForJuz(juz)
+        jumpTo(page)
+      }
+      PushNotificationRouter.TARGET_PAGE -> {
+        val page = route.page?.coerceIn(1, quranInfo.numberOfPages) ?: return
+        jumpTo(page)
+      }
+      PushNotificationRouter.TARGET_AUDIO -> {
+        startActivity(
+          Intent(this, com.quran.mobile.feature.downloadmanager.AudioManagerActivity::class.java)
+        )
+      }
+      PushNotificationRouter.TARGET_BOOKMARKS -> {
+        indexPager.currentItem = if (isRtl) 0 else BOOKMARKS_LIST
+      }
+      PushNotificationRouter.TARGET_SEARCH -> {
+        startActivity(Intent(this, com.quran.labs.androidquran.SearchActivity::class.java))
+      }
+      PushNotificationRouter.TARGET_SETTINGS -> {
+        startActivity(Intent(this, QuranPreferenceActivity::class.java))
+      }
+      PushNotificationRouter.TARGET_SHARE_IMAGE,
+      PushNotificationRouter.TARGET_SHARE_VIDEO -> {
+        val surah = (route.surah ?: 1).coerceIn(1, Constants.SURAS_COUNT)
+        val maxAyah = quranInfo.getNumberOfAyahs(surah).coerceAtLeast(1)
+        val startAyah = route.ayah.coerceIn(1, maxAyah)
+        val endAyah = (route.endAyah ?: startAyah).coerceIn(startAyah, maxAyah)
+        val page = quranInfo.getPageFromSuraAyah(surah, startAyah)
+        val autoMode = if (route.target == PushNotificationRouter.TARGET_SHARE_VIDEO) {
+          PagerActivity.AUTO_SHARE_MODE_VIDEO
+        } else {
+          PagerActivity.AUTO_SHARE_MODE_IMAGE
+        }
+        val shareIntent = Intent(this, PagerActivity::class.java).apply {
+          putExtra("page", page)
+          putExtra(PagerActivity.EXTRA_HIGHLIGHT_SURA, surah)
+          putExtra(PagerActivity.EXTRA_HIGHLIGHT_AYAH, startAyah)
+          putExtra(PagerActivity.EXTRA_SHARE_END_AYAH, endAyah)
+          putExtra(PagerActivity.EXTRA_AUTO_SHARE_MODE, autoMode)
+          route.qariId?.let { putExtra(PagerActivity.EXTRA_SHARE_QARI_ID, it) }
+          route.backgroundId?.let { putExtra(PagerActivity.EXTRA_SHARE_BACKGROUND_ID, it) }
+        }
+        startActivity(shareIntent)
+      }
+      PushNotificationRouter.TARGET_MESSAGE -> {
+        val dialogTitle = route.title ?: getString(R.string.app_name)
+        val dialogBody = route.message ?: return
+        Builder(this)
+          .setTitle(dialogTitle)
+          .setMessage(dialogBody)
+          .setPositiveButton(R.string.push_message_share) { _, _ ->
+            val shareText = "$dialogTitle\n\n$dialogBody"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+              type = "text/plain"
+              putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            startActivity(Intent.createChooser(sendIntent, dialogTitle))
+          }
+          .setNegativeButton(android.R.string.ok, null)
+          .show()
+      }
+      PushNotificationRouter.TARGET_URL -> {
+        val url = route.url ?: return
+        try {
+          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+          Timber.w(e, "Failed to open push URL: %s", url)
+        }
+      }
+      PushNotificationRouter.TARGET_HOME -> Unit
+    }
   }
 
   public override fun onResume() {
@@ -542,12 +665,12 @@ class QuranActivity : AppCompatActivity(),
               )
             )
           )
+          settings.setHaveUpdatedTranslations(false)
         }
 
         if (settings.activeTranslations.isEmpty()) {
           settings.activeTranslations = setOf("quran.kannada.hamzah.db")
         }
-        settings.setHaveUpdatedTranslations(false)
         settings.setDidAttemptTranslationDownload(true)
       } catch (e: Exception) {
         Timber.e(e, "Failed to install bundled databases")
@@ -672,6 +795,8 @@ class QuranActivity : AppCompatActivity(),
         R.string.quran_sura
     )
     const val EXTRA_SHOW_TRANSLATION_UPGRADE = "transUp"
+    private const val PREF_REQUESTED_PUSH_NOTIFICATION_PERMISSION =
+      "pref_requested_push_notification_permission"
     private const val SI_SHOWED_UPGRADE_DIALOG = "si_showed_dialog"
     private const val SURA_LIST = 0
     private const val JUZ2_LIST = 1

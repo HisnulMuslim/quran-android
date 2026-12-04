@@ -1,0 +1,3124 @@
+package com.hisnulmuslimdua.reels
+
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import java.util.Calendar
+import kotlin.math.ceil
+
+private fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when (slot) {
+  PrayerSlot.FAJR -> context.getString(R.string.reels_khatmah_slot_fajr)
+  PrayerSlot.DHUHR -> context.getString(R.string.reels_khatmah_slot_dhuhr)
+  PrayerSlot.ASR -> context.getString(R.string.reels_khatmah_slot_asr)
+  PrayerSlot.MAGHRIB -> context.getString(R.string.reels_khatmah_slot_maghrib)
+  PrayerSlot.ISHA -> context.getString(R.string.reels_khatmah_slot_isha)
+  null -> context.getString(R.string.reels_khatmah_daily_block)
+}
+
+internal fun khatmahPageRangeLabel(context: Context, startPage: Int, endPage: Int): String =
+  if (startPage == endPage) {
+    context.getString(R.string.reels_khatmah_page_single, startPage)
+  } else {
+    context.getString(R.string.reels_khatmah_pages_range, startPage, endPage)
+  }
+
+@Composable
+fun KhatmahHomeCard(
+  snapshot: KhatmahDaySnapshot,
+  palette: ReelsUiPalette,
+  onOpenPlanSheet: () -> Unit,
+  onReadBlock: (KhatmahBlock) -> Unit,
+  onListenBlock: (KhatmahBlock) -> Unit
+) {
+  val context = LocalContext.current
+  val nextBlock = snapshot.nextPendingBlock ?: snapshot.blocks.lastOrNull()
+  val readinessColor = if (palette.isDark) Color(0xFF4FB38E) else palette.emeraldAccent
+
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(palette.background)
+      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.continueBg,
+      border = BorderStroke(
+        0.8.dp,
+        if (palette.isDark) palette.cardStroke else palette.continueStroke
+      ),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .clickable(onClick = onOpenPlanSheet)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        // Header row: Plan + Juz/Pages + Manage
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_card_label).uppercase(),
+              color = palette.textSecondary,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.8.sp
+            )
+            Text(
+              text = "•",
+              color = palette.textSecondary.copy(alpha = 0.55f),
+              fontSize = 10.5.sp
+            )
+            Text(
+              text = stringResource(
+                R.string.reels_khatmah_card_juz_page,
+                snapshot.currentJuz,
+                snapshot.state.currentPage,
+                snapshot.totalPages
+              ),
+              color = palette.textPrimary,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_manage),
+              color = palette.textSecondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Medium
+            )
+            Icon(
+              imageVector = Icons.Filled.ChevronRight,
+              contentDescription = null,
+              tint = palette.textSecondary,
+              modifier = Modifier.size(15.dp)
+            )
+          }
+        }
+
+        // Option B main context line: "After Dhuhr · 12:18 PM · Pages 5–8 (Al-Baqarah)"
+        val mainLine = when {
+          snapshot.isAllTodayDone -> {
+            val fajrMin = snapshot.tomorrowFajrReminderMinutes
+            if (fajrMin != null) {
+              "${stringResource(R.string.reels_khatmah_today_complete)} · ${
+                stringResource(
+                  R.string.reels_khatmah_next_after_fajr,
+                  ReelsPrayerTimeCalculator.formatMinutes12h(fajrMin)
+                )
+              }"
+            } else {
+              stringResource(R.string.reels_khatmah_today_complete)
+            }
+          }
+          nextBlock != null -> {
+            val slotPart = if (nextBlock.prayerSlot != null) {
+              if (snapshot.state.prayerTimesEnabled) {
+                stringResource(
+                  R.string.reels_khatmah_after_salah,
+                  khatmahSlotLabel(context, nextBlock.prayerSlot)
+                )
+              } else {
+                khatmahSlotLabel(context, nextBlock.prayerSlot)
+              }
+            } else {
+              stringResource(R.string.reels_khatmah_daily_block)
+            }
+            val timePart = when {
+              !snapshot.state.prayerTimesEnabled -> null
+              snapshot.isNextBlockReadyNow -> stringResource(R.string.reels_khatmah_ready_now)
+              nextBlock.reminderMinutes != null ->
+                ReelsPrayerTimeCalculator.formatMinutes12h(nextBlock.reminderMinutes)
+              else -> null
+            }
+            val rangePart = khatmahPageRangeLabel(context, nextBlock.resumePage, nextBlock.endPage)
+            val surahPart = if (nextBlock.surahSpanLabel.isNotBlank()) {
+              " (${nextBlock.surahSpanLabel})"
+            } else {
+              ""
+            }
+            listOfNotNull(slotPart, timePart, "$rangePart$surahPart").joinToString(" · ")
+          }
+          else -> stringResource(R.string.reels_khatmah_today_complete)
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+          if (!snapshot.isAllTodayDone && snapshot.isNextBlockReadyNow) {
+            Box(
+              modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(readinessColor)
+            )
+          }
+          Text(
+            text = mainLine,
+            color = palette.textPrimary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+          )
+        }
+
+        // 5-Salah micro-pills OR custom progress bar for 1 Daily Block
+        if (snapshot.state.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH && snapshot.blocks.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+          ) {
+            snapshot.blocks.forEach { block ->
+              val isDone = block.isCompleted
+              val isCurrent = !isDone && block.slotIndex == nextBlock?.slotIndex
+              Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = when {
+                  isDone -> palette.accentFill
+                  isCurrent -> palette.surfaceElevated
+                  else -> if (palette.isDark) palette.background else palette.cardSurface
+                },
+                border = BorderStroke(
+                  0.8.dp,
+                  when {
+                    isDone -> palette.activeBorder
+                    isCurrent -> palette.activeBorder.copy(alpha = 0.7f)
+                    else -> palette.cardStroke
+                  }
+                ),
+                modifier = Modifier.weight(1f)
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                  horizontalArrangement = Arrangement.Center,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Text(
+                    text = khatmahSlotLabel(context, block.prayerSlot),
+                    color = when {
+                      isDone -> palette.onAccentFill
+                      isCurrent -> palette.textPrimary
+                      else -> palette.textSecondary
+                    },
+                    fontSize = 10.5.sp,
+                    fontWeight = if (isDone || isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                  )
+                  if (isDone) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                      imageVector = Icons.Filled.Check,
+                      contentDescription = null,
+                      tint = palette.onAccentFill,
+                      modifier = Modifier.size(10.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          val fraction = snapshot.progressFraction.coerceIn(0f, 1f)
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(5.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(if (palette.isDark) palette.surfaceElevated else palette.cardSurface)
+          ) {
+            if (fraction > 0f) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth(fraction)
+                  .fillMaxHeight()
+                  .clip(RoundedCornerShape(999.dp))
+                  .background(palette.sliderTrackActive)
+              )
+            }
+          }
+        }
+
+        // Action row: Read + Listen
+        if (nextBlock != null && !snapshot.isAllTodayDone) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.accentFill,
+              border = if (palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onReadBlock(nextBlock) }
+            ) {
+              Row(
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                  contentDescription = null,
+                  tint = palette.onAccentFill,
+                  modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = if (nextBlock.startPage == nextBlock.endPage) {
+                    stringResource(R.string.reels_khatmah_read_single_page, nextBlock.startPage)
+                  } else {
+                    stringResource(R.string.reels_khatmah_read_pages, nextBlock.startPage, nextBlock.endPage)
+                  },
+                  color = palette.onAccentFill,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1
+                )
+              }
+            }
+
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.surfaceElevated,
+              border = BorderStroke(0.8.dp, palette.cardStroke),
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onListenBlock(nextBlock) }
+            ) {
+              Row(
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Headphones,
+                  contentDescription = null,
+                  tint = palette.iconNeutral,
+                  modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = stringResource(R.string.reels_khatmah_listen_action),
+                  color = palette.textPrimary,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun KhatmahJournalEntryCard(
+  state: KhatmahPlanState,
+  blocksCompletedToday: Int,
+  totalBlocksToday: Int,
+  palette: ReelsUiPalette,
+  onClick: () -> Unit
+) {
+  val currentJuz = remember(state.currentPage) {
+    ReelsQuranRepository.quranInfo.getJuzForDisplayFromPage(
+      state.currentPage.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+    )
+  }
+  val subtitle = when {
+    state.isActive -> stringResource(
+      R.string.reels_khatmah_journal_entry_active,
+      currentJuz,
+      state.currentPage,
+      blocksCompletedToday,
+      totalBlocksToday.coerceAtLeast(1)
+    )
+    state.isPaused && state.planId.isNotBlank() -> stringResource(
+      R.string.reels_khatmah_journal_entry_paused,
+      currentJuz,
+      state.currentPage
+    )
+    else -> stringResource(R.string.reels_khatmah_journal_entry_inactive)
+  }
+  val titleText = if ((state.isActive || state.isPaused) && state.planName.isNotBlank()) {
+    state.planName
+  } else {
+    stringResource(R.string.reels_khatmah_journal_entry_title)
+  }
+
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      Box(
+        modifier = Modifier
+          .size(34.dp)
+          .clip(CircleShape)
+          .background(if (state.isActive) palette.accentFill else palette.badgeBg),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Filled.CalendarMonth,
+          contentDescription = null,
+          tint = if (state.isActive) palette.onAccentFill else palette.iconNeutral,
+          modifier = Modifier.size(18.dp)
+        )
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = titleText,
+          fontSize = 13.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = subtitle,
+          fontSize = 11.5.sp,
+          color = palette.textSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+      Icon(
+        imageVector = Icons.Filled.ChevronRight,
+        contentDescription = null,
+        tint = palette.textSecondary,
+        modifier = Modifier.size(18.dp)
+      )
+    }
+  }
+}
+
+private enum class KhatmahPageScreen { MAIN, CREATE_PLAN }
+
+private enum class KhatmahMainTab { TODAY, PLANS }
+
+@Composable
+fun ReelsKhatmahSheet(
+  surahs: List<ReelsSurahInfo>,
+  onOpenBlock: (KhatmahBlock, Boolean) -> Unit,
+  onSystemBarStylesRequested: ((Boolean, Boolean) -> Unit)? = null,
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  val planState by ReelsKhatmahStore.observe(context).collectAsState()
+  val savedPlans by ReelsKhatmahStore.observePlans(context).collectAsState()
+  var revision by remember { mutableIntStateOf(0) }
+
+  val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
+  val surahNameForPage: (Int) -> String = remember(surahsByNumber) {
+    { page ->
+      val suraNum = ReelsQuranRepository.quranInfo.getSuraOnPage(
+        page.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+      )
+      surahsByNumber[suraNum]?.name ?: "Surah $suraNum"
+    }
+  }
+
+  val snapshot = remember(planState, revision) {
+    ReelsKhatmahStore.buildSnapshot(context, surahNameForPage)
+  }
+
+  val hasAnyPlan = savedPlans.isNotEmpty() || planState.isActive || planState.isPaused
+  var currentScreen by remember { mutableStateOf(KhatmahPageScreen.MAIN) }
+  var selectedTab by remember { mutableStateOf(KhatmahMainTab.TODAY) }
+  val effectiveScreen = if (!hasAnyPlan) KhatmahPageScreen.CREATE_PLAN else currentScreen
+
+  var draftPace by remember(planState.planId, effectiveScreen) {
+    mutableStateOf(if (effectiveScreen == KhatmahPageScreen.CREATE_PLAN) KhatmahPace.MONTHLY_30 else planState.pace)
+  }
+  var draftStyle by remember(planState.planId, effectiveScreen) {
+    mutableStateOf(if (effectiveScreen == KhatmahPageScreen.CREATE_PLAN) KhatmahScheduleStyle.FIVE_SALAH else planState.scheduleStyle)
+  }
+  var draftStartPage by remember(planState.planId, effectiveScreen) {
+    mutableIntStateOf(if (effectiveScreen == KhatmahPageScreen.CREATE_PLAN) 1 else planState.currentPage)
+  }
+  var draftTargetEndDateKey by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) {
+    mutableStateOf(
+      ReelsHijriCalendar.addDaysToDateKey(
+        ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance()),
+        29
+      )
+    )
+  }
+  var draftPlanName by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) { mutableStateOf("") }
+  var editPlanName by remember(planState.planId, planState.planName) { mutableStateOf(planState.planName) }
+  var showCityPicker by remember { mutableStateOf(false) }
+  var showMethodPicker by remember { mutableStateOf(false) }
+  var planPendingDelete by remember { mutableStateOf<SavedKhatmahPlan?>(null) }
+
+  val applyDetectedCity: () -> Unit = {
+    val detected = ReelsKhatmahReminderManager.detectCoarseCity(context)
+    if (detected != null) {
+      ReelsKhatmahStore.updatePrayerSettings(
+        context = context,
+        prayerTimesEnabled = true,
+        cityName = detected.cityName,
+        latitude = detected.latitude,
+        longitude = detected.longitude,
+        calcMethod = detected.suggestedMethod
+      )
+      revision++
+      Toast.makeText(
+        context,
+        context.getString(R.string.reels_khatmah_city_detected, detected.cityName),
+        Toast.LENGTH_SHORT
+      ).show()
+    } else {
+      Toast.makeText(
+        context,
+        R.string.reels_khatmah_city_detect_failed,
+        Toast.LENGTH_SHORT
+      ).show()
+      showCityPicker = true
+    }
+  }
+
+  val locationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      applyDetectedCity()
+    } else {
+      Toast.makeText(
+        context,
+        R.string.reels_khatmah_city_detect_failed,
+        Toast.LENGTH_SHORT
+      ).show()
+      showCityPicker = true
+    }
+  }
+
+  val notifPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      ReelsKhatmahStore.setRemindersEnabled(context, true)
+      revision++
+    } else {
+      Toast.makeText(context, R.string.reels_daily_notif_permission_needed, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  val requestDetectCity: () -> Unit = {
+    if (ReelsKhatmahReminderManager.hasCoarseLocationPermission(context)) {
+      applyDetectedCity()
+    } else {
+      locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+  }
+
+  val handleBack: () -> Unit = {
+    if (effectiveScreen == KhatmahPageScreen.MAIN &&
+      editPlanName.trim().isNotBlank() &&
+      editPlanName.trim() != planState.planName
+    ) {
+      ReelsKhatmahStore.updatePlanName(context, editPlanName)
+      revision++
+    }
+    if (hasAnyPlan && currentScreen == KhatmahPageScreen.CREATE_PLAN) {
+      currentScreen = KhatmahPageScreen.MAIN
+    } else {
+      onDismiss()
+    }
+  }
+
+  if (onSystemBarStylesRequested != null) {
+    SideEffect {
+      val useDarkIcons = !palette.isDark
+      onSystemBarStylesRequested(useDarkIcons, useDarkIcons)
+    }
+  }
+
+  BackHandler {
+    handleBack()
+  }
+
+  Surface(
+    color = palette.background,
+    modifier = Modifier
+      .fillMaxSize()
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = {}
+      )
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
+    ) {
+      // Full-screen Top App Bar
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        IconButton(onClick = handleBack) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.reels_khatmah_back_cd),
+            tint = palette.textPrimary
+          )
+        }
+        Column(
+          modifier = Modifier
+            .weight(1f)
+            .padding(horizontal = 4.dp),
+          verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+          val headerTitle = when (effectiveScreen) {
+            KhatmahPageScreen.CREATE_PLAN -> if (hasAnyPlan) {
+              stringResource(R.string.reels_khatmah_new_plan_title)
+            } else {
+              stringResource(R.string.reels_khatmah_title)
+            }
+            KhatmahPageScreen.MAIN -> planState.planName.ifBlank {
+              stringResource(R.string.reels_khatmah_title)
+            }
+          }
+          Text(
+            text = headerTitle,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+          if (effectiveScreen == KhatmahPageScreen.MAIN && planState.completedKhatmahCount > 0) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_khatmah_count_badge, planState.completedKhatmahCount),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+            )
+          }
+        }
+      }
+
+      if (effectiveScreen == KhatmahPageScreen.MAIN) {
+        // 2-Tab Pill Switch: Today · My Plans (N)
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+          border = BorderStroke(0.8.dp, palette.cardStroke),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 12.dp)
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            listOf(
+              KhatmahMainTab.TODAY to stringResource(R.string.reels_khatmah_tab_today),
+              KhatmahMainTab.PLANS to if (savedPlans.isNotEmpty()) {
+                stringResource(R.string.reels_khatmah_tab_plans_count, savedPlans.size)
+              } else {
+                stringResource(R.string.reels_khatmah_tab_plans)
+              }
+            ).forEach { (tab, label) ->
+              val selected = tab == selectedTab
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) palette.accentFill else Color.Transparent,
+                border = if (selected && palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { selectedTab = tab }
+              ) {
+                Text(
+                  text = label,
+                  color = if (selected) palette.onAccentFill else palette.textSecondary,
+                  fontSize = 13.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.padding(vertical = 8.dp)
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+        when {
+          effectiveScreen == KhatmahPageScreen.CREATE_PLAN -> {
+            Text(
+              text = stringResource(R.string.reels_khatmah_setup_subtitle),
+              fontSize = 12.5.sp,
+              lineHeight = 17.sp,
+              color = palette.textSecondary
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_plan_name_label),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary
+              )
+              OutlinedTextField(
+                value = draftPlanName,
+                onValueChange = { if (it.length <= 40) draftPlanName = it },
+                singleLine = true,
+                placeholder = {
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_plan_name_hint),
+                    color = palette.textSecondary.copy(alpha = 0.7f),
+                    fontSize = 13.sp
+                  )
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                  focusedTextColor = palette.textPrimary,
+                  unfocusedTextColor = palette.textPrimary,
+                  focusedBorderColor = palette.activeBorder,
+                  unfocusedBorderColor = palette.cardStroke,
+                  cursorColor = palette.emeraldAccent
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+
+            PaceSelectorSection(
+              selectedPace = draftPace,
+              scheduleStyle = draftStyle,
+              palette = palette,
+              onSelectPace = { next ->
+                draftPace = next
+                if (next == KhatmahPace.TARGET_DATE && draftTargetEndDateKey.isBlank()) {
+                  draftTargetEndDateKey = ReelsHijriCalendar.addDaysToDateKey(
+                    ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance()),
+                    29
+                  )
+                }
+              }
+            )
+
+            if (draftPace == KhatmahPace.TARGET_DATE) {
+              val todayKey = remember { ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance()) }
+              val (draftDailyPages, _) = remember(draftStartPage, draftTargetEndDateKey) {
+                ReelsKhatmahPlanEngine.resolveDailyQuota(
+                  dayStartPage = draftStartPage,
+                  pace = KhatmahPace.TARGET_DATE,
+                  referenceDateKey = todayKey,
+                  targetEndDateKey = draftTargetEndDateKey
+                )
+              }
+              TargetDateConfigCard(
+                targetDateKey = draftTargetEndDateKey,
+                dailyPagesPreview = draftDailyPages,
+                remainingPages = (ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES - draftStartPage + 1).coerceAtLeast(1),
+                todayDateKey = todayKey,
+                palette = palette,
+                onChangeTargetDateKey = { draftTargetEndDateKey = it }
+              )
+            }
+
+            ScheduleStyleSelectorSection(
+              selectedStyle = draftStyle,
+              palette = palette,
+              onSelectStyle = { draftStyle = it }
+            )
+
+            StartingPageCard(
+              page = draftStartPage,
+              surahName = surahNameForPage(draftStartPage),
+              palette = palette,
+              onPageChange = { draftStartPage = it.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES) }
+            )
+
+            PrayerAndIqamahCard(
+              state = planState,
+              palette = palette,
+              onDetectCity = requestDetectCity,
+              onPickCity = { showCityPicker = true },
+              onPickMethod = { showMethodPicker = true },
+              onToggleMadhab = { next ->
+                ReelsKhatmahStore.updatePrayerSettings(context, asrMadhab = next)
+                revision++
+              },
+              onTogglePrayerTimes = { enabled ->
+                ReelsKhatmahStore.updatePrayerSettings(context, prayerTimesEnabled = enabled)
+                revision++
+              },
+              onIqamahPreset = { mins ->
+                ReelsKhatmahStore.updateIqamahPreset(context, mins)
+                revision++
+              },
+              onAdjustBuffer = { mins ->
+                ReelsKhatmahStore.updatePrayerSettings(context, salahBufferMinutes = mins)
+                revision++
+              },
+              onToggleReminders = { nextEnabled ->
+                if (nextEnabled && !ReelsDailyNotificationManager.hasNotificationPermission(context) &&
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ) {
+                  notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                  ReelsKhatmahStore.setRemindersEnabled(context, nextEnabled)
+                  revision++
+                }
+              }
+            )
+
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = palette.accentFill,
+              border = if (palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable {
+                  ReelsKhatmahStore.createAndActivatePlan(
+                    context = context,
+                    pace = draftPace,
+                    scheduleStyle = draftStyle,
+                    startPage = draftStartPage,
+                    name = draftPlanName,
+                    targetEndDateKey = if (draftPace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey else ""
+                  )
+                  currentScreen = KhatmahPageScreen.MAIN
+                  selectedTab = KhatmahMainTab.TODAY
+                  draftPlanName = ""
+                  revision++
+                }
+            ) {
+              Box(
+                modifier = Modifier.padding(vertical = 13.dp),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = stringResource(R.string.reels_khatmah_start_action),
+                  color = palette.onAccentFill,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+          }
+
+          selectedTab == KhatmahMainTab.PLANS -> {
+            KhatmahPlansTabContent(
+              plans = savedPlans,
+              activePlanId = planState.planId,
+              activeIsPaused = planState.isPaused,
+              palette = palette,
+              onSwitchPlan = { target ->
+                ReelsKhatmahStore.switchActivePlan(context, target.id)
+                selectedTab = KhatmahMainTab.TODAY
+                revision++
+              },
+              onPauseActivePlan = {
+                ReelsKhatmahStore.pausePlan(context)
+                revision++
+              },
+              onDeletePlan = { target ->
+                planPendingDelete = target
+              },
+              onCreateNewPlan = {
+                draftPlanName = ""
+                currentScreen = KhatmahPageScreen.CREATE_PLAN
+              }
+            )
+          }
+
+          else -> {
+            // TODAY tab (focused daily checklist)
+        if (planState.isPaused) {
+          val pausedAmber = if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+            border = BorderStroke(1.dp, pausedAmber.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Pause,
+                  contentDescription = null,
+                  tint = pausedAmber,
+                  modifier = Modifier.size(16.dp)
+                )
+                Text(
+                  text = stringResource(R.string.reels_khatmah_paused_title),
+                  color = pausedAmber,
+                  fontSize = 14.5.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+              Text(
+                text = stringResource(
+                  R.string.reels_khatmah_paused_body,
+                  snapshot.state.currentPage,
+                  snapshot.completedBlocksToday,
+                  snapshot.blocks.size.coerceAtLeast(1)
+                ),
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+              )
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = palette.accentFill,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    ReelsKhatmahStore.resumePlan(context)
+                    revision++
+                  }
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = palette.onAccentFill,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_resume_plan),
+                    color = palette.onAccentFill,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        if (planState.justCompletedKhatmah) {
+          val celebrationGold = if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (palette.isDark) palette.cardSurface else palette.continueBg,
+            border = BorderStroke(1.dp, celebrationGold.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_complete_title),
+                color = celebrationGold,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = stringResource(R.string.reels_khatmah_complete_body),
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+              )
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = palette.accentFill,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    ReelsKhatmahStore.acknowledgeKhatmahCompleted(context)
+                    revision++
+                  }
+              ) {
+                Text(
+                  text = stringResource(R.string.reels_khatmah_start_new_khatmah),
+                  color = palette.onAccentFill,
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+              }
+            }
+          }
+        }
+
+        // Hero Progress Summary
+        val heroPaceLabel = when (planState.pace) {
+          KhatmahPace.MONTHLY_30 -> stringResource(R.string.reels_khatmah_pace_monthly_title)
+          KhatmahPace.STEADY_60 -> stringResource(R.string.reels_khatmah_pace_steady_title)
+          KhatmahPace.YEAR_ROUND_120 -> stringResource(R.string.reels_khatmah_pace_year_title)
+          KhatmahPace.TARGET_DATE -> stringResource(R.string.reels_khatmah_pace_target_title)
+        }
+        val heroStyleLabel = when (planState.scheduleStyle) {
+          KhatmahScheduleStyle.FIVE_SALAH -> stringResource(R.string.reels_khatmah_style_five_salah)
+          KhatmahScheduleStyle.SINGLE_DAILY -> stringResource(R.string.reels_khatmah_style_single_daily)
+        }
+        val heroMeta = buildString {
+          append(heroPaceLabel)
+          append(" · ")
+          append(heroStyleLabel)
+          if (planState.pace == KhatmahPace.TARGET_DATE && planState.targetEndDateKey.isNotBlank()) {
+            append(" · ")
+            append(ReelsHijriCalendar.formatTentativeFinishLabel(planState.targetEndDateKey))
+          } else if (planState.prayerTimesEnabled && planState.cityName.isNotBlank()) {
+            append(" · ")
+            append(planState.cityName)
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = if (palette.isDark) palette.cardSurface else palette.continueBg,
+          border = BorderStroke(
+            0.8.dp,
+            if (palette.isDark) palette.cardStroke else palette.continueStroke
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = stringResource(
+                  R.string.reels_khatmah_card_juz_page,
+                  snapshot.currentJuz,
+                  snapshot.state.currentPage,
+                  snapshot.totalPages
+                ),
+                color = palette.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = stringResource(R.string.reels_khatmah_est_days, snapshot.estimatedDaysRemaining),
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+            }
+            val prog = snapshot.progressFraction.coerceIn(0f, 1f)
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (palette.isDark) palette.surfaceElevated else palette.cardSurface)
+            ) {
+              if (prog > 0f) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth(prog)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.sliderTrackActive)
+                )
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = heroMeta,
+                color = palette.textSecondary,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+              )
+              if (snapshot.tentativeFinishLabel.isNotBlank()) {
+                Text(
+                  text = stringResource(R.string.reels_khatmah_est_finish_fmt, snapshot.tentativeFinishLabel),
+                  color = palette.emeraldAccent,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  modifier = Modifier.padding(start = 8.dp)
+                )
+              }
+            }
+          }
+        }
+
+        val overCapRequired = snapshot.requiredTargetDailyPages
+        if (overCapRequired != null && !planState.isPaused && !planState.justCompletedKhatmah) {
+          val capAmber = if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+          val formattedTarget = ReelsHijriCalendar.formatTentativeFinishLabel(planState.targetEndDateKey)
+            .ifBlank { planState.targetEndDateKey }
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+            border = BorderStroke(1.dp, capAmber.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_target_cap_title, overCapRequired),
+                color = capAmber,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = stringResource(R.string.reels_khatmah_target_cap_body, formattedTarget, overCapRequired),
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = palette.accentFill,
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                      ReelsKhatmahStore.extendTargetEndDate(context, 7)
+                      revision++
+                    }
+                ) {
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_target_extend_7d),
+                    color = palette.onAccentFill,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = palette.cardSurface,
+                  border = BorderStroke(0.8.dp, palette.cardStroke),
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                      ReelsKhatmahStore.updatePace(context, KhatmahPace.MONTHLY_30)
+                      revision++
+                    }
+                ) {
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_target_switch_30d),
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Today's Blocks Checklist
+        if (snapshot.blocks.isNotEmpty()) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_today_blocks_label),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.textSecondary
+            )
+            snapshot.blocks.forEach { block ->
+              val isNext = !block.isCompleted && block.slotIndex == snapshot.nextPendingBlock?.slotIndex
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+                border = BorderStroke(
+                  if (isNext) 1.2.dp else 0.8.dp,
+                  if (isNext) palette.activeBorder else palette.cardStroke
+                ),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(22.dp)
+                      .clip(CircleShape)
+                      .background(if (block.isCompleted) palette.accentFill else Color.Transparent)
+                      .border(
+                        1.5.dp,
+                        if (block.isCompleted) palette.activeBorder else palette.cardStroke,
+                        CircleShape
+                      )
+                      .clickable(enabled = !block.isCompleted && !planState.isPaused) {
+                        ReelsKhatmahStore.markBlockDone(context, block)
+                        revision++
+                      },
+                    contentAlignment = Alignment.Center
+                  ) {
+                    if (block.isCompleted) {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = stringResource(R.string.reels_khatmah_completed_label),
+                        tint = palette.onAccentFill,
+                        modifier = Modifier.size(13.dp)
+                      )
+                    }
+                  }
+
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val slotText = khatmahSlotLabel(context, block.prayerSlot)
+                    val rangeText = khatmahPageRangeLabel(
+                      context,
+                      if (block.isCompleted) block.startPage else block.resumePage,
+                      block.endPage
+                    )
+                    Text(
+                      text = "$slotText · $rangeText",
+                      color = if (block.isCompleted || planState.isPaused) palette.textSecondary else palette.textPrimary,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                    if (block.surahSpanLabel.isNotBlank()) {
+                      Text(
+                        text = block.surahSpanLabel,
+                        color = palette.textSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                    val timeLine = when {
+                      block.isCompleted -> {
+                        val doneAt = block.completedAtMillis
+                        if (doneAt != null) {
+                          stringResource(
+                            R.string.reels_khatmah_done_at_fmt,
+                            ReelsKhatmahPlanEngine.formatCompletedTime(doneAt)
+                          )
+                        } else {
+                          stringResource(R.string.reels_khatmah_completed_label)
+                        }
+                      }
+                      planState.prayerTimesEnabled && block.adhanMinutes != null && block.reminderMinutes != null ->
+                        stringResource(
+                          R.string.reels_khatmah_adhan_read_fmt,
+                          ReelsPrayerTimeCalculator.formatMinutes12h(block.adhanMinutes),
+                          ReelsPrayerTimeCalculator.formatMinutes12h(block.reminderMinutes)
+                        )
+                      else -> null
+                    }
+                    if (timeLine != null) {
+                      Text(
+                        text = timeLine,
+                        color = if (block.isCompleted) palette.emeraldAccent else palette.textSecondary.copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
+
+                  if (!block.isCompleted && !planState.isPaused) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = palette.surfaceElevated,
+                        border = BorderStroke(0.8.dp, palette.cardStroke),
+                        modifier = Modifier
+                          .clip(RoundedCornerShape(9.dp))
+                          .clickable {
+                            onDismiss()
+                            onOpenBlock(block, true)
+                          }
+                      ) {
+                        Box(
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.Headphones,
+                            contentDescription = stringResource(R.string.reels_khatmah_listen_action),
+                            tint = palette.iconNeutral,
+                            modifier = Modifier.size(15.dp)
+                          )
+                        }
+                      }
+                      Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = palette.accentFill,
+                        modifier = Modifier
+                          .clip(RoundedCornerShape(9.dp))
+                          .clickable {
+                            onDismiss()
+                            onOpenBlock(block, false)
+                          }
+                      ) {
+                        Text(
+                          text = stringResource(R.string.reels_khatmah_read_action_short),
+                          color = palette.onAccentFill,
+                          fontSize = 11.5.sp,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (snapshot.isAllTodayDone && !planState.isPaused && !planState.justCompletedKhatmah) {
+          val nextDayRanges = ReelsKhatmahPlanEngine.computeDayPageRanges(
+            dayStartPage = planState.currentPage,
+            pace = planState.pace,
+            scheduleStyle = planState.scheduleStyle,
+            effectiveDailyPagesOverride = if (planState.pace == KhatmahPace.TARGET_DATE) {
+              snapshot.effectivePagesPerDay
+            } else {
+              null
+            }
+          )
+          val nextStart = nextDayRanges.firstOrNull()?.first ?: planState.currentPage
+          val nextEnd = nextDayRanges.lastOrNull()?.second ?: planState.currentPage
+          val earlyActionLabel = if (nextStart == nextEnd) {
+            stringResource(R.string.reels_khatmah_start_next_day_single_action, nextStart)
+          } else {
+            stringResource(R.string.reels_khatmah_start_next_day_action, nextStart, nextEnd)
+          }
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (palette.isDark) palette.cardSurface else palette.continueBg,
+            border = BorderStroke(1.dp, palette.activeBorder.copy(alpha = 0.65f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_start_next_day_title),
+                color = palette.textPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = palette.accentFill,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    ReelsKhatmahStore.startNextDayEarly(context)
+                    revision++
+                  }
+              ) {
+                Text(
+                  text = earlyActionLabel,
+                  color = palette.onAccentFill,
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+              }
+            }
+          }
+        }
+
+        PaceSelectorSection(
+          selectedPace = planState.pace,
+          scheduleStyle = planState.scheduleStyle,
+          palette = palette,
+          onSelectPace = { nextPace ->
+            val targetKey = if (nextPace == KhatmahPace.TARGET_DATE && planState.targetEndDateKey.isBlank()) {
+              ReelsHijriCalendar.addDaysToDateKey(
+                ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance()),
+                29
+              )
+            } else {
+              null
+            }
+            ReelsKhatmahStore.updatePace(context, nextPace, targetEndDateKey = targetKey)
+            revision++
+          }
+        )
+
+        if (planState.pace == KhatmahPace.TARGET_DATE) {
+          val todayKey = remember(revision) { ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance()) }
+          val activeTargetKey = planState.targetEndDateKey.ifBlank {
+            ReelsHijriCalendar.addDaysToDateKey(todayKey, 29)
+          }
+          TargetDateConfigCard(
+            targetDateKey = activeTargetKey,
+            dailyPagesPreview = snapshot.effectivePagesPerDay,
+            remainingPages = (ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES - planState.dayStartPage + 1).coerceAtLeast(1),
+            todayDateKey = todayKey,
+            palette = palette,
+            onChangeTargetDateKey = { nextKey ->
+              ReelsKhatmahStore.updateTargetEndDate(context, nextKey)
+              revision++
+            }
+          )
+        }
+
+        ScheduleStyleSelectorSection(
+          selectedStyle = planState.scheduleStyle,
+          palette = palette,
+          onSelectStyle = { nextStyle ->
+            ReelsKhatmahStore.updateScheduleStyle(context, nextStyle)
+            revision++
+          }
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_plan_name_label),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.textSecondary
+            )
+            val trimmedName = editPlanName.trim()
+            if (trimmedName.isNotBlank() && trimmedName != planState.planName) {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = palette.accentFill,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable {
+                    ReelsKhatmahStore.updatePlanName(context, trimmedName)
+                    revision++
+                  }
+              ) {
+                Text(
+                  text = stringResource(R.string.reels_khatmah_save_name),
+                  color = palette.onAccentFill,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+              }
+            }
+          }
+          OutlinedTextField(
+            value = editPlanName,
+            onValueChange = { if (it.length <= 40) editPlanName = it },
+            singleLine = true,
+            placeholder = {
+              Text(
+                text = stringResource(R.string.reels_khatmah_plan_name_hint),
+                color = palette.textSecondary.copy(alpha = 0.7f),
+                fontSize = 13.sp
+              )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = palette.textPrimary,
+              unfocusedTextColor = palette.textPrimary,
+              focusedBorderColor = palette.activeBorder,
+              unfocusedBorderColor = palette.cardStroke,
+              cursorColor = palette.emeraldAccent
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+
+        Text(
+          text = stringResource(R.string.reels_khatmah_shared_prayer_caption),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textSecondary
+        )
+
+        PrayerAndIqamahCard(
+          state = planState,
+          palette = palette,
+          onDetectCity = requestDetectCity,
+          onPickCity = { showCityPicker = true },
+          onPickMethod = { showMethodPicker = true },
+          onToggleMadhab = { next ->
+            ReelsKhatmahStore.updatePrayerSettings(context, asrMadhab = next)
+            revision++
+          },
+          onTogglePrayerTimes = { enabled ->
+            ReelsKhatmahStore.updatePrayerSettings(context, prayerTimesEnabled = enabled)
+            revision++
+          },
+          onIqamahPreset = { mins ->
+            ReelsKhatmahStore.updateIqamahPreset(context, mins)
+            revision++
+          },
+          onAdjustBuffer = { mins ->
+            ReelsKhatmahStore.updatePrayerSettings(context, salahBufferMinutes = mins)
+            revision++
+          },
+          onToggleReminders = { nextEnabled ->
+            if (nextEnabled && !ReelsDailyNotificationManager.hasNotificationPermission(context) &&
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ) {
+              notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+              ReelsKhatmahStore.setRemindersEnabled(context, nextEnabled)
+              revision++
+            }
+          }
+        )
+
+        // Pause / Resume action at the bottom of Today tab
+        if (planState.isPaused) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentFill,
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .clickable {
+                ReelsKhatmahStore.resumePlan(context)
+                revision++
+              }
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_resume_plan),
+              color = palette.onAccentFill,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(vertical = 11.dp)
+            )
+          }
+        } else {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(0.8.dp, palette.cardStroke),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .clickable {
+                ReelsKhatmahStore.pausePlan(context)
+                revision++
+              }
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_pause_plan),
+              color = palette.textSecondary,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(vertical = 11.dp)
+            )
+          }
+        }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+
+  if (showCityPicker) {
+    PrayerCityPickerDialog(
+      currentCity = planState.cityName,
+      palette = palette,
+      onSelectCity = { preset ->
+        ReelsKhatmahStore.updatePrayerSettings(
+          context = context,
+          prayerTimesEnabled = true,
+          cityName = preset.name,
+          latitude = preset.latitude,
+          longitude = preset.longitude,
+          calcMethod = preset.defaultMethod,
+          asrMadhab = preset.defaultMadhab
+        )
+        revision++
+        showCityPicker = false
+      },
+      onDismiss = { showCityPicker = false }
+    )
+  }
+
+  if (showMethodPicker) {
+    PrayerMethodPickerDialog(
+      selected = planState.calcMethod,
+      palette = palette,
+      onSelect = { method ->
+        ReelsKhatmahStore.updatePrayerSettings(context, calcMethod = method)
+        revision++
+        showMethodPicker = false
+      },
+      onDismiss = { showMethodPicker = false }
+    )
+  }
+
+  val pendingDelete = planPendingDelete
+  if (pendingDelete != null) {
+    AlertDialog(
+      onDismissRequest = { planPendingDelete = null },
+      containerColor = palette.surfaceElevated,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
+      title = {
+        Text(
+          text = stringResource(R.string.reels_khatmah_delete_plan_title),
+          fontWeight = FontWeight.Bold
+        )
+      },
+      text = {
+        Text(
+          text = stringResource(R.string.reels_khatmah_delete_plan_body, pendingDelete.name),
+          fontSize = 13.5.sp,
+          lineHeight = 19.sp
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            ReelsKhatmahStore.deletePlan(context, pendingDelete.id)
+            planPendingDelete = null
+            revision++
+          }
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_plan_delete),
+            color = Color(0xFFE05A5A),
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { planPendingDelete = null }) {
+          Text(
+            text = stringResource(android.R.string.cancel),
+            color = palette.textSecondary
+          )
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun PaceSelectorSection(
+  selectedPace: KhatmahPace,
+  scheduleStyle: KhatmahScheduleStyle,
+  palette: ReelsUiPalette,
+  onSelectPace: (KhatmahPace) -> Unit
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = stringResource(R.string.reels_khatmah_pace_label),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+      border = BorderStroke(0.8.dp, palette.cardStroke)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        KhatmahPace.entries.chunked(2).forEach { rowPaces ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            rowPaces.forEach { pace ->
+              val selected = pace == selectedPace
+              val titleRes = when (pace) {
+                KhatmahPace.MONTHLY_30 -> R.string.reels_khatmah_pace_monthly_title
+                KhatmahPace.STEADY_60 -> R.string.reels_khatmah_pace_steady_title
+                KhatmahPace.YEAR_ROUND_120 -> R.string.reels_khatmah_pace_year_title
+                KhatmahPace.TARGET_DATE -> R.string.reels_khatmah_pace_target_title
+              }
+              val subRes = when (pace) {
+                KhatmahPace.MONTHLY_30 -> if (scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+                  R.string.reels_khatmah_pace_monthly_daily_sub
+                } else {
+                  R.string.reels_khatmah_pace_monthly_sub
+                }
+                KhatmahPace.STEADY_60 -> if (scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+                  R.string.reels_khatmah_pace_steady_daily_sub
+                } else {
+                  R.string.reels_khatmah_pace_steady_sub
+                }
+                KhatmahPace.YEAR_ROUND_120 -> if (scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+                  R.string.reels_khatmah_pace_year_daily_sub
+                } else {
+                  R.string.reels_khatmah_pace_year_sub
+                }
+                KhatmahPace.TARGET_DATE -> R.string.reels_khatmah_pace_target_sub
+              }
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) palette.accentFill else Color.Transparent,
+                border = if (selected && palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { onSelectPace(pace) }
+              ) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                  Text(
+                    text = stringResource(titleRes),
+                    color = if (selected) palette.onAccentFill else palette.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                  )
+                  Text(
+                    text = stringResource(subRes),
+                    color = if (selected) palette.onAccentFill.copy(alpha = 0.8f) else palette.textSecondary,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TargetDateConfigCard(
+  targetDateKey: String,
+  dailyPagesPreview: Int,
+  remainingPages: Int,
+  todayDateKey: String,
+  palette: ReelsUiPalette,
+  onChangeTargetDateKey: (String) -> Unit
+) {
+  var showDatePicker by remember { mutableStateOf(false) }
+  val displayLabel = remember(targetDateKey) {
+    ReelsHijriCalendar.formatTentativeFinishLabel(targetDateKey).ifBlank { targetDateKey }
+  }
+  val isIntensePace = dailyPagesPreview > ReelsKhatmahPlanEngine.TARGET_DATE_SOFT_CAP_PAGES_PER_DAY
+  val intenseAmber = if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .clickable { showDatePicker = true }
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_target_date_label),
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textSecondary
+        )
+        Text(
+          text = displayLabel,
+          fontSize = 13.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = stringResource(R.string.reels_khatmah_target_pace_preview, dailyPagesPreview),
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = if (isIntensePace) intenseAmber else palette.emeraldAccent
+        )
+        if (isIntensePace) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_intense_pace_hint),
+            fontSize = 10.5.sp,
+            color = intenseAmber.copy(alpha = 0.85f)
+          )
+        }
+      }
+
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.accentFill,
+        modifier = Modifier
+          .clip(RoundedCornerShape(10.dp))
+          .clickable { showDatePicker = true }
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.CalendarMonth,
+            contentDescription = null,
+            tint = palette.onAccentFill,
+            modifier = Modifier.size(15.dp)
+          )
+          Text(
+            text = stringResource(R.string.reels_khatmah_pick_date),
+            color = palette.onAccentFill,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
+    }
+  }
+
+  if (showDatePicker) {
+    DualCalendarDatePickerDialog(
+      initialDateKey = targetDateKey,
+      todayDateKey = todayDateKey,
+      remainingPages = remainingPages,
+      palette = palette,
+      onDismiss = { showDatePicker = false },
+      onConfirm = { pickedKey ->
+        onChangeTargetDateKey(pickedKey)
+        showDatePicker = false
+      }
+    )
+  }
+}
+
+@Composable
+private fun DualCalendarDatePickerDialog(
+  initialDateKey: String,
+  todayDateKey: String,
+  remainingPages: Int,
+  palette: ReelsUiPalette,
+  onDismiss: () -> Unit,
+  onConfirm: (String) -> Unit
+) {
+  var selectedDateKey by remember(initialDateKey, todayDateKey) {
+    val clamped = if (ReelsHijriCalendar.daysBetweenDateKeys(todayDateKey, initialDateKey) < 0) {
+      todayDateKey
+    } else {
+      initialDateKey
+    }
+    mutableStateOf(clamped)
+  }
+  var useHijriCalendar by remember { mutableStateOf(false) }
+
+  val initialGreg = remember(selectedDateKey) {
+    ReelsHijriCalendar.parseDateKey(selectedDateKey) ?: Triple(2026, 12, 3)
+  }
+  val initialHijri = remember(initialGreg) {
+    ReelsHijriCalendar.gregorianToHijri(initialGreg.first, initialGreg.second, initialGreg.third)
+  }
+
+  var displayGregYear by remember { mutableIntStateOf(initialGreg.first) }
+  var displayGregMonth by remember { mutableIntStateOf(initialGreg.second) }
+  var displayHijriYear by remember { mutableIntStateOf(initialHijri.year) }
+  var displayHijriMonth by remember { mutableIntStateOf(initialHijri.month1Based) }
+
+  val selectedGreg = remember(selectedDateKey) {
+    ReelsHijriCalendar.parseDateKey(selectedDateKey) ?: initialGreg
+  }
+  val selectedHijri = remember(selectedGreg) {
+    ReelsHijriCalendar.gregorianToHijri(selectedGreg.first, selectedGreg.second, selectedGreg.third)
+  }
+  val daysInclusive = remember(todayDateKey, selectedDateKey) {
+    (ReelsHijriCalendar.daysBetweenDateKeys(todayDateKey, selectedDateKey) + 1).coerceAtLeast(1)
+  }
+  val previewPagesPerDay = remember(remainingPages, daysInclusive) {
+    ceil(remainingPages.toDouble() / daysInclusive.toDouble()).toInt().coerceAtLeast(1)
+  }
+
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(20.dp),
+      color = palette.cardSurface,
+      border = BorderStroke(0.8.dp, palette.cardStroke),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_target_date_label),
+          color = palette.textSecondary,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold
+        )
+
+        // Calendar mode toggle: Gregorian | Hijri (Umm al-Qura)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (palette.isDark) palette.surfaceElevated else palette.cardStroke.copy(alpha = 0.25f))
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          listOf(
+            false to stringResource(R.string.reels_khatmah_calendar_gregorian),
+            true to stringResource(R.string.reels_khatmah_calendar_hijri)
+          ).forEach { (isHijriMode, label) ->
+            val active = useHijriCalendar == isHijriMode
+            Surface(
+              shape = RoundedCornerShape(9.dp),
+              color = if (active) palette.accentFill else Color.Transparent,
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(9.dp))
+                .clickable {
+                  useHijriCalendar = isHijriMode
+                  if (isHijriMode) {
+                    displayHijriYear = selectedHijri.year
+                    displayHijriMonth = selectedHijri.month1Based
+                  } else {
+                    displayGregYear = selectedGreg.first
+                    displayGregMonth = selectedGreg.second
+                  }
+                }
+            ) {
+              Text(
+                text = label,
+                color = if (active) palette.onAccentFill else palette.textSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+              )
+            }
+          }
+        }
+
+        // Synced dual-calendar summary + live pace preview
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "${selectedHijri.day} ${ReelsHijriCalendar.hijriMonthName(selectedHijri.month1Based)} ${selectedHijri.year} AH · " +
+              "${ReelsHijriCalendar.gregorianMonthName(selectedGreg.second)} ${selectedGreg.third}, ${selectedGreg.first}",
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+          )
+          Text(
+            text = "$daysInclusive ${if (daysInclusive == 1) "day" else "days"} · ~$previewPagesPerDay pages/day",
+            color = if (previewPagesPerDay > ReelsKhatmahPlanEngine.TARGET_DATE_SOFT_CAP_PAGES_PER_DAY) {
+              if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+            } else {
+              palette.emeraldAccent
+            },
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+
+        HorizontalDivider(color = palette.cardStroke.copy(alpha = 0.6f))
+
+        // Month navigation header
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          IconButton(
+            onClick = {
+              if (useHijriCalendar) {
+                if (displayHijriMonth == 1) {
+                  displayHijriMonth = 12
+                  displayHijriYear -= 1
+                } else {
+                  displayHijriMonth -= 1
+                }
+              } else {
+                if (displayGregMonth == 1) {
+                  displayGregMonth = 12
+                  displayGregYear -= 1
+                } else {
+                  displayGregMonth -= 1
+                }
+              }
+            },
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Filled.ChevronLeft,
+              contentDescription = null,
+              tint = palette.textPrimary
+            )
+          }
+
+          Text(
+            text = if (useHijriCalendar) {
+              "${ReelsHijriCalendar.hijriMonthName(displayHijriMonth)} $displayHijriYear"
+            } else {
+              "${ReelsHijriCalendar.gregorianMonthName(displayGregMonth, full = true)} $displayGregYear"
+            },
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+          )
+
+          IconButton(
+            onClick = {
+              if (useHijriCalendar) {
+                if (displayHijriMonth == 12) {
+                  displayHijriMonth = 1
+                  displayHijriYear += 1
+                } else {
+                  displayHijriMonth += 1
+                }
+              } else {
+                if (displayGregMonth == 12) {
+                  displayGregMonth = 1
+                  displayGregYear += 1
+                } else {
+                  displayGregMonth += 1
+                }
+              }
+            },
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Filled.ChevronRight,
+              contentDescription = null,
+              tint = palette.textPrimary
+            )
+          }
+        }
+
+        // Weekday headers
+        Row(modifier = Modifier.fillMaxWidth()) {
+          listOf("S", "M", "T", "W", "T", "F", "S").forEach { wd ->
+            Text(
+              text = wd,
+              color = palette.textSecondary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.weight(1f)
+            )
+          }
+        }
+
+        // Calendar grid (42 cells max)
+        val daysInMonth = if (useHijriCalendar) {
+          ReelsHijriCalendar.hijriMonthLength(displayHijriYear, displayHijriMonth)
+        } else {
+          ReelsHijriCalendar.gregorianMonthLength(displayGregYear, displayGregMonth)
+        }
+        val leadingEmpty = if (useHijriCalendar) {
+          ReelsHijriCalendar.firstDayOfWeekForHijriMonth(displayHijriYear, displayHijriMonth)
+        } else {
+          ReelsHijriCalendar.firstDayOfWeekForGregorianMonth(displayGregYear, displayGregMonth)
+        }
+        val totalCells = leadingEmpty + daysInMonth
+        val rowCount = ((totalCells + 6) / 7).coerceAtLeast(1)
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          for (row in 0 until rowCount) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              for (col in 0 until 7) {
+                val cellIndex = row * 7 + col
+                val dayNum = cellIndex - leadingEmpty + 1
+                if (dayNum !in 1..daysInMonth) {
+                  Spacer(modifier = Modifier.weight(1f).height(34.dp))
+                } else {
+                  val cellDateKey = if (useHijriCalendar) {
+                    ReelsHijriCalendar.hijriToGregorianDateKey(displayHijriYear, displayHijriMonth, dayNum)
+                  } else {
+                    String.format(java.util.Locale.US, "%04d-%02d-%02d", displayGregYear, displayGregMonth, dayNum)
+                  }
+                  val isEnabled = ReelsHijriCalendar.daysBetweenDateKeys(todayDateKey, cellDateKey) >= 0
+                  val isSelected = cellDateKey == selectedDateKey
+                  val isToday = cellDateKey == todayDateKey
+
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .weight(1f)
+                      .height(34.dp)
+                      .clip(CircleShape)
+                      .background(if (isSelected) palette.accentFill else Color.Transparent)
+                      .then(
+                        if (isToday && !isSelected) {
+                          Modifier.border(1.dp, palette.emeraldAccent, CircleShape)
+                        } else {
+                          Modifier
+                        }
+                      )
+                      .clickable(enabled = isEnabled) { selectedDateKey = cellDateKey }
+                  ) {
+                    Text(
+                      text = dayNum.toString(),
+                      fontSize = 12.5.sp,
+                      fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                      color = when {
+                        isSelected -> palette.onAccentFill
+                        !isEnabled -> palette.textSecondary.copy(alpha = 0.35f)
+                        isToday -> palette.emeraldAccent
+                        else -> palette.textPrimary
+                      }
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Actions
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = stringResource(android.R.string.cancel),
+              color = palette.textSecondary
+            )
+          }
+          TextButton(onClick = { onConfirm(selectedDateKey) }) {
+            Text(
+              text = stringResource(android.R.string.ok),
+              color = palette.emeraldAccent,
+              fontWeight = FontWeight.Bold
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ScheduleStyleSelectorSection(
+  selectedStyle: KhatmahScheduleStyle,
+  palette: ReelsUiPalette,
+  onSelectStyle: (KhatmahScheduleStyle) -> Unit
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = stringResource(R.string.reels_khatmah_schedule_label),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+      border = BorderStroke(0.8.dp, palette.cardStroke)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        listOf(
+          KhatmahScheduleStyle.FIVE_SALAH to R.string.reels_khatmah_style_five_salah,
+          KhatmahScheduleStyle.SINGLE_DAILY to R.string.reels_khatmah_style_single_daily
+        ).forEach { (style, labelRes) ->
+          val selected = style == selectedStyle
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) palette.accentFill else Color.Transparent,
+            border = if (selected && palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable { onSelectStyle(style) }
+          ) {
+            Box(
+              modifier = Modifier.padding(vertical = 8.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              Text(
+                text = stringResource(labelRes),
+                color = if (selected) palette.onAccentFill else palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun StartingPageCard(
+  page: Int,
+  surahName: String,
+  palette: ReelsUiPalette,
+  onPageChange: (Int) -> Unit
+) {
+  val juz = remember(page) { ReelsQuranRepository.quranInfo.getJuzForDisplayFromPage(page) }
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_start_page_label),
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textSecondary
+        )
+        Text(
+          text = "${stringResource(R.string.reels_khatmah_page_single, page)} · $surahName · ${stringResource(R.string.reels_juz_title, juz)}",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+          shape = CircleShape,
+          color = palette.surfaceElevated,
+          border = BorderStroke(0.8.dp, palette.cardStroke),
+          modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(enabled = page > 1) { onPageChange(page - 1) }
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Remove, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+          }
+        }
+        Surface(
+          shape = CircleShape,
+          color = palette.surfaceElevated,
+          border = BorderStroke(0.8.dp, palette.cardStroke),
+          modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(enabled = page < ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES) { onPageChange(page + 1) }
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Add, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrayerAndIqamahCard(
+  state: KhatmahPlanState,
+  palette: ReelsUiPalette,
+  onDetectCity: () -> Unit,
+  onPickCity: () -> Unit,
+  onPickMethod: () -> Unit,
+  onToggleMadhab: (AsrMadhab) -> Unit,
+  onTogglePrayerTimes: (Boolean) -> Unit,
+  onIqamahPreset: (Int) -> Unit,
+  onAdjustBuffer: (Int) -> Unit,
+  onToggleReminders: (Boolean) -> Unit
+) {
+  val dhuhrIqamah = state.iqamahOffsets[PrayerSlot.DHUHR] ?: 20
+  val themedSwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = palette.onAccentFill,
+    checkedTrackColor = palette.accentFill,
+    checkedBorderColor = palette.activeBorder,
+    uncheckedThumbColor = palette.textSecondary,
+    uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+    uncheckedBorderColor = palette.cardStroke
+  )
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_prayer_settings_label),
+          fontSize = 12.5.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_prayer_times_toggle),
+            fontSize = 12.sp,
+            color = palette.textSecondary,
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 8.dp)
+          )
+          Switch(
+            checked = state.prayerTimesEnabled,
+            onCheckedChange = onTogglePrayerTimes,
+            colors = themedSwitchColors
+          )
+        }
+      }
+
+      if (state.prayerTimesEnabled) {
+        // City + Detect row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.LocationOn,
+            contentDescription = null,
+            tint = palette.iconNeutral,
+            modifier = Modifier.size(17.dp)
+          )
+          Text(
+            text = state.cityName,
+            color = palette.textPrimary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .weight(1f)
+              .clickable(onClick = onPickCity)
+          )
+          Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(0.8.dp, palette.cardStroke),
+            modifier = Modifier
+              .clip(RoundedCornerShape(9.dp))
+              .clickable(onClick = onPickCity)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_choose_city),
+              color = palette.textPrimary,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = palette.badgeBg,
+            border = BorderStroke(0.8.dp, palette.cardStroke),
+            modifier = Modifier
+              .clip(RoundedCornerShape(9.dp))
+              .clickable(onClick = onDetectCity)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_detect_city),
+              color = palette.emeraldAccent,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            )
+          }
+        }
+
+        // Method & Asr row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(0.8.dp, palette.cardStroke),
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable(onClick = onPickMethod)
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_calc_method_label),
+                fontSize = 10.sp,
+                color = palette.textSecondary
+              )
+              Text(
+                text = state.calcMethod.displayName,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.surfaceElevated,
+            border = BorderStroke(0.8.dp, palette.cardStroke),
+            modifier = Modifier
+              .clip(RoundedCornerShape(10.dp))
+              .clickable {
+                onToggleMadhab(
+                  if (state.asrMadhab == AsrMadhab.SHAFI) AsrMadhab.HANAFI else AsrMadhab.SHAFI
+                )
+              }
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+              Text(
+                text = stringResource(R.string.reels_khatmah_asr_label),
+                fontSize = 10.sp,
+                color = palette.textSecondary
+              )
+              Text(
+                text = stringResource(
+                  if (state.asrMadhab == AsrMadhab.HANAFI) {
+                    R.string.reels_khatmah_asr_hanafi
+                  } else {
+                    R.string.reels_khatmah_asr_shafi
+                  }
+                ),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary
+              )
+            }
+          }
+        }
+
+        // Iqamah presets
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_iqamah_preset_label),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textSecondary
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            listOf(
+              20 to R.string.reels_khatmah_iqamah_preset_20,
+              10 to R.string.reels_khatmah_iqamah_preset_10,
+              5 to R.string.reels_khatmah_iqamah_preset_5
+            ).forEach { (mins, labelRes) ->
+              val selected = dhuhrIqamah == mins
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) palette.accentFill else palette.surfaceElevated,
+                border = BorderStroke(0.8.dp, if (selected) palette.activeBorder else palette.cardStroke),
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { onIqamahPreset(mins) }
+              ) {
+                Box(
+                  modifier = Modifier.padding(vertical = 7.dp),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Text(
+                    text = stringResource(labelRes),
+                    color = if (selected) palette.onAccentFill else palette.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Salah buffer +/- row
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_salah_buffer_label),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.textPrimary
+            )
+            Text(
+              text = stringResource(R.string.reels_khatmah_buffer_fmt, state.salahBufferMinutes),
+              fontSize = 11.sp,
+              color = palette.textSecondary
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+              shape = CircleShape,
+              color = palette.surfaceElevated,
+              border = BorderStroke(0.8.dp, palette.cardStroke),
+              modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = state.salahBufferMinutes >= 2) {
+                  onAdjustBuffer((state.salahBufferMinutes - 2).coerceAtLeast(0))
+                }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Remove, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+              }
+            }
+            Surface(
+              shape = CircleShape,
+              color = palette.surfaceElevated,
+              border = BorderStroke(0.8.dp, palette.cardStroke),
+              modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = state.salahBufferMinutes <= 28) {
+                  onAdjustBuffer((state.salahBufferMinutes + 2).coerceAtMost(30))
+                }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+              }
+            }
+          }
+        }
+
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
+
+        // Post-Salah Reminders Switch
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.NotificationsActive,
+            contentDescription = null,
+            tint = palette.iconNeutral,
+            modifier = Modifier.size(19.dp)
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.reels_khatmah_reminders_toggle_title),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.textPrimary
+            )
+            Text(
+              text = stringResource(R.string.reels_khatmah_reminders_toggle_sub),
+              fontSize = 11.sp,
+              lineHeight = 14.5.sp,
+              color = palette.textSecondary
+            )
+          }
+          Switch(
+            checked = state.postSalahRemindersEnabled,
+            onCheckedChange = onToggleReminders,
+            colors = themedSwitchColors
+          )
+        }
+
+        Text(
+          text = stringResource(R.string.reels_khatmah_disclaimer),
+          fontSize = 10.5.sp,
+          lineHeight = 14.sp,
+          color = palette.textSecondary.copy(alpha = 0.85f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrayerCityPickerDialog(
+  currentCity: String,
+  palette: ReelsUiPalette,
+  onSelectCity: (PrayerCityPreset) -> Unit,
+  onDismiss: () -> Unit
+) {
+  var query by remember { mutableStateOf("") }
+  val filtered = remember(query) {
+    val q = query.trim()
+    if (q.isEmpty()) {
+      ReelsPrayerTimeCalculator.CITY_PRESETS
+    } else {
+      ReelsPrayerTimeCalculator.CITY_PRESETS.filter {
+        it.name.contains(q, ignoreCase = true) || it.country.contains(q, ignoreCase = true)
+      }
+    }
+  }
+
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = palette.cardSurface,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(max = 520.dp)
+    ) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_choose_city),
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          singleLine = true,
+          placeholder = {
+            Text(stringResource(R.string.reels_khatmah_search_city_hint), color = palette.textSecondary, fontSize = 13.sp)
+          },
+          leadingIcon = {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(18.dp))
+          },
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = palette.activeBorder,
+            unfocusedBorderColor = palette.cardStroke,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary
+          ),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth()
+        )
+        LazyColumn(
+          modifier = Modifier.weight(1f, fill = false),
+          contentPadding = PaddingValues(vertical = 2.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          items(filtered, key = { it.id }) { preset ->
+            val selected = preset.name.equals(currentCity, ignoreCase = true)
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (selected) palette.accentFill else palette.surfaceElevated,
+              border = BorderStroke(0.8.dp, if (selected) palette.activeBorder else palette.cardStroke),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelectCity(preset) }
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = preset.name,
+                    color = if (selected) palette.onAccentFill else palette.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                  )
+                  Text(
+                    text = preset.country,
+                    color = if (selected) palette.onAccentFill.copy(alpha = 0.78f) else palette.textSecondary,
+                    fontSize = 11.5.sp
+                  )
+                }
+                if (selected) {
+                  Icon(Icons.Filled.Check, contentDescription = null, tint = palette.onAccentFill, modifier = Modifier.size(16.dp))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrayerMethodPickerDialog(
+  selected: PrayerCalcMethod,
+  palette: ReelsUiPalette,
+  onSelect: (PrayerCalcMethod) -> Unit,
+  onDismiss: () -> Unit
+) {
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = palette.cardSurface,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(max = 500.dp)
+    ) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_calc_method_label),
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        LazyColumn(
+          modifier = Modifier.weight(1f, fill = false),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          items(PrayerCalcMethod.entries, key = { it.key }) { method ->
+            val active = method == selected
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (active) palette.accentFill else palette.surfaceElevated,
+              border = BorderStroke(0.8.dp, if (active) palette.activeBorder else palette.cardStroke),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelect(method) }
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = method.displayName,
+                  color = if (active) palette.onAccentFill else palette.textPrimary,
+                  fontSize = 13.sp,
+                  fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                  modifier = Modifier.weight(1f)
+                )
+                if (active) {
+                  Icon(Icons.Filled.Check, contentDescription = null, tint = palette.onAccentFill, modifier = Modifier.size(16.dp))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun KhatmahPlansTabContent(
+  plans: List<SavedKhatmahPlan>,
+  activePlanId: String,
+  activeIsPaused: Boolean,
+  palette: ReelsUiPalette,
+  onSwitchPlan: (SavedKhatmahPlan) -> Unit,
+  onPauseActivePlan: () -> Unit,
+  onDeletePlan: (SavedKhatmahPlan) -> Unit,
+  onCreateNewPlan: () -> Unit
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(
+      text = stringResource(R.string.reels_khatmah_plans_subtitle),
+      fontSize = 12.sp,
+      lineHeight = 16.5.sp,
+      color = palette.textSecondary
+    )
+
+    if (plans.isEmpty()) {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(
+          text = stringResource(R.string.reels_khatmah_plans_empty),
+          color = palette.textSecondary,
+          fontSize = 13.sp,
+          modifier = Modifier.padding(16.dp)
+        )
+      }
+    } else {
+      plans.forEach { plan ->
+        val isPinnedActive = plan.id == activePlanId && !activeIsPaused && !plan.isPaused
+        val juz = remember(plan.currentPage) {
+          ReelsQuranRepository.quranInfo.getJuzForDisplayFromPage(
+            plan.currentPage.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+          )
+        }
+        val completedPages = if (plan.dayCompletedAll && plan.justCompletedKhatmah) {
+          ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES
+        } else {
+          (plan.currentPage - 1).coerceIn(0, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+        }
+        val progressFraction = (completedPages.toFloat() / ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES.toFloat())
+          .coerceIn(0f, 1f)
+        val paceLabel = when (plan.pace) {
+          KhatmahPace.MONTHLY_30 -> stringResource(R.string.reels_khatmah_pace_monthly_title)
+          KhatmahPace.STEADY_60 -> stringResource(R.string.reels_khatmah_pace_steady_title)
+          KhatmahPace.YEAR_ROUND_120 -> stringResource(R.string.reels_khatmah_pace_year_title)
+          KhatmahPace.TARGET_DATE -> stringResource(R.string.reels_khatmah_pace_target_title)
+        }
+        val styleLabel = when (plan.scheduleStyle) {
+          KhatmahScheduleStyle.FIVE_SALAH -> stringResource(R.string.reels_khatmah_style_five_salah)
+          KhatmahScheduleStyle.SINGLE_DAILY -> stringResource(R.string.reels_khatmah_style_single_daily)
+        }
+        val statusLabel = when {
+          isPinnedActive -> stringResource(R.string.reels_khatmah_plan_active_badge)
+          plan.completedKhatmahCount > 0 && plan.justCompletedKhatmah ->
+            stringResource(R.string.reels_khatmah_plan_completed_badge)
+          else -> stringResource(R.string.reels_khatmah_plan_paused_badge)
+        }
+        val statusColor = when {
+          isPinnedActive -> palette.emeraldAccent
+          plan.completedKhatmahCount > 0 && plan.justCompletedKhatmah ->
+            if (palette.isDark) Color(0xFFD2B57B) else Color(0xFF9C6E1F)
+          else -> palette.textSecondary
+        }
+
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+          border = BorderStroke(
+            if (isPinnedActive) 1.2.dp else 0.8.dp,
+            if (isPinnedActive) palette.activeBorder else palette.cardStroke
+          ),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = plan.name,
+                  color = palette.textPrimary,
+                  fontSize = 14.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = "$paceLabel · $styleLabel · " + stringResource(
+                    R.string.reels_khatmah_card_juz_page,
+                    juz,
+                    plan.currentPage,
+                    ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES
+                  ),
+                  color = palette.textSecondary,
+                  fontSize = 11.5.sp
+                )
+              }
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = statusColor.copy(alpha = 0.14f)
+              ) {
+                Text(
+                  text = statusLabel,
+                  color = statusColor,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+              }
+            }
+
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (palette.isDark) palette.surfaceElevated else palette.cardSurface)
+            ) {
+              if (progressFraction > 0f) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth(progressFraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.sliderTrackActive)
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              if (!isPinnedActive) {
+                Surface(
+                  shape = RoundedCornerShape(9.dp),
+                  color = palette.accentFill,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onSwitchPlan(plan) }
+                ) {
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_plan_set_active),
+                    color = palette.onAccentFill,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                  )
+                }
+              } else {
+                Surface(
+                  shape = RoundedCornerShape(9.dp),
+                  color = if (palette.isDark) palette.surfaceElevated else palette.cardSurface,
+                  border = BorderStroke(0.8.dp, palette.cardStroke),
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onPauseActivePlan() }
+                ) {
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_pause_plan),
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                  )
+                }
+              }
+
+              Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (palette.isDark) palette.surfaceElevated else palette.cardSurface,
+                border = BorderStroke(0.8.dp, palette.cardStroke),
+                modifier = Modifier
+                  .clip(RoundedCornerShape(9.dp))
+                  .clickable { onDeletePlan(plan) }
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.reels_khatmah_plan_delete),
+                    tint = Color(0xFFE05A5A),
+                    modifier = Modifier.size(14.dp)
+                  )
+                  Text(
+                    text = stringResource(R.string.reels_khatmah_plan_delete),
+                    color = Color(0xFFE05A5A),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.accentFill,
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .clickable { onCreateNewPlan() }
+    ) {
+      Text(
+        text = stringResource(R.string.reels_khatmah_new_plan_btn),
+        color = palette.onAccentFill,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(vertical = 12.dp)
+      )
+    }
+  }
+}

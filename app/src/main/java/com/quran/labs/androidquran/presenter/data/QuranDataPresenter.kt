@@ -8,7 +8,6 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy.KEEP
 import androidx.work.NetworkType.CONNECTED
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.quran.common.upgrade.LocalDataUpgrade
@@ -35,7 +34,6 @@ import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 import timber.log.Timber
 import java.io.File
-import java.util.concurrent.TimeUnit.DAYS
 import javax.inject.Inject
 
 class QuranDataPresenter @Inject internal constructor(
@@ -108,16 +106,10 @@ class QuranDataPresenter @Inject internal constructor(
   }
 
   private fun scheduleAudioUpdater() {
-    val audioUpdaterTaskConstraints = Constraints.Builder()
-        .setRequiredNetworkType(CONNECTED)
-        .build()
+    val ttlHours = AudioUpdateWorker.resolveTtlHours(quranSettings.audioUpdateCacheTtlHours)
+    val updateAudioTask = AudioUpdateWorker.buildPeriodicWorkRequest(ttlHours)
 
-    // setup audio update task
-    val updateAudioTask = PeriodicWorkRequestBuilder<AudioUpdateWorker>(7, DAYS)
-        .setConstraints(audioUpdaterTaskConstraints)
-        .build()
-
-    // run audio update task once a week
+    // Schedule periodic audio updates using cached TTL (default 168h / 7 days)
     WorkManager.getInstance(appContext)
         .enqueueUniquePeriodicWork(Constants.AUDIO_UPDATE_UNIQUE_WORK,
             ExistingPeriodicWorkPolicy.KEEP, updateAudioTask)

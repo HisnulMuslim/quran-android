@@ -4,8 +4,11 @@ import android.content.Context
 import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Typeface
+import com.quran.data.model.audio.Qari
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.labs.androidquran.common.audio.R as AudioR
 import com.quran.labs.androidquran.common.audio.defaultQaris
+import com.quran.labs.androidquran.common.audio.util.resolveDisplayName
 import com.quran.mobile.feature.sharestudio.AyahShareCardData
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
@@ -28,6 +31,8 @@ class ReelsShareStudioDependencies(
 
   override val brandIconResId: Int = R.drawable.ic_brand_logo
 
+  private val audioRootDir: File by lazy { File(appContext.filesDir, "audio") }
+
   private data class VideoQariCatalogEntry(
     val id: Int,
     val nameResId: Int,
@@ -37,52 +42,67 @@ class ReelsShareStudioDependencies(
   )
 
   override fun getAvailableQaris(): List<ShareStudioQari> {
-    val audioRoot = File(appContext.filesDir, "audio")
-    val baseQaris = defaultQaris.map { qari ->
-      val override = QDC_QARI_OVERRIDES[qari.id]
-      if (override != null) {
-        buildShareStudioQari(audioRoot, override)
-      } else {
-        val localDirPath = File(audioRoot, qari.path).absolutePath + File.separator
-        val dbName = qari.db?.takeIf { it.isNotEmpty() }
-        val isGapless = dbName != null
-        ShareStudioQari(
-          id = qari.id,
-          name = appContext.getString(qari.nameResource),
-          url = qari.url + if (isGapless) "%03d.mp3" else "%03d%03d.mp3",
-          localDirPath = localDirPath,
-          isGapless = isGapless,
-          databaseName = dbName,
-          databasePath = dbName?.let { File(localDirPath, "$it.db").absolutePath },
-          gaplessDatabaseZipUrl = dbName?.let { "${GAPLESS_DB_ROOT_URL}$it.zip" }
-        )
-      }
-    }
-    val extraWordSyncQaris = EXTRA_WORD_SYNC_QARIS.map { buildShareStudioQari(audioRoot, it) }
-    return baseQaris + extraWordSyncQaris
+    val baseQaris = buildBaseVideoQaris()
+    val snapshot = DynamicQariCatalog.loadCachedSnapshot(appContext)
+    val mergedQaris = DynamicQariCatalog.applyCatalogToBaseQaris(
+      baseQaris = baseQaris,
+      snapshot = snapshot,
+      target = DynamicQariCatalog.TARGET_VIDEO
+    )
+    return mergedQaris.map(::toShareStudioQari)
   }
 
-  private fun buildShareStudioQari(audioRoot: File, entry: VideoQariCatalogEntry): ShareStudioQari {
-    val localDirPath = File(audioRoot, entry.localFolder).absolutePath + File.separator
+  private fun buildBaseVideoQaris(): List<Qari> {
+    val overriddenBase = defaultQaris.map { qari ->
+      val override = QDC_QARI_OVERRIDES[qari.id]
+      override?.toQari() ?: qari
+    }
+    return overriddenBase + EXTRA_WORD_SYNC_QARIS.map { it.toQari() }
+  }
+
+  private fun VideoQariCatalogEntry.toQari(): Qari {
+    val baseUrl = urlPattern.substringBeforeLast('/') + "/"
+    return Qari(
+      id = id,
+      nameResource = nameResId,
+      url = baseUrl,
+      path = localFolder,
+      hasGaplessAlternative = false,
+      db = dbName,
+      customDatabaseZipUrl = "${GAPLESS_DB_ROOT_URL}${dbName}.zip",
+      customUrlPattern = urlPattern
+    )
+  }
+
+  private fun toShareStudioQari(qari: Qari): ShareStudioQari {
+    val localDirPath = File(audioRootDir, qari.path).absolutePath + File.separator
+    val dbName = qari.databaseName
+    val isGapless = dbName != null
     return ShareStudioQari(
-      id = entry.id,
-      name = appContext.getString(entry.nameResId),
-      url = entry.urlPattern,
+      id = qari.id,
+      name = qari.resolveDisplayName(appContext),
+      url = qari.urlPattern(),
       localDirPath = localDirPath,
-      isGapless = true,
-      databaseName = entry.dbName,
-      databasePath = File(localDirPath, "${entry.dbName}.db").absolutePath,
-      gaplessDatabaseZipUrl = "${GAPLESS_DB_ROOT_URL}${entry.dbName}.zip"
+      isGapless = isGapless,
+      databaseName = dbName,
+      databasePath = dbName?.let { File(localDirPath, "$it.db").absolutePath },
+      gaplessDatabaseZipUrl = qari.customDatabaseZipUrl ?: dbName?.let { "${GAPLESS_DB_ROOT_URL}$it.zip" }
     )
   }
 
   override fun getDefaultQariId(): Int {
-    val saved = ReelsPreferences.getDefaultQariId(appContext)
-    val available = getAvailableQaris()
-    return available.firstOrNull { it.id == saved }?.id
-      ?: available.firstOrNull { it.id == ReelsPreferences.DEFAULT_QARI_ID }?.id
-      ?: available.firstOrNull()?.id
-      ?: ReelsPreferences.DEFAULT_QARI_ID
+    val availableIds = getAvailableQaris().map { it.id }
+    val explicitSaved = ReelsPreferences.getExplicitDefaultQariId(appContext)
+    if (explicitSaved != null && explicitSaved in availableIds) {
+      return explicitSaved
+    }
+    val snapshot = DynamicQariCatalog.loadCachedSnapshot(appContext)
+    return DynamicQariCatalog.resolveDefaultQariId(
+      target = DynamicQariCatalog.TARGET_VIDEO,
+      availableIds = availableIds,
+      fallbackDefaultId = ReelsPreferences.DEFAULT_QARI_ID,
+      snapshot = snapshot
+    )
   }
 
   override fun isDarkTheme(context: Context): Boolean = ReelsPreferences.isAppDarkTheme(context)
@@ -111,7 +131,12 @@ class ReelsShareStudioDependencies(
 
   override fun supportsWordHighlight(qariId: Int): Boolean {
     val qari = getAvailableQaris().firstOrNull { it.id == qariId } ?: return false
-    return ReelsWordTimingEngine.supportsWordSync(appContext, qari)
+    val dynamicWordSupport = DynamicQariCatalog.resolveWordTimingSupport(
+      context = appContext,
+      qariId = qariId,
+      target = DynamicQariCatalog.TARGET_VIDEO
+    )
+    return ReelsWordTimingEngine.supportsWordSync(appContext, qari, dynamicWordSupport)
   }
 
   override fun queryAyahWordHighlightSpans(
@@ -181,6 +206,41 @@ class ReelsShareStudioDependencies(
         ).use { cursor ->
           while (cursor.moveToNext()) {
             rows.add(cursor.getInt(0) to cursor.getLong(1))
+          }
+        }
+        if (rows.isNotEmpty() && rows.none { it.first >= 999 }) {
+          val hasWordsCol = db.rawQuery("PRAGMA table_info(timings)", null).use { colCursor ->
+            var found = false
+            while (colCursor.moveToNext()) {
+              if (colCursor.getString(1).equals("words", ignoreCase = true)) {
+                found = true
+                break
+              }
+            }
+            found
+          }
+          if (hasWordsCol) {
+            val (lastAyah, lastAyahTime) = rows.last()
+            if (lastAyah > 0) {
+              db.query(
+                "timings",
+                arrayOf("words"),
+                "sura = ? AND ayah = ?",
+                arrayOf(sura.toString(), lastAyah.toString()),
+                null,
+                null,
+                null,
+                "1"
+              ).use { wordsCursor ->
+                if (wordsCursor.moveToFirst()) {
+                  val parsed = ReelsWordTimingEngine.parseWordsCsv(wordsCursor.getString(0))
+                  val maxWordEnd = parsed.maxOfOrNull { it.endMs }
+                  if (maxWordEnd != null && maxWordEnd > lastAyahTime) {
+                    rows.add(999 to (maxWordEnd + 600L))
+                  }
+                }
+              }
+            }
           }
         }
         rows.takeIf { it.isNotEmpty() }
@@ -262,7 +322,7 @@ class ReelsShareStudioDependencies(
       VideoQariCatalogEntry(
         id = 14,
         nameResId = AudioR.string.qari_khalid_jalil_gapless,
-        urlPattern = "https://android.quran.com/data/khalid_jalil/%03d.mp3",
+        urlPattern = "https://mirrors.quranicaudio.com/tvquran/khalid_jalil/%03d.mp3",
         localFolder = "khalid_jalil",
         dbName = "khalid_jalil"
       ),

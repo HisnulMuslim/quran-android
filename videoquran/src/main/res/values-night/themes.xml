@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <style name="Theme.QuranReels" parent="Theme.AppCompat.DayNight.NoActionBar">
-    <item name="colorPrimary">#022B24</item>
-    <item name="colorPrimaryDark">#0A1A14</item>
-    <item name="colorAccent">#80CBC4</item>
-    <item name="android:windowBackground">#121212</item>
+    <item name="colorPrimary">#0B2A21</item>
+    <item name="colorPrimaryDark">#090E0C</item>
+    <item name="colorAccent">#E0B866</item>
+    <item name="android:windowBackground">#090E0C</item>
   </style>
 </resources>

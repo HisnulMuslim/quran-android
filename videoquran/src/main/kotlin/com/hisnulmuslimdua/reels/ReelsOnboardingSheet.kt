@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,13 +59,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private const val ARABIC_ONLY_KEY = "__arabic_only__"
-
-private val SheetBackdropTop = Color(0xFF022B24)
-private val SheetBackdropBottom = Color(0xFF041B17)
-private val CardSelectedBg = Color(0xFF083A30)
-private val CardIdleBg = Color(0xFF05241E)
-private val MintAccent = Color(0xFF22C59E)
-private val GoldAccent = Color(0xFFDAB470)
 
 private data class LanguageGridTile(
   val key: String,
@@ -88,6 +80,13 @@ fun ReelsOnboardingDialog(
   val scope = rememberCoroutineScope()
 
   var selectedThemeMode by remember { mutableIntStateOf(ReelsPreferences.getAppThemeMode(context)) }
+  val darkStyle = remember { ReelsPreferences.getDarkThemeStyle(context) }
+  val effectiveDark = when (selectedThemeMode) {
+    ReelsPreferences.APP_THEME_DARK -> true
+    ReelsPreferences.APP_THEME_LIGHT -> false
+    else -> ReelsPreferences.isSystemInDarkMode(context)
+  }
+  val palette = if (effectiveDark) resolveDarkReelsPalette(darkStyle) else LightReelsPalette
   var selectedKey by remember(catalog) {
     val currentActive = ReelsPreferences.getActiveTranslationFileNames(context).firstOrNull()
     val currentLang = ReelsPreferences.getSelectedLanguageCode(context)
@@ -153,20 +152,16 @@ fun ReelsOnboardingDialog(
     ) {
       Surface(
         shape = RoundedCornerShape(26.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.35f)),
+        color = palette.background,
+        border = BorderStroke(1.dp, palette.cardStroke),
         shadowElevation = 18.dp,
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(max = 576.dp)
+          .heightIn(max = 648.dp)
           .navigationBarsPadding()
       ) {
         Column(
-          modifier = Modifier
-            .background(
-              Brush.verticalGradient(listOf(SheetBackdropTop, SheetBackdropBottom))
-            )
-            .padding(16.dp)
+          modifier = Modifier.padding(16.dp)
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -174,15 +169,15 @@ fun ReelsOnboardingDialog(
           ) {
             Surface(
               shape = RoundedCornerShape(14.dp),
-              color = Color(0xFF0A3930),
-              border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.42f)),
+              color = palette.accentFill,
+              border = if (palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
               modifier = Modifier.size(42.dp)
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   Icons.Filled.AutoAwesome,
                   contentDescription = null,
-                  tint = GoldAccent,
+                  tint = palette.onAccentFill,
                   modifier = Modifier.size(20.dp)
                 )
               }
@@ -190,14 +185,14 @@ fun ReelsOnboardingDialog(
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = stringResource(R.string.reels_onboarding_title),
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
                 text = stringResource(R.string.reels_onboarding_subtitle),
-                color = Color.White.copy(alpha = 0.74f),
+                color = palette.textSecondary,
                 fontSize = 11.5.sp,
                 lineHeight = 15.5.sp
               )
@@ -209,8 +204,8 @@ fun ReelsOnboardingDialog(
           // Modern segmented appearance bar
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color.Black.copy(alpha = 0.28f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.cardStroke)
           ) {
             Row(
               modifier = Modifier
@@ -226,9 +221,9 @@ fun ReelsOnboardingDialog(
                 val active = selectedThemeMode == mode
                 Surface(
                   shape = RoundedCornerShape(10.dp),
-                  color = if (active) CardSelectedBg else Color.Transparent,
-                  border = if (active) {
-                    BorderStroke(1.dp, MintAccent.copy(alpha = 0.55f))
+                  color = if (active) palette.accentFill else Color.Transparent,
+                  border = if (active && palette.isDark) {
+                    BorderStroke(0.8.dp, palette.activeBorder)
                   } else {
                     null
                   },
@@ -245,7 +240,7 @@ fun ReelsOnboardingDialog(
                   ) {
                     Text(
                       text = stringResource(labelRes),
-                      color = if (active) MintAccent else Color.White.copy(alpha = 0.75f),
+                      color = if (active) palette.onAccentFill else palette.textSecondary,
                       fontSize = 12.sp,
                       fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                     )
@@ -263,7 +258,7 @@ fun ReelsOnboardingDialog(
             modifier = Modifier
               .weight(1f, fill = false)
               .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 2.dp),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
@@ -271,10 +266,10 @@ fun ReelsOnboardingDialog(
               val isSelected = selectedKey == tile.key
               Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) CardSelectedBg else CardIdleBg,
+                color = if (isSelected) palette.accentFill else palette.cardSurface,
                 border = BorderStroke(
-                  width = if (isSelected) 1.5.dp else 1.dp,
-                  color = if (isSelected) MintAccent else Color.White.copy(alpha = 0.10f)
+                  width = if (isSelected) 1.2.dp else 1.dp,
+                  color = if (isSelected) palette.activeBorder else palette.cardStroke
                 ),
                 modifier = Modifier
                   .fillMaxWidth()
@@ -294,7 +289,7 @@ fun ReelsOnboardingDialog(
                   ) {
                     Text(
                       text = tile.nativeTitle,
-                      color = Color.White,
+                      color = if (isSelected) palette.onAccentFill else palette.textPrimary,
                       fontSize = 13.5.sp,
                       letterSpacing = (-0.2).sp,
                       fontWeight = FontWeight.Bold,
@@ -307,13 +302,13 @@ fun ReelsOnboardingDialog(
                       Box(
                         modifier = Modifier
                           .size(18.dp)
-                          .background(MintAccent, CircleShape),
+                          .background(palette.onAccentFill, CircleShape),
                         contentAlignment = Alignment.Center
                       ) {
                         Icon(
                           Icons.Filled.Check,
                           contentDescription = null,
-                          tint = Color(0xFF02241C),
+                          tint = palette.accentFill,
                           modifier = Modifier.size(12.dp)
                         )
                       }
@@ -321,14 +316,14 @@ fun ReelsOnboardingDialog(
                       Icon(
                         Icons.Filled.CloudDownload,
                         contentDescription = null,
-                        tint = GoldAccent.copy(alpha = 0.85f),
+                        tint = palette.iconNeutral,
                         modifier = Modifier.size(15.dp)
                       )
                     } else {
                       Box(
                         modifier = Modifier
                           .size(7.dp)
-                          .background(MintAccent.copy(alpha = 0.65f), CircleShape)
+                          .background(palette.sliderTrackActive, CircleShape)
                       )
                     }
                   }
@@ -336,9 +331,9 @@ fun ReelsOnboardingDialog(
                   Text(
                     text = tile.englishSubtitle,
                     color = if (isSelected) {
-                      MintAccent.copy(alpha = 0.9f)
+                      palette.onAccentFill.copy(alpha = 0.78f)
                     } else {
-                      Color.White.copy(alpha = 0.62f)
+                      palette.textSecondary
                     },
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -356,20 +351,29 @@ fun ReelsOnboardingDialog(
                 R.string.reels_downloading_pack,
                 selectedItem?.languageEnglish ?: ""
               ),
-              color = GoldAccent,
+              color = palette.textSecondary,
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium
             )
             Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-              progress = { downloadProgress.coerceIn(0f, 1f) },
+            val dlProgress = downloadProgress.coerceIn(0f, 1f)
+            Box(
               modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(CircleShape),
-              color = MintAccent,
-              trackColor = Color.White.copy(alpha = 0.14f)
-            )
+                .clip(CircleShape)
+                .background(palette.surfaceElevated)
+            ) {
+              if (dlProgress > 0f) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth(dlProgress)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(palette.sliderTrackActive)
+                )
+              }
+            }
           }
 
           val currentError = errorMessage
@@ -377,7 +381,7 @@ fun ReelsOnboardingDialog(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
               text = currentError,
-              color = Color(0xFFFFB4AB),
+              color = if (palette.isDark) Color(0xFFFFB4AB) else Color(0xFFB3261E),
               fontSize = 12.sp
             )
             TextButton(
@@ -388,7 +392,7 @@ fun ReelsOnboardingDialog(
             ) {
               Text(
                 text = stringResource(R.string.reels_onboarding_use_english),
-                color = GoldAccent,
+                color = palette.emeraldAccent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
               )
@@ -405,8 +409,8 @@ fun ReelsOnboardingDialog(
               OutlinedButton(
                 onClick = onDismiss,
                 enabled = !isDownloading,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                border = BorderStroke(1.dp, palette.cardStroke),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.height(48.dp)
               ) {
@@ -459,8 +463,8 @@ fun ReelsOnboardingDialog(
                 .weight(1f)
                 .height(48.dp),
               colors = ButtonDefaults.buttonColors(
-                containerColor = MintAccent,
-                contentColor = Color(0xFF01241D)
+                containerColor = palette.accentFill,
+                contentColor = palette.onAccentFill
               ),
               shape = RoundedCornerShape(14.dp)
             ) {

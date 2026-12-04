@@ -130,7 +130,8 @@ class TranslationManagerActivity : AppCompatActivity(), SimpleDownloadListener,
       .subscribe { targetRow: TranslationRowData -> rankDownItem(targetRow) }
     translationSwipeRefresh.setOnRefreshListener { onRefresh() }
     translationSwipeRefresh.isRefreshing = true
-    refreshTranslations()
+    val forceRefresh = intent?.getBooleanExtra(EXTRA_FORCE_REFRESH, false) == true
+    refreshTranslations(forceRefresh)
   }
 
   public override fun onStop() {
@@ -536,6 +537,7 @@ class TranslationManagerActivity : AppCompatActivity(), SimpleDownloadListener,
 
   companion object {
     const val TRANSLATION_DOWNLOAD_KEY = "TRANSLATION_DOWNLOAD_KEY"
+    const val EXTRA_FORCE_REFRESH = "extra_force_refresh"
     private const val UPGRADING_EXTENSION = ".old"
   }
 }

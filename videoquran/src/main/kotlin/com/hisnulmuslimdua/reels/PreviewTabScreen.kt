@@ -63,11 +63,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -135,6 +137,7 @@ import com.quran.mobile.feature.sharestudio.RemoteAyahBackgroundItem
 import com.quran.mobile.feature.sharestudio.RemoteBackgroundRepository
 import com.quran.mobile.feature.sharestudio.ShareAyahImageActivity
 import com.quran.mobile.feature.sharestudio.SharePreviewPlaybackPolicy
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
@@ -303,15 +306,18 @@ fun PreviewTabScreen(
       }
     }
   }
-  var autoNextEnabled by remember(context) {
-    mutableStateOf(ReelsPreferences.isPreviewAutoNextEnabled(context))
+  var loopMode by remember(context) {
+    mutableStateOf(ReelsPreferences.getPreviewLoopMode(context))
   }
   var showTranslationEnabled by remember(context) {
     mutableStateOf(ReelsPreferences.isPreviewTranslationEnabled(context))
   }
+  val bookmarksSnapshot by ReelsBookmarksStore.observe(context).collectAsState()
+  var quickSaveBannerTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+  var tagPickerEntry by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
   var isHoldingCleanView by remember { mutableStateOf(false) }
-  LaunchedEffect(audioController, autoNextEnabled) {
-    audioController.setAutoNextEnabled(autoNextEnabled)
+  LaunchedEffect(audioController, loopMode) {
+    audioController.setLoopMode(loopMode)
   }
 
   DisposableEffect(audioController) {
@@ -430,7 +436,13 @@ fun PreviewTabScreen(
     }
   }
 
-  val videoPlaybackAllowed = isTabActive && isLifecycleResumed && !showReciterSheet
+  val videoPlaybackAllowed = isTabActive && isLifecycleResumed && !showReciterSheet && tagPickerEntry == null
+  LaunchedEffect(quickSaveBannerTarget) {
+    if (quickSaveBannerTarget != null) {
+      kotlinx.coroutines.delay(3_500L)
+      quickSaveBannerTarget = null
+    }
+  }
   val audioPlaybackAllowed = videoPlaybackAllowed && !isQuickSharing && pendingLaunchTarget == null
   LaunchedEffect(audioPlaybackAllowed) {
     audioController.setPlaybackWindowActive(audioPlaybackAllowed)
@@ -440,7 +452,7 @@ fun PreviewTabScreen(
   var dragGestureCaptured by remember { mutableStateOf(false) }
   var dragObservedScroll by remember { mutableStateOf(false) }
 
-  val latestAutoNext by rememberUpdatedState(autoNextEnabled)
+  val latestLoopMode by rememberUpdatedState(loopMode)
   val latestPlaybackAllowed by rememberUpdatedState(audioPlaybackAllowed)
   val latestActiveEntry by rememberUpdatedState(activeEntry)
   val latestActivePageKey by rememberUpdatedState(activePageKey)
@@ -527,7 +539,7 @@ fun PreviewTabScreen(
     audioController.rangeCompletedEvents.collect { completedKey ->
       val entry = latestActiveEntry ?: return@collect
       val expectedKey = "${pagerState.currentPage}_${entry.key}"
-      if (latestAutoNext &&
+      if (latestLoopMode != PreviewLoopMode.LOOP_INFINITE &&
         latestPlaybackAllowed &&
         completedKey == expectedKey &&
         !pagerState.isScrollInProgress &&
@@ -754,6 +766,7 @@ fun PreviewTabScreen(
           } else {
             null
           }
+          val milestoneSnap = RecitationMilestoneTracker.currentSnapshot(context)
           val request = VideoExportRequest(
             jobId = jobId,
             sourceTag = "preview",
@@ -777,7 +790,8 @@ fun PreviewTabScreen(
             backgroundPhotoUrl = photoUrl,
             backgroundPhotoCacheKey = photoCacheKey,
             preResolvedAudioSegment = segment,
-            shareCaptionText = AyahCardBitmapRenderer.SHARE_URL
+            shareCaptionText = AyahCardBitmapRenderer.SHARE_URL,
+            watermarkMode = milestoneSnap.effectiveWatermarkMode
           )
           activeQuickShareJobId = jobId
           VideoExportCoordinator.enqueue(context, request)
@@ -862,10 +876,28 @@ fun PreviewTabScreen(
     dragObservedScroll = false
     scope.launch { pagerState.scrollToPage(0) }
   }
-  val onToggleAutoNext: () -> Unit = {
-    val next = !autoNextEnabled
-    autoNextEnabled = next
-    ReelsPreferences.setPreviewAutoNextEnabled(context, next)
+  val activeEntryIsSaved = activeEntry?.let { entry ->
+    bookmarksSnapshot.items.any {
+      it.sura == entry.sura && it.startAyah == entry.startAyah && it.endAyah == entry.endAyah
+    }
+  } == true
+  val onSaveOrEditReel: () -> Unit = {
+    val entry = activeEntry
+    if (entry != null) {
+      if (activeEntryIsSaved) {
+        quickSaveBannerTarget = null
+        tagPickerEntry = Triple(entry.sura, entry.startAyah, entry.endAyah)
+      } else {
+        ReelsBookmarksStore.quickToggleReadLater(context, entry.sura, entry.startAyah, entry.endAyah)
+        quickSaveBannerTarget = Triple(entry.sura, entry.startAyah, entry.endAyah)
+      }
+    }
+  }
+
+  val onCycleLoopMode: () -> Unit = {
+    val next = loopMode.next()
+    loopMode = next
+    ReelsPreferences.setPreviewLoopMode(context, next)
   }
   val onToggleTranslation: () -> Unit = {
     val next = !showTranslationEnabled
@@ -962,7 +994,8 @@ fun PreviewTabScreen(
       hasQaris = availableQaris.isNotEmpty(),
       selectedTopic = selectedTopic,
       showTopicMenu = showTopicMenu,
-      autoNextEnabled = autoNextEnabled,
+      loopMode = loopMode,
+      currentLoopPass = audioState.currentLoopPass,
       showTranslation = showTranslationEnabled,
       isHoldingCleanView = isHoldingCleanView,
       isMuted = audioState.isMuted,
@@ -976,10 +1009,11 @@ fun PreviewTabScreen(
       playbackProgressFlow = audioController.playbackProgress,
       actionsEnabled = activeCardData != null,
       canRead = activeSurahInfo != null && activeEntry != null,
+      isSaved = activeEntryIsSaved,
       onOpenTopicMenu = { showTopicMenu = true },
       onDismissTopicMenu = { showTopicMenu = false },
       onSelectTopic = onSelectTopic,
-      onToggleAutoNext = onToggleAutoNext,
+      onToggleAutoNext = onCycleLoopMode,
       onToggleTranslation = onToggleTranslation,
       onToggleMuted = {
         val nextMuted = !audioState.isMuted
@@ -992,8 +1026,70 @@ fun PreviewTabScreen(
       onBackgroundQuickShare = if (activeQuickShareJob != null) backgroundQuickShare else null,
       onShare = startQuickShareVideo,
       onEdit = openEditStudio,
+      onSave = onSaveOrEditReel,
       onRead = openActiveSurah,
       modifier = Modifier.fillMaxSize()
+    )
+
+    val bannerTarget = quickSaveBannerTarget
+    if (bannerTarget != null) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xE00C1F19),
+        border = BorderStroke(0.8.dp, Color(0xFFEBD08A).copy(alpha = 0.65f)),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = 66.dp)
+      ) {
+        Row(
+          modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Icon(
+            Icons.Filled.Bookmark,
+            contentDescription = null,
+            tint = Color(0xFFEBD08A),
+            modifier = Modifier.size(14.dp)
+          )
+          Text(
+            text = stringResource(R.string.reels_saved_tags_quick_saved_msg, "Read Later"),
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+          )
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFFEBD08A).copy(alpha = 0.22f),
+            modifier = Modifier
+              .clip(RoundedCornerShape(999.dp))
+              .clickable {
+                quickSaveBannerTarget = null
+                tagPickerEntry = bannerTarget
+              }
+          ) {
+            Text(
+              text = stringResource(R.string.reels_saved_tags_action_edit),
+              color = Color(0xFFEBD08A),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+          }
+        }
+      }
+    }
+  }
+
+  val pickerTarget = tagPickerEntry
+  if (pickerTarget != null) {
+    val surahName = surahs.firstOrNull { it.number == pickerTarget.first }?.name ?: "Surah ${pickerTarget.first}"
+    ReelsTagPickerSheet(
+      sura = pickerTarget.first,
+      startAyah = pickerTarget.second,
+      endAyah = pickerTarget.third,
+      surahName = surahName,
+      onDismiss = { tagPickerEntry = null }
     )
   }
 
@@ -1030,7 +1126,8 @@ private fun FullscreenReelsOverlay(
   hasQaris: Boolean,
   selectedTopic: ForYouTopic,
   showTopicMenu: Boolean,
-  autoNextEnabled: Boolean,
+  loopMode: PreviewLoopMode,
+  currentLoopPass: Int,
   showTranslation: Boolean,
   isHoldingCleanView: Boolean,
   isMuted: Boolean,
@@ -1044,6 +1141,7 @@ private fun FullscreenReelsOverlay(
   playbackProgressFlow: StateFlow<Float>,
   actionsEnabled: Boolean,
   canRead: Boolean,
+  isSaved: Boolean,
   onOpenTopicMenu: () -> Unit,
   onDismissTopicMenu: () -> Unit,
   onSelectTopic: (ForYouTopic) -> Unit,
@@ -1055,6 +1153,7 @@ private fun FullscreenReelsOverlay(
   onBackgroundQuickShare: (() -> Unit)?,
   onShare: () -> Unit,
   onEdit: () -> Unit,
+  onSave: () -> Unit,
   onRead: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -1099,7 +1198,8 @@ private fun FullscreenReelsOverlay(
             verticalAlignment = Alignment.CenterVertically
           ) {
             PreviewAutoNextChip(
-              enabled = autoNextEnabled,
+              loopMode = loopMode,
+              currentLoopPass = currentLoopPass,
               frosted = true,
               onToggle = onToggleAutoNext
             )
@@ -1247,6 +1347,15 @@ private fun FullscreenReelsOverlay(
                   enabled = actionsEnabled,
                   highlightAccent = false,
                   onClick = onEdit
+                )
+                FullscreenActionIconButton(
+                  icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                  label = stringResource(
+                    if (isSaved) R.string.reels_saved_tags_saved else R.string.reels_saved_tags_save
+                  ),
+                  enabled = canRead,
+                  highlightAccent = isSaved,
+                  onClick = onSave
                 )
                 FullscreenActionIconButton(
                   icon = Icons.AutoMirrored.Filled.MenuBook,
@@ -1439,25 +1548,30 @@ private fun PreviewTopicFilterPill(
 
 @Composable
 private fun PreviewAutoNextChip(
-  enabled: Boolean,
+  loopMode: PreviewLoopMode,
+  currentLoopPass: Int,
   frosted: Boolean,
   onToggle: () -> Unit
 ) {
   val palette = LocalReelsPalette.current
+  val enabled = loopMode != PreviewLoopMode.AUTO_NEXT_1X
   val bg = when {
-    frosted && enabled -> Color(0xFF0E5A47).copy(alpha = 0.78f)
+    frosted && loopMode == PreviewLoopMode.LOOP_3X_NEXT -> Color(0xFF0E5A47).copy(alpha = 0.84f)
+    frosted && loopMode == PreviewLoopMode.LOOP_INFINITE -> Color(0xFF7A5A16).copy(alpha = 0.78f)
     frosted -> Color.Black.copy(alpha = 0.45f)
     enabled -> palette.badgeBg
     else -> palette.rowSurface
   }
   val borderColor = when {
-    frosted && enabled -> Color(0xFF80CBC4).copy(alpha = 0.75f)
+    frosted && loopMode == PreviewLoopMode.LOOP_3X_NEXT -> Color(0xFF80CBC4).copy(alpha = 0.80f)
+    frosted && loopMode == PreviewLoopMode.LOOP_INFINITE -> Color(0xFFEBD08A).copy(alpha = 0.82f)
     frosted -> Color.White.copy(alpha = 0.22f)
     enabled -> palette.emeraldAccent
     else -> palette.rowDivider
   }
   val trackBg = when {
-    enabled && frosted -> Color(0xFF80CBC4)
+    loopMode == PreviewLoopMode.LOOP_3X_NEXT && frosted -> Color(0xFF80CBC4)
+    loopMode == PreviewLoopMode.LOOP_INFINITE && frosted -> Color(0xFFEBD08A)
     enabled -> palette.emeraldAccent
     frosted -> Color.White.copy(alpha = 0.35f)
     else -> palette.rowDivider
@@ -1466,6 +1580,15 @@ private fun PreviewAutoNextChip(
     frosted -> Color.White
     enabled -> palette.emeraldAccent
     else -> palette.textSecondary
+  }
+  val labelText = when (loopMode) {
+    PreviewLoopMode.AUTO_NEXT_1X -> stringResource(R.string.reels_preview_loop_1x)
+    PreviewLoopMode.LOOP_3X_NEXT -> if (currentLoopPass in 1..3) {
+      stringResource(R.string.reels_preview_loop_3x, currentLoopPass)
+    } else {
+      stringResource(R.string.reels_preview_loop_3x_idle)
+    }
+    PreviewLoopMode.LOOP_INFINITE -> stringResource(R.string.reels_preview_loop_inf)
   }
   Surface(
     shape = RoundedCornerShape(999.dp),
@@ -1500,7 +1623,7 @@ private fun PreviewAutoNextChip(
       }
       Spacer(modifier = Modifier.width(4.dp))
       Text(
-        text = stringResource(R.string.reels_preview_auto_next),
+        text = labelText,
         color = textColor,
         fontSize = 10.5.sp,
         fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,

@@ -32,6 +32,7 @@ import okio.sink
 import okio.source
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,9 +53,16 @@ open class TranslationManagerPresenter @Inject internal constructor(
     moshi.adapter(TranslationList::class.java)
   }
 
+  internal fun translationRefreshIntervalMs(): Long {
+    val rawHours = quranSettings.translationCacheTtlHours
+    val hours = (if (rawHours > 0) rawHours else Constants.DEFAULT_TRANSLATION_CACHE_TTL_HOURS)
+      .coerceIn(Constants.MIN_API_CACHE_TTL_HOURS, Constants.MAX_TRANSLATION_CACHE_TTL_HOURS)
+    return hours * 3_600_000L
+  }
+
   fun checkForUpdates() {
     val isCacheStale = System.currentTimeMillis() -
-        quranSettings.lastUpdatedTranslationDate > Constants.MIN_TRANSLATION_REFRESH_TIME
+        quranSettings.lastUpdatedTranslationDate > translationRefreshIntervalMs()
     if (isCacheStale) {
       getTranslations(true)
         .catch { Timber.e(it) }
@@ -64,7 +72,7 @@ open class TranslationManagerPresenter @Inject internal constructor(
 
   fun getTranslations(forceDownload: Boolean): Flow<List<TranslationItem>> {
     val isCacheStale = System.currentTimeMillis() -
-        quranSettings.lastUpdatedTranslationDate > Constants.MIN_TRANSLATION_REFRESH_TIME
+        quranSettings.lastUpdatedTranslationDate > translationRefreshIntervalMs()
     val flow = if (forceDownload) {
       remoteTranslationList()
     } else {
@@ -123,18 +131,46 @@ open class TranslationManagerPresenter @Inject internal constructor(
 
   internal fun remoteTranslationList(): Flow<TranslationList> {
     return flow {
-      val endpoint = if (BuildConfig.DEBUG) WEB_SERVICE_ENDPOINT_TEST else WEB_SERVICE_ENDPOINT
-      val url = host + endpoint
-      val request: Request = Request.Builder()
-        .url(url)
-        .build()
-      val response = okHttpClient.newCall(request).execute()
-      val responseBody = response.body
-      val result = moshiTranslationListAdapter.fromJson(responseBody!!.source())
-      responseBody.close()
-      if (result != null && result.translations.isNotEmpty()) {
-        emit(result)
+      val endpoints = if (BuildConfig.DEBUG) {
+        listOf(WEB_SERVICE_ENDPOINT_TEST, WEB_SERVICE_ENDPOINT)
+      } else {
+        listOf(WEB_SERVICE_ENDPOINT)
       }
+      var lastError: IOException? = null
+      for ((index, endpoint) in endpoints.withIndex()) {
+        val url = host + endpoint
+        val request: Request = Request.Builder().url(url).build()
+        val hasFallback = index < endpoints.lastIndex
+        try {
+          okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+              val isMissingTestEndpoint = hasFallback && (response.code == 404 || response.code == 403)
+              val message = "HTTP ${response.code} fetching $endpoint"
+              if (isMissingTestEndpoint) {
+                lastError = IOException(message)
+                return@use
+              }
+              throw NonRetryableHttpException(message)
+            }
+            val responseBody = response.body
+            val result = responseBody?.source()?.let { moshiTranslationListAdapter.fromJson(it) }
+            if (result != null && result.translations.isNotEmpty()) {
+              emit(result)
+              return@flow
+            }
+            lastError = IOException("Empty translation list from $endpoint")
+            if (!hasFallback) {
+              throw lastError!!
+            }
+          }
+        } catch (nonRetryable: NonRetryableHttpException) {
+          throw nonRetryable
+        } catch (ioe: IOException) {
+          lastError = ioe
+          if (!hasFallback) throw ioe
+        }
+      }
+      throw lastError ?: IOException("Failed to fetch translation list")
     }
       .onEach { list -> writeTranslationList(list) }
       .flowOn(Dispatchers.IO)
@@ -152,6 +188,9 @@ open class TranslationManagerPresenter @Inject internal constructor(
         val sink = cacheFile.sink().buffer()
         moshiTranslationListAdapter.toJson(sink, list)
         sink.close()
+        val ttlHours = (list.cacheTtlHours ?: Constants.DEFAULT_TRANSLATION_CACHE_TTL_HOURS)
+          .coerceIn(Constants.MIN_API_CACHE_TTL_HOURS, Constants.MAX_TRANSLATION_CACHE_TTL_HOURS)
+        quranSettings.translationCacheTtlHours = ttlHours
         quranSettings.lastUpdatedTranslationDate = System.currentTimeMillis()
       }
     } catch (e: Exception) {
@@ -240,6 +279,8 @@ open class TranslationManagerPresenter @Inject internal constructor(
     }
     return Pair(0, 0)
   }
+
+  private class NonRetryableHttpException(message: String) : IOException(message)
 
   companion object {
     /*KQACR5*/

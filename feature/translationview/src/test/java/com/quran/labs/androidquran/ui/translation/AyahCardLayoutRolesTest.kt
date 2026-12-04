@@ -121,4 +121,55 @@ class AyahCardLayoutRolesTest {
     assertThat(slate.dividerColor ushr 24).isEqualTo(0xFF)
     assertThat(night.dividerColor ushr 24).isEqualTo(0xFF)
   }
+
+  @Test
+  fun popupAnchorKeepsShortVisibleAyahAtOriginalAnchor() {
+    val anchor = computeAyahPopupAnchor(
+      visibleTop = 100,
+      visibleBottom = 2100,
+      viewportWidth = 1080,
+      ayahTop = 200,
+      ayahBottom = 420,
+      anchorX = 540,
+      anchorY = 310,
+      longPressY = 380,
+      pressedOnTranslationRow = true,
+      toolbarHeightPx = 162
+    )
+    assertThat(anchor).isEqualTo(AyahPopupAnchor(x = 540, y = 310, centerOnScreen = false))
+  }
+
+  @Test
+  fun popupAnchorCentersOnScreenWhenTallTafseerExtendsOffscreen() {
+    val anchor = computeAyahPopupAnchor(
+      visibleTop = 100,
+      visibleBottom = 2100,
+      viewportWidth = 1080,
+      ayahTop = -800,
+      ayahBottom = 1900,
+      anchorX = 540,
+      anchorY = -200,
+      longPressY = 1750,
+      pressedOnTranslationRow = true,
+      toolbarHeightPx = 162
+    )
+    assertThat(anchor).isEqualTo(AyahPopupAnchor(x = 540, y = 1100, centerOnScreen = true))
+  }
+
+  @Test
+  fun popupAnchorCentersOnScreenWhenLongPressingBottomOfTallTafseerInViewport() {
+    val anchor = computeAyahPopupAnchor(
+      visibleTop = 100,
+      visibleBottom = 2100,
+      viewportWidth = 1080,
+      ayahTop = 200,
+      ayahBottom = 1800,
+      anchorX = 540,
+      anchorY = 1000,
+      longPressY = 1650,
+      pressedOnTranslationRow = true,
+      toolbarHeightPx = 162
+    )
+    assertThat(anchor).isEqualTo(AyahPopupAnchor(x = 540, y = 1100, centerOnScreen = true))
+  }
 }

@@ -1,5 +1,6 @@
 package com.hisnulmuslimdua.reels
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -70,10 +72,11 @@ class ReelsPlaybackMediaService : Service() {
     val activeSura: Int?,
     val activeAyah: Int?,
     val qariId: Int,
-    val downloadBucket: Int?
+    val downloadBucket: Int?,
+    val downloadStatus: String?
   )
 
-  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var observerJob: Job? = null
   private var mediaSession: MediaSessionCompat? = null
   private var surahNameByNumber: Map<Int, String> = emptyMap()
@@ -122,28 +125,30 @@ class ReelsPlaybackMediaService : Service() {
       })
       isActive = true
     }
+  }
 
-    val player = audioPlayer()
-    if (player != null) {
-      observerJob = serviceScope.launch {
-        player.state
-          .distinctUntilChangedBy { st ->
-            RenderKey(
-              phase = st.phase,
-              activeSura = st.activeSura,
-              activeAyah = st.activeAyah,
-              qariId = player.currentQariId(),
-              downloadBucket = st.downloadPercent?.div(10)
-            )
+  private fun ensureStateObserverStarted() {
+    if (observerJob?.isActive == true) return
+    val player = audioPlayer() ?: return
+    observerJob = serviceScope.launch {
+      player.state
+        .distinctUntilChangedBy { st ->
+          RenderKey(
+            phase = st.phase,
+            activeSura = st.activeSura,
+            activeAyah = st.activeAyah,
+            qariId = player.currentQariId(),
+            downloadBucket = st.downloadPercent?.div(10),
+            downloadStatus = st.downloadStatus
+          )
+        }
+        .collect { st ->
+          if (!st.isActive) {
+            stopForegroundAndSelf()
+          } else {
+            publishNotificationAndSession(st, startForegroundNow = false)
           }
-          .collect { st ->
-            if (!st.isActive) {
-              stopForegroundAndSelf()
-            } else {
-              publishNotificationAndSession(st, startForegroundNow = false)
-            }
-          }
-      }
+        }
     }
   }
 
@@ -152,11 +157,14 @@ class ReelsPlaybackMediaService : Service() {
     val currentState = player?.state?.value
 
     // Ensure startForeground is invoked synchronously inside onStartCommand before handling actions.
-    if (currentState != null && currentState.isActive) {
+    val promoted = if (currentState != null && currentState.isActive) {
       publishNotificationAndSession(currentState, startForegroundNow = true)
     } else {
       val fallback = buildIdleFallbackNotification()
       promoteToForeground(fallback)
+    }
+    if (!promoted) {
+      return START_NOT_STICKY
     }
 
     when (intent?.action) {
@@ -175,7 +183,17 @@ class ReelsPlaybackMediaService : Service() {
       stopForegroundAndSelf()
       return START_NOT_STICKY
     }
+    ensureStateObserverStarted()
     return START_NOT_STICKY
+  }
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val player = audioPlayer()
+    if (player?.state?.value?.phase != ReelsPlaybackPhase.PLAYING) {
+      player?.stop(notify = false)
+      stopForegroundAndSelf()
+    }
+    super.onTaskRemoved(rootIntent)
   }
 
   override fun onDestroy() {
@@ -184,16 +202,19 @@ class ReelsPlaybackMediaService : Service() {
     observerJob = null
     serviceScope.cancel()
     mediaSession?.run {
+      setCallback(null)
       isActive = false
       release()
     }
     mediaSession = null
+    cachedArtwork = null
     super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   private fun stopForegroundAndSelf() {
+    isServiceRunning = false
     mediaSession?.isActive = false
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     runCatching { NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID) }
@@ -203,8 +224,8 @@ class ReelsPlaybackMediaService : Service() {
   private fun publishNotificationAndSession(
     state: ReelsPlaybackUiState,
     startForegroundNow: Boolean
-  ) {
-    val player = audioPlayer() ?: return
+  ): Boolean {
+    val player = audioPlayer() ?: return false
     val sura = state.activeSura ?: 1
     val ayah = state.activeAyah ?: 1
     val surahName = surahNameByNumber[sura] ?: "Surah $sura"
@@ -219,22 +240,33 @@ class ReelsPlaybackMediaService : Service() {
     updateMediaSession(state, title, qariName)
     val notification = buildNotification(state, title, subtitle)
     if (startForegroundNow) {
-      promoteToForeground(notification)
-    } else {
+      return promoteToForeground(notification)
+    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    ) {
       runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
     }
+    return true
   }
 
-  private fun promoteToForeground(notification: Notification) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      ServiceCompat.startForeground(
-        this,
-        NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-      )
-    } else {
-      startForeground(NOTIFICATION_ID, notification)
+  private fun promoteToForeground(notification: Notification): Boolean {
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceCompat.startForeground(
+          this,
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      true
+    } catch (e: Exception) {
+      Timber.w(e, "Unable to promote media service to foreground")
+      isServiceRunning = false
+      stopSelf()
+      false
     }
   }
 
@@ -268,10 +300,11 @@ class ReelsPlaybackMediaService : Service() {
       PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
       PlaybackStateCompat.ACTION_STOP
 
+    val speed = if (state.phase == ReelsPlaybackPhase.PLAYING) 1.0f else 0f
     session.setPlaybackState(
       PlaybackStateCompat.Builder()
         .setActions(actions)
-        .setState(playbackCompatState, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+        .setState(playbackCompatState, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, speed)
         .build()
     )
   }

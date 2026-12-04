@@ -373,4 +373,22 @@ class ReelsWordTimingTest {
       "https://files.quran.app/hafs/databases/audio/muhammad_al_luhaidan.zip"
     )
   }
+
+  @Test
+  fun queryGaplessAyahTimings_synthesizes999RowFromSchemaV2WordsWhenMissing() {
+    val dbFile = tempFolder.newFile("yasser_missing_999.db")
+    SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+      db.execSQL("""CREATE TABLE "timings" ("sura" INTEGER, "ayah" INTEGER, "time" REAL, "words" TEXT)""")
+      db.execSQL("INSERT INTO timings VALUES (2, 285, 7155640, '27:7185269:7186600')")
+      db.execSQL("INSERT INTO timings VALUES (2, 286, 7186730, '1:7186830:7187160,49:7241289:7247380')")
+    }
+
+    val deps = (context as ReelsApplication).shareStudioDependencies
+    val rows = deps.queryGaplessAyahTimings(dbFile.absolutePath, 2)
+    assertThat(rows).containsExactly(
+      285 to 7_155_640L,
+      286 to 7_186_730L,
+      999 to 7_247_980L
+    ).inOrder()
+  }
 }

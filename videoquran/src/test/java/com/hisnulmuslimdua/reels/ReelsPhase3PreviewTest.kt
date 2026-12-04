@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
 import com.quran.labs.androidquran.ui.translation.TranslationView
 import com.quran.labs.androidquran.view.DividerView
 import com.quran.mobile.feature.sharestudio.AyahCardBitmapRenderer
@@ -31,6 +32,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -44,6 +47,13 @@ class ReelsPhase3PreviewTest {
   @Before
   fun setUp() {
     context = ApplicationProvider.getApplicationContext()
+    context.getSharedPreferences(ReelsPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .clear()
+      .commit()
+    ReelsApiCachePolicy.resetForTesting(context)
+    DynamicQariCatalog.clearMemoryCacheForTesting()
+    DynamicQariCatalog.resetFetchTimestampForTesting(context)
   }
 
   @Test
@@ -434,7 +444,7 @@ class ReelsPhase3PreviewTest {
     assertThat(sliceSeg.ayahCues.single().relativeStartMs).isEqualTo(0L)
     assertThat(sliceSeg.ayahCues.single().relativeEndMs).isEqualTo(45_500L)
 
-    val dummyUri = android.net.Uri.parse("content://com.hisnulmuslimdua.quran.fileprovider/shared/test.mp4")
+    val dummyUri = android.net.Uri.parse("content://com.quran.video.fileprovider/shared/test.mp4")
     val quickShareIntent = buildQuickShareVideoIntent(dummyUri)
     assertThat(quickShareIntent.type).isEqualTo("video/mp4")
     assertThat(quickShareIntent.hasExtra(android.content.Intent.EXTRA_TEXT)).isFalse()
@@ -1269,9 +1279,9 @@ class ReelsPhase3PreviewTest {
 
   @Test
   fun appInfoActionsBuildSupportEmailStoreAndSourceCreditsCleanly() {
-    assertThat(ReelsAppInfoActions.productionPackageId(context)).isEqualTo("com.hisnulmuslimdua.quran")
+    assertThat(ReelsAppInfoActions.productionPackageId(context)).isEqualTo("com.quran.video")
     assertThat(ReelsAppInfoActions.playStoreWebUrl(context))
-      .isEqualTo("https://play.google.com/store/apps/details?id=com.hisnulmuslimdua.quran")
+      .isEqualTo("https://play.google.com/store/apps/details?id=com.quran.video")
     assertThat(ReelsAppInfoActions.buildShareAppText(context))
       .contains("https://quran.hisnulmuslimdua.com/")
     assertThat(ReelsAppInfoActions.moreAppsMarketUrl())
@@ -1502,5 +1512,143 @@ class ReelsPhase3PreviewTest {
     assertThat(veryShortNoTrans.arabicSp).isAtLeast(40.0f)
     assertThat(longWithTrans.arabicSp).isWithin(0.05f).of(17.5f)
     assertThat(longWithTrans.translationSp).isWithin(0.05f).of(12.5f)
+  }
+
+  @Test
+  fun parseGaplessRangeCues_andComputeCbrSlicePlan_doNotTruncateLastAyahWithout999Sentinel() {
+    val rawWithout999 = listOf(285 to 7_155_640L, 286 to 7_186_730L)
+    val cues = PreviewAudioResolver.parseGaplessRangeCues(
+      rawTimings = rawWithout999,
+      startAyah = 286,
+      endAyah = 286,
+      sura = 2
+    )
+    assertThat(cues).containsExactly(
+      PreviewAyahTimingCue(ayah = 286, startMs = 7_186_730L, endMs = Long.MAX_VALUE)
+    )
+
+    val totalLen = 115_960_000L
+    val plan = PreviewAudioResolver.computeCbrSlicePlan(
+      totalContentLength = totalLen,
+      id3EndOffset = 128L,
+      bitrateKbps = 128,
+      surahTotalMs = 7_186_730L,
+      targetStartMs = cues.first().startMs,
+      targetEndMs = cues.first().endMs,
+      hasExactSurahDuration = false
+    )
+    assertThat(plan).isNotNull()
+    assertThat(plan!!.rangeStartByte).isAtLeast(128L)
+    assertThat(plan.rangeStartByte).isLessThan(totalLen - 1024L)
+    assertThat(plan.rangeEndByteInclusive).isEqualTo(totalLen - 1L)
+  }
+
+  @Test
+  fun previewAudioResolver_formatsAsciiDigitsUnderArabicLocaleAndHandlesPercentEncodedUrls() {
+    val prevLocale = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale("ar", "EG"))
+      assertThat(
+        PreviewAudioResolver.formatSurahMp3Url("https://cdn.example.com/audio%20pack/", 2)
+      ).isEqualTo("https://cdn.example.com/audio%20pack/002.mp3")
+      assertThat(
+        PreviewAudioResolver.formatSurahMp3Url("https://cdn.example.com/qdc/%d.mp3", 114)
+      ).isEqualTo("https://cdn.example.com/qdc/114.mp3")
+      assertThat(
+        PreviewAudioResolver.formatPerAyahMp3Url("https://everyayah.com/data/Alafasy%20128/", 2, 255)
+      ).isEqualTo("https://everyayah.com/data/Alafasy%20128/002255.mp3")
+    } finally {
+      Locale.setDefault(prevLocale)
+    }
+  }
+
+  @Test
+  fun forYouReelsCatalog_excludesExpiredPinnedEntry() {
+    val surahs = ReelsQuranRepository.loadSurahList(context)
+    val now = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 1, 10, 0, 0) }
+    val expiredFeed = ReelsDailyVerseFeed(
+      pinned = ReelsDailyVerseEntry(sura = 18, startAyah = 10, endAyah = 10, tag = "featured"),
+      pinnedExpiresAt = "2026-11-29",
+      previewVerses = listOf(ReelsDailyVerseEntry(sura = 94, startAyah = 5, endAyah = 6, tag = "patience")),
+      verses = listOf(ReelsDailyVerseEntry(sura = 2, startAyah = 286, endAyah = 286, tag = "dua"))
+    )
+
+    val expiredResult = ForYouReelsCatalog.buildFeed(
+      surahs = surahs,
+      dailyVerseFeed = expiredFeed,
+      topic = ForYouTopic.CURATED,
+      now = now
+    )
+    assertThat(expiredResult.none { it.sura == 18 && it.startAyah == 10 }).isTrue()
+
+    val activeFeed = expiredFeed.copy(pinnedExpiresAt = "2026-12-05")
+    val activeResult = ForYouReelsCatalog.buildFeed(
+      surahs = surahs,
+      dailyVerseFeed = activeFeed,
+      topic = ForYouTopic.CURATED,
+      now = now
+    )
+    assertThat(activeResult.first().sura).isEqualTo(18)
+    assertThat(activeResult.first().startAyah).isEqualTo(10)
+  }
+
+  @Test
+  fun silentFocusMode_persistsPreferencesAndResolvesCanvasTapsCorrectly() {
+    assertThat(ReelsPreferences.isVideoSilentFocusMode(context)).isFalse()
+    assertThat(ReelsPreferences.isVideoHifzBlurEnabled(context)).isFalse()
+
+    ReelsPreferences.setVideoSilentFocusMode(context, true)
+    ReelsPreferences.setVideoHifzBlurEnabled(context, true)
+
+    assertThat(ReelsPreferences.isVideoSilentFocusMode(context)).isTrue()
+    assertThat(ReelsPreferences.isVideoHifzBlurEnabled(context)).isTrue()
+
+    assertThat(
+      resolveSilentFocusTapAction(
+        tapX = 500f,
+        stageWidthPx = 1000f,
+        hifzBlurActive = true,
+        isHifzRevealed = false
+      )
+    ).isEqualTo(SilentFocusTapAction.REVEAL_HIFZ)
+
+    assertThat(
+      resolveSilentFocusTapAction(
+        tapX = 120f,
+        stageWidthPx = 1000f,
+        hifzBlurActive = true,
+        isHifzRevealed = true
+      )
+    ).isEqualTo(SilentFocusTapAction.PREVIOUS_AYAH)
+
+    assertThat(
+      resolveSilentFocusTapAction(
+        tapX = 640f,
+        stageWidthPx = 1000f,
+        hifzBlurActive = false,
+        isHifzRevealed = true
+      )
+    ).isEqualTo(SilentFocusTapAction.NEXT_AYAH)
+  }
+
+  @Test
+  fun videoCanvasDoubleTapZones_prevNextAndAudioPlayPauseWithoutZoom() {
+    // Left edge double-tap navigates previous in both Silent and Audio modes
+    assertThat(resolveVideoCanvasDoubleTapAction(120f, 1000f, isSilentFocusMode = false))
+      .isEqualTo(VideoCanvasDoubleTapAction.PREVIOUS_AYAH)
+    assertThat(resolveVideoCanvasDoubleTapAction(120f, 1000f, isSilentFocusMode = true))
+      .isEqualTo(VideoCanvasDoubleTapAction.PREVIOUS_AYAH)
+
+    // Right edge double-tap navigates next in both modes
+    assertThat(resolveVideoCanvasDoubleTapAction(880f, 1000f, isSilentFocusMode = false))
+      .isEqualTo(VideoCanvasDoubleTapAction.NEXT_AYAH)
+    assertThat(resolveVideoCanvasDoubleTapAction(880f, 1000f, isSilentFocusMode = true))
+      .isEqualTo(VideoCanvasDoubleTapAction.NEXT_AYAH)
+
+    // Center double-tap toggles playback in Audio mode, and does nothing in Silent mode
+    assertThat(resolveVideoCanvasDoubleTapAction(500f, 1000f, isSilentFocusMode = false))
+      .isEqualTo(VideoCanvasDoubleTapAction.TOGGLE_PLAY_PAUSE)
+    assertThat(resolveVideoCanvasDoubleTapAction(500f, 1000f, isSilentFocusMode = true))
+      .isEqualTo(VideoCanvasDoubleTapAction.NONE)
   }
 }

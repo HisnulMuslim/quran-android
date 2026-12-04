@@ -211,6 +211,24 @@
         android:excludeFromRecents="true"
         android:theme="@style/QuranDialog" />
 
+    <service
+        android:name=".push.QuranFirebaseMessagingService"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+      </intent-filter>
+    </service>
+
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_notification" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_color"
+        android:resource="@color/accent_color" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="quran_general_updates" />
+
     <!-- override WorkManager initialization -->
     <provider
         android:name="androidx.startup.InitializationProvider"
