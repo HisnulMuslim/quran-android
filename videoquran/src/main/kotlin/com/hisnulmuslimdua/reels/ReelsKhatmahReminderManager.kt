@@ -258,13 +258,18 @@ object ReelsKhatmahReminderManager {
         block.endPage
       )
     }
-    val body = context.getString(
-      R.string.reels_khatmah_notif_body,
-      block.surahSpanLabel,
-      snapshot.currentJuz,
-      snapshot.state.currentPage,
-      snapshot.totalPages
-    )
+    ReelsHasanat.load(context)
+    val body = listOfNotNull(
+      context.getString(
+        R.string.reels_khatmah_notif_body,
+        block.surahSpanLabel,
+        snapshot.currentJuz,
+        snapshot.state.currentPage,
+        snapshot.totalPages
+      ),
+      ReelsMilestones.line(snapshot),
+      ReelsMotivation.reminderLine(block, snapshot, ReelsHasanat.isShown(context))
+    ).joinToString("\n")
 
     val readIntent = buildMainActivityPendingIntent(
       context = context,

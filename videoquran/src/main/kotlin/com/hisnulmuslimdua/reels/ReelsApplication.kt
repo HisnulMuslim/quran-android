@@ -64,6 +64,7 @@ class ReelsApplication : Application(), ShareStudioHost, TranslationViewHost {
     }
     playbackScope.launch(Dispatchers.IO) {
       ReelsKhatmahStore.reloadFromPrefs(this@ReelsApplication)
+      ReelsHasanat.load(this@ReelsApplication)
       ReelsKhatmahReminderManager.ensureScheduled(this@ReelsApplication)
     }
     if (BuildConfig.DEBUG && Timber.treeCount == 0) {

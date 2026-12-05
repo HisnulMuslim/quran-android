@@ -400,6 +400,15 @@
   <string name="reels_khatmah_pace_year_daily_sub">5 pages/day</string>
   <string name="reels_khatmah_pace_target_title">Target Date</string>
   <string name="reels_khatmah_pace_target_sub">Auto-paced</string>
+  <string name="reels_khatmah_pace_two_title">2 Pages a Day</string>
+  <string name="reels_khatmah_pace_one_title">1 Page a Day</string>
+  <string name="reels_khatmah_pace_two_sub">1 page after Fajr &amp; Dhuhr · ~10 months</string>
+  <string name="reels_khatmah_pace_one_sub">1 page after Fajr · ~20 months</string>
+  <string name="reels_khatmah_pace_gentle_daily_sub_two">Gentle start · ~10 months</string>
+  <string name="reels_khatmah_pace_gentle_daily_sub_one">Gentle start · ~20 months</string>
+  <string name="reels_khatmah_read_after">Read After</string>
+  <string name="reels_khatmah_set_time">Set Time</string>
+  <string name="reels_khatmah_daily_reminder_time">Daily Reminder</string>
   <string name="reels_khatmah_est_finish_fmt">Est. %1$s</string>
   <string name="reels_khatmah_target_date_label">Target Finish Date</string>
   <string name="reels_khatmah_pick_date">Pick Date</string>

@@ -39,8 +39,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
@@ -535,8 +537,37 @@ fun KhatmahHomeCard(
             }
           }
         }
+
+        KhatmahMotivationLines(snapshot = snapshot, palette = palette)
       }
     }
+  }
+}
+
+/** The next landmark and one line of plan math (Tirmidhi / Bukhari references included). */
+@Composable
+private fun KhatmahMotivationLines(snapshot: KhatmahDaySnapshot, palette: ReelsUiPalette) {
+  val context = LocalContext.current
+  if (snapshot.state.isPaused || snapshot.state.justCompletedKhatmah) return
+  val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+  val milestone = remember(snapshot) { ReelsMilestones.line(snapshot) }
+  val line = remember(snapshot, hour) { ReelsMotivation.line(snapshot, ReelsHasanat.isShown(context)) }
+  Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    if (milestone != null) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(
+          imageVector = Icons.Filled.Flag,
+          contentDescription = null,
+          tint = reelsGoldText(palette),
+          modifier = Modifier.size(13.dp)
+        )
+        Text(text = milestone, color = reelsGoldText(palette), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+      }
+    }
+    if (line != null) {
+      Text(text = line, color = palette.textSecondary, fontSize = 11.5.sp, lineHeight = 15.sp)
+    }
+    ReelsCommunityLine(palette = palette)
   }
 }
 
@@ -973,6 +1004,35 @@ fun ReelsKhatmahSheet(
               onSelectStyle = { draftStyle = it }
             )
 
+            if (draftStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+              DailyAnchorSection(state = planState, palette = palette, onChanged = { revision++ })
+            }
+
+            val draftPaceLine = remember(draftPace, draftStyle, draftStartPage, draftTargetEndDateKey) {
+              val todayKey = ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance())
+              val (pages, _) = ReelsKhatmahPlanEngine.resolveDailyQuota(
+                dayStartPage = draftStartPage,
+                pace = draftPace,
+                referenceDateKey = todayKey,
+                targetEndDateKey = draftTargetEndDateKey
+              )
+              val finish = if (draftPace == KhatmahPace.TARGET_DATE) {
+                ReelsHijriCalendar.formatTentativeFinishLabel(draftTargetEndDateKey)
+              } else {
+                ""
+              }
+              ReelsMotivation.paceLine(draftPace, draftStyle, pages, finish)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = reelsGoldText(palette),
+                modifier = Modifier.size(14.dp)
+              )
+              Text(text = draftPaceLine, color = reelsGoldText(palette), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+
             StartingPageCard(
               page = draftStartPage,
               surahName = surahNameForPage(draftStartPage),
@@ -1202,6 +1262,8 @@ fun ReelsKhatmahSheet(
           KhatmahPace.MONTHLY_30 -> stringResource(R.string.reels_khatmah_pace_monthly_title)
           KhatmahPace.STEADY_60 -> stringResource(R.string.reels_khatmah_pace_steady_title)
           KhatmahPace.YEAR_ROUND_120 -> stringResource(R.string.reels_khatmah_pace_year_title)
+          KhatmahPace.TWO_PAGES_DAILY -> stringResource(R.string.reels_khatmah_pace_two_title)
+          KhatmahPace.ONE_PAGE_DAILY -> stringResource(R.string.reels_khatmah_pace_one_title)
           KhatmahPace.TARGET_DATE -> stringResource(R.string.reels_khatmah_pace_target_title)
         }
         val heroStyleLabel = when (planState.scheduleStyle) {
@@ -1654,6 +1716,10 @@ fun ReelsKhatmahSheet(
           }
         )
 
+        if (planState.scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+          DailyAnchorSection(state = planState, palette = palette, onChanged = { revision++ })
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1951,6 +2017,8 @@ private fun PaceSelectorSection(
                 KhatmahPace.MONTHLY_30 -> R.string.reels_khatmah_pace_monthly_title
                 KhatmahPace.STEADY_60 -> R.string.reels_khatmah_pace_steady_title
                 KhatmahPace.YEAR_ROUND_120 -> R.string.reels_khatmah_pace_year_title
+                KhatmahPace.TWO_PAGES_DAILY -> R.string.reels_khatmah_pace_two_title
+                KhatmahPace.ONE_PAGE_DAILY -> R.string.reels_khatmah_pace_one_title
                 KhatmahPace.TARGET_DATE -> R.string.reels_khatmah_pace_target_title
               }
               val subRes = when (pace) {
@@ -1968,6 +2036,16 @@ private fun PaceSelectorSection(
                   R.string.reels_khatmah_pace_year_daily_sub
                 } else {
                   R.string.reels_khatmah_pace_year_sub
+                }
+                KhatmahPace.TWO_PAGES_DAILY -> if (scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+                  R.string.reels_khatmah_pace_gentle_daily_sub_two
+                } else {
+                  R.string.reels_khatmah_pace_two_sub
+                }
+                KhatmahPace.ONE_PAGE_DAILY -> if (scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
+                  R.string.reels_khatmah_pace_gentle_daily_sub_one
+                } else {
+                  R.string.reels_khatmah_pace_one_sub
                 }
                 KhatmahPace.TARGET_DATE -> R.string.reels_khatmah_pace_target_sub
               }
@@ -3107,6 +3185,8 @@ private fun KhatmahPlansTabContent(
           KhatmahPace.MONTHLY_30 -> stringResource(R.string.reels_khatmah_pace_monthly_title)
           KhatmahPace.STEADY_60 -> stringResource(R.string.reels_khatmah_pace_steady_title)
           KhatmahPace.YEAR_ROUND_120 -> stringResource(R.string.reels_khatmah_pace_year_title)
+          KhatmahPace.TWO_PAGES_DAILY -> stringResource(R.string.reels_khatmah_pace_two_title)
+          KhatmahPace.ONE_PAGE_DAILY -> stringResource(R.string.reels_khatmah_pace_one_title)
           KhatmahPace.TARGET_DATE -> stringResource(R.string.reels_khatmah_pace_target_title)
         }
         val styleLabel = when (plan.scheduleStyle) {
@@ -3286,5 +3366,106 @@ private fun KhatmahPlansTabContent(
         modifier = Modifier.padding(vertical = 12.dp)
       )
     }
+  }
+}
+
+/** "Read After": the single daily block follows a Salah (after its Iqamah) or a set time. */
+@Composable
+private fun DailyAnchorSection(
+  state: KhatmahPlanState,
+  palette: ReelsUiPalette,
+  onChanged: () -> Unit
+) {
+  val context = LocalContext.current
+  var showTimePicker by remember { mutableStateOf(false) }
+  val options: List<PrayerSlot?> = PrayerSlot.entries + listOf(null)
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = stringResource(R.string.reels_khatmah_read_after),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+      border = BorderStroke(0.8.dp, palette.cardStroke)
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.chunked(3).forEach { row ->
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            row.forEach { slot ->
+              val selected = state.dailyAnchor == slot
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) palette.accentFill else Color.Transparent,
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    ReelsKhatmahStore.updateDailyAnchor(context, slot)
+                    onChanged()
+                  }
+              ) {
+                Text(
+                  text = if (slot == null) stringResource(R.string.reels_khatmah_set_time) else khatmahSlotLabel(context, slot),
+                  color = if (selected) palette.onAccentFill else palette.textPrimary,
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center,
+                  maxLines = 1,
+                  modifier = Modifier.padding(vertical = 9.dp)
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+    if (state.dailyAnchor == null) {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .clickable { showTimePicker = true }
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_daily_reminder_time),
+            color = palette.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+          )
+          Text(
+            text = ReelsPrayerTimeCalculator.formatMinutes12h(state.dailyReminderHour * 60 + state.dailyReminderMinute),
+            color = palette.emeraldAccent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
+    }
+  }
+  if (showTimePicker) {
+    ReelsTimePickerDialog(
+      title = stringResource(R.string.reels_khatmah_daily_reminder_time),
+      initialHour = state.dailyReminderHour,
+      initialMinute = state.dailyReminderMinute,
+      palette = palette,
+      onDismiss = { showTimePicker = false },
+      onSet = { hour, minute ->
+        ReelsKhatmahStore.updateDailyReminderTime(context, hour, minute)
+        showTimePicker = false
+        onChanged()
+      }
+    )
   }
 }
