@@ -295,6 +295,9 @@ data class KhatmahBlock(
 ) {
   val pageCount: Int get() = (endPage - startPage + 1).coerceAtLeast(1)
   val remainingPageCount: Int get() = if (isCompleted) 0 else (endPage - resumePage + 1).coerceAtLeast(1)
+  /** Ticking this block reaches page 604 and completes the Khatmah. */
+  val finishesKhatmah: Boolean get() = endPage >= ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES
+  fun containsPage(page: Int): Boolean = page in startPage..endPage
 }
 
 data class SavedKhatmahPlan(
@@ -638,6 +641,26 @@ object ReelsKhatmahPlanEngine {
         completedBlockTimestamps = updatedTimestamps
       ) to false
     }
+  }
+
+  /**
+   * Un-ticks a block of today: it and every later block become pending again and the plan resumes
+   * at the block's first page. Earlier blocks stay done.
+   */
+  fun reopenBlock(
+    previous: KhatmahPlanState,
+    startPage: Int,
+    slotIndex: Int,
+    todayDateKey: String
+  ): KhatmahPlanState {
+    if (!previous.isActive || previous.isPaused) return previous
+    val normalized = normalizeForDate(previous, todayDateKey)
+    if (normalized.justCompletedKhatmah) return normalized
+    return normalized.copy(
+      currentPage = startPage.coerceIn(1, TOTAL_MUSHAF_PAGES),
+      dayCompletedAll = false,
+      completedBlockTimestamps = normalized.completedBlockTimestamps.filterKeys { it < slotIndex }
+    )
   }
 
   /**
@@ -1241,6 +1264,35 @@ object ReelsKhatmahStore {
     return next to completedAll
   }
 
+  /** Un-ticks [block]: it and later blocks of today become pending again. */
+  fun markBlockNotDone(
+    context: Context,
+    block: KhatmahBlock,
+    now: Calendar = Calendar.getInstance()
+  ): KhatmahPlanState {
+    val next = ReelsKhatmahPlanEngine.reopenBlock(
+      previous = getState(context),
+      startPage = block.startPage,
+      slotIndex = block.slotIndex,
+      todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now)
+    )
+    saveState(context, next)
+    ReelsKhatmahReminderManager.ensureScheduled(context, now)
+    return next
+  }
+
+  /** Undo: puts the plan back exactly as it was, including a Khatmah count raised by mistake. */
+  fun restoreState(
+    context: Context,
+    state: KhatmahPlanState,
+    now: Calendar = Calendar.getInstance()
+  ) {
+    // The user switched plans in the meantime: leave the other plan alone.
+    if (getState(context).planId != state.planId) return
+    saveState(context, state)
+    ReelsKhatmahReminderManager.ensureScheduled(context, now)
+  }
+
   fun recordReaderPagePassed(
     context: Context,
     completedPage: Int,
@@ -1321,7 +1373,10 @@ object ReelsKhatmahStore {
       salahBufferMinutes = (salahBufferMinutes ?: cur.salahBufferMinutes).coerceIn(0, 45)
     )
     saveState(context, next)
+    // One prayer setting feeds everything: reminders and Before Sleep (rescheduled here) and both
+    // widgets, whichever screen changed it.
     ReelsKhatmahReminderManager.ensureScheduled(context)
+    ReelsTodayWidget.requestUpdate(context)
     return next
   }
 

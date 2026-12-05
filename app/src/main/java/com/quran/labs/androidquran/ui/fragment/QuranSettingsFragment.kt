@@ -17,6 +17,7 @@ import com.quran.labs.androidquran.ui.QuranActivity
 import com.quran.labs.androidquran.ui.TranslationManagerActivity
 import com.quran.mobile.di.ExtraPreferencesProvider
 import com.quran.mobile.feature.downloadmanager.AudioManagerActivity
+import com.quran.mobile.feature.sharestudio.GeneratedVideosActivity
 import javax.inject.Inject
 
 class QuranSettingsFragment : PreferenceFragmentCompat(),
@@ -110,6 +111,10 @@ class QuranSettingsFragment : PreferenceFragmentCompat(),
     if ("key_prefs_advanced" == key) {
       val intent = Intent(activity, QuranAdvancedPreferenceActivity::class.java)
       startActivity(intent)
+      return true
+    } else if ("key_prefs_my_videos" == key) {
+      // Same gallery as the Share Studio's video button (iOS: Settings → My Videos).
+      startActivity(GeneratedVideosActivity.createIntent(requireContext()))
       return true
     } else if (Constants.PREF_PAGE_TYPE == key) {
       val intent = Intent(activity, PageSelectActivity::class.java)

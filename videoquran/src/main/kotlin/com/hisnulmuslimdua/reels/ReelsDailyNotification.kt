@@ -373,6 +373,11 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
     val appContext = context.applicationContext
     val action = intent?.action ?: return
 
+    if (action == ReelsNightReminder.RECEIVER_ACTION) {
+      ReelsNightReminder.onAlarm(appContext, intent.getStringExtra(ReelsNightReminder.EXTRA_NIGHT_KEY))
+      return
+    }
+
     if (action == ReelsKhatmahReminderManager.RECEIVER_ACTION_KHATMAH_REMINDER) {
       val expectedSlotIndex = intent.getIntExtra(ReelsKhatmahReminderManager.EXTRA_SLOT_INDEX, -1)
       val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager

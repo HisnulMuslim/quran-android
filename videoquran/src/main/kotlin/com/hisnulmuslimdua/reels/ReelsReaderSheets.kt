@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -653,6 +655,10 @@ private fun SettingsTabStrip(
 @Composable
 fun DisplaySettingsSheet(
   openedFromHome: Boolean = false,
+  /** Opens the Before Sleep schedule & reminder sheet. */
+  onOpenNightCustomize: () -> Unit = {},
+  /** Opens today's prayer times (with the reading after each Salah). */
+  onOpenPrayerTimes: () -> Unit = {},
   onStyleChanged: () -> Unit,
   onContentModeChanged: () -> Unit = onStyleChanged,
   onDailyNotificationChanged: () -> Unit = {},
@@ -1208,6 +1214,16 @@ fun DisplaySettingsSheet(
 
               renderDailyReminderCard()
 
+              NightRecitationSettingsRow(
+                palette = palette,
+                onChanged = onDailyNotificationChanged,
+                onOpenSchedule = onOpenNightCustomize
+              )
+
+              PrayerTimesSettingsRow(palette = palette, onClick = onOpenPrayerTimes)
+
+              TodayWidgetSettingsRow(palette = palette)
+
               HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
 
               Text(
@@ -1371,6 +1387,229 @@ fun DisplaySettingsSheet(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NightRecitationSettingsRow(
+  palette: ReelsUiPalette,
+  onChanged: () -> Unit,
+  onOpenSchedule: () -> Unit
+) {
+  val context = LocalContext.current
+  var enabled by remember { mutableStateOf(ReelsNightRecitation.isEnabled(context)) }
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surfaceElevated,
+    border = BorderStroke(1.dp, if (enabled) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        Icons.Filled.Bedtime,
+        contentDescription = null,
+        tint = if (enabled) palette.iconNeutral else palette.textSecondary,
+        modifier = Modifier.size(20.dp)
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.reels_night_settings_title),
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = stringResource(R.string.reels_night_settings_subtitle_fmt, ReelsNightRecitation.scheduleSummary(context)),
+          fontSize = 11.5.sp,
+          lineHeight = 15.sp,
+          color = palette.textSecondary
+        )
+        if (enabled) {
+          Text(
+            text = stringResource(R.string.reels_night_settings_schedule_link),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.emeraldAccent,
+            modifier = Modifier
+              .padding(top = 4.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .clickable(onClick = onOpenSchedule)
+              .padding(vertical = 2.dp)
+          )
+        }
+      }
+      Switch(
+        checked = enabled,
+        onCheckedChange = { next ->
+          enabled = next
+          ReelsNightRecitation.setEnabled(context, next)
+          onChanged()
+        },
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = palette.onAccentFill,
+          checkedTrackColor = palette.accentFill,
+          checkedBorderColor = palette.activeBorder,
+          uncheckedThumbColor = palette.textSecondary,
+          uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+          uncheckedBorderColor = palette.cardStroke
+        )
+      )
+    }
+  }
+}
+
+/** "Prayer Times": opens today's times with the reading after each Salah. */
+@Composable
+private fun PrayerTimesSettingsRow(palette: ReelsUiPalette, onClick: () -> Unit) {
+  val context = LocalContext.current
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surfaceElevated,
+    border = BorderStroke(1.dp, palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(Icons.Filled.Schedule, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.reels_prayer_settings_title),
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = stringResource(R.string.reels_prayer_settings_desc) + " · " + ReelsHijriAdjustment.todayLabel(context),
+          fontSize = 11.5.sp,
+          lineHeight = 15.sp,
+          color = palette.textSecondary
+        )
+      }
+      Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
+    }
+  }
+}
+
+/**
+ * "Add a widget": the Today or Prayer Times widget, placed by the launcher (it shows its own
+ * confirmation), and the Hijri date adjustment the Prayer Times widget shows.
+ */
+@Composable
+private fun TodayWidgetSettingsRow(palette: ReelsUiPalette) {
+  val context = LocalContext.current
+  var hijriOffset by remember { mutableIntStateOf(ReelsHijriAdjustment.get(context)) }
+  val pin: (() -> Boolean) -> Unit = { request ->
+    if (!request()) Toast.makeText(context, R.string.reels_widget_pin_manual, Toast.LENGTH_LONG).show()
+  }
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surfaceElevated,
+    border = BorderStroke(1.dp, palette.cardStroke),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Filled.Widgets, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_widget_settings_title),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = stringResource(R.string.reels_widget_settings_desc),
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            color = palette.textSecondary
+          )
+        }
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        WidgetPinChip(stringResource(R.string.reels_widget_add_today), palette, Modifier.weight(1f)) {
+          pin { ReelsTodayWidget.requestPin(context) }
+        }
+        WidgetPinChip(stringResource(R.string.reels_widget_add_prayer), palette, Modifier.weight(1f)) {
+          pin { ReelsPrayerTimesWidget.requestPin(context) }
+        }
+      }
+      HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = palette.cardStroke)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_hijri_adjust_title),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = ReelsHijriAdjustment.todayLabel(context) +
+              if (hijriOffset != 0) "  (" + (if (hijriOffset > 0) "+" else "−") + kotlin.math.abs(hijriOffset) + ")" else "",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.emeraldAccent
+          )
+          Text(
+            text = stringResource(R.string.reels_hijri_adjust_desc),
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            color = palette.textSecondary
+          )
+        }
+        IconButton(
+          onClick = {
+            hijriOffset = (hijriOffset - 1).coerceIn(ReelsHijriAdjustment.RANGE)
+            ReelsHijriAdjustment.set(context, hijriOffset)
+          },
+          enabled = hijriOffset > ReelsHijriAdjustment.RANGE.first
+        ) {
+          Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.reels_hijri_adjust_earlier), tint = palette.textPrimary)
+        }
+        IconButton(
+          onClick = {
+            hijriOffset = (hijriOffset + 1).coerceIn(ReelsHijriAdjustment.RANGE)
+            ReelsHijriAdjustment.set(context, hijriOffset)
+          },
+          enabled = hijriOffset < ReelsHijriAdjustment.RANGE.last
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.reels_hijri_adjust_later), tint = palette.textPrimary)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun WidgetPinChip(label: String, palette: ReelsUiPalette, modifier: Modifier, onClick: () -> Unit) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.emeraldAccent.copy(alpha = 0.14f),
+    border = BorderStroke(1.dp, palette.emeraldAccent.copy(alpha = 0.45f)),
+    modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier.padding(vertical = 9.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(Icons.Filled.Add, contentDescription = null, tint = palette.emeraldAccent, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(4.dp))
+      Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldAccent)
+    }
+  }
+}
+
 @Composable
 private fun DailyNotificationSettingsCard(
   enabled: Boolean,
@@ -1542,81 +1781,104 @@ private fun DailyNotificationSettingsCard(
   }
 
   if (showTimePicker) {
-    val pickerState = rememberTimePickerState(
+    ReelsTimePickerDialog(
+      title = stringResource(R.string.reels_daily_notif_picker_title),
       initialHour = selectedHour,
       initialMinute = selectedMinute,
-      is24Hour = DateFormat.is24HourFormat(context)
+      palette = palette,
+      onDismiss = { showTimePicker = false },
+      onSet = { hour, minute ->
+        showTimePicker = false
+        onSelectTime(hour, minute)
+      }
     )
-    Dialog(onDismissRequest = { showTimePicker = false }) {
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = palette.surfaceElevated,
-        border = BorderStroke(1.dp, palette.cardStroke)
+  }
+}
+
+/** The app's time picker dialog (Daily Verse reminder, Before Sleep start time). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReelsTimePickerDialog(
+  title: String,
+  initialHour: Int,
+  initialMinute: Int,
+  palette: ReelsUiPalette,
+  onDismiss: () -> Unit,
+  onSet: (hour: Int, minute: Int) -> Unit
+) {
+  val context = LocalContext.current
+  val selectedOnAccent = palette.onAccentFill
+  val pickerState = rememberTimePickerState(
+    initialHour = initialHour,
+    initialMinute = initialMinute,
+    is24Hour = DateFormat.is24HourFormat(context)
+  )
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(22.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(14.dp)
+        Text(
+          text = title,
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary,
+          modifier = Modifier.fillMaxWidth()
+        )
+        TimePicker(
+          state = pickerState,
+          colors = TimePickerDefaults.colors(
+            clockDialColor = palette.cardSurface,
+            clockDialSelectedContentColor = selectedOnAccent,
+            clockDialUnselectedContentColor = palette.textPrimary,
+            selectorColor = palette.accentFill,
+            containerColor = palette.surfaceElevated,
+            periodSelectorBorderColor = palette.cardStroke,
+            periodSelectorSelectedContainerColor = palette.accentFill,
+            periodSelectorUnselectedContainerColor = palette.cardSurface,
+            periodSelectorSelectedContentColor = selectedOnAccent,
+            periodSelectorUnselectedContentColor = palette.textSecondary,
+            timeSelectorSelectedContainerColor = palette.accentFill.copy(
+              alpha = if (palette.isDark) 0.45f else 0.16f
+            ),
+            timeSelectorUnselectedContainerColor = palette.cardSurface,
+            timeSelectorSelectedContentColor = palette.textPrimary,
+            timeSelectorUnselectedContentColor = palette.textSecondary
+          )
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = stringResource(R.string.reels_daily_notif_picker_title),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary,
-            modifier = Modifier.fillMaxWidth()
-          )
-          TimePicker(
-            state = pickerState,
-            colors = TimePickerDefaults.colors(
-              clockDialColor = palette.cardSurface,
-              clockDialSelectedContentColor = selectedOnAccent,
-              clockDialUnselectedContentColor = palette.textPrimary,
-              selectorColor = palette.accentFill,
-              containerColor = palette.surfaceElevated,
-              periodSelectorBorderColor = palette.cardStroke,
-              periodSelectorSelectedContainerColor = palette.accentFill,
-              periodSelectorUnselectedContainerColor = palette.cardSurface,
-              periodSelectorSelectedContentColor = selectedOnAccent,
-              periodSelectorUnselectedContentColor = palette.textSecondary,
-              timeSelectorSelectedContainerColor = palette.accentFill.copy(
-                alpha = if (palette.isDark) 0.45f else 0.16f
-              ),
-              timeSelectorUnselectedContainerColor = palette.cardSurface,
-              timeSelectorSelectedContentColor = palette.textPrimary,
-              timeSelectorUnselectedContentColor = palette.textSecondary
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = stringResource(R.string.reels_preview_cancel),
+              color = palette.textSecondary,
+              fontWeight = FontWeight.Medium
             )
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+          }
+          Spacer(modifier = Modifier.width(6.dp))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.accentFill,
+            modifier = Modifier.clickable { onSet(pickerState.hour, pickerState.minute) }
           ) {
-            TextButton(onClick = { showTimePicker = false }) {
-              Text(
-                text = stringResource(R.string.reels_preview_cancel),
-                color = palette.textSecondary,
-                fontWeight = FontWeight.Medium
-              )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = palette.accentFill,
-              modifier = Modifier.clickable {
-                showTimePicker = false
-                onSelectTime(pickerState.hour, pickerState.minute)
-              }
-            ) {
-              Text(
-                text = stringResource(R.string.reels_daily_notif_picker_set),
-                color = selectedOnAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-              )
-            }
+            Text(
+              text = stringResource(R.string.reels_daily_notif_picker_set),
+              color = selectedOnAccent,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
           }
         }
       }

@@ -471,6 +471,8 @@
   <string name="prefs_language_summary">ಆದ್ಯತೆಯ ಅಪ್ಲಿಕೇಶನ್ ಭಾಷೆ</string>-->
 
   <string name="prefs_category_sharing">ಆಯತ್ ಹಂಚಿಕೊಳ್ಳುವ ಆದ್ಯತೆಗಳು</string>
+  <string name="prefs_my_videos_title">ನನ್ನ ವೀಡಿಯೊಗಳು</string>
+  <string name="prefs_my_videos_summary">ಶೇರ್ ಸ್ಟುಡಿಯೋದಲ್ಲಿ ನೀವು ರಚಿಸಿದ ವೀಡಿಯೊಗಳು</string>
   <string name="prefs_include_translation_title">ಅನುವಾದವನ್ನು ಸೇರಿಸಿ</string>
   <string name="prefs_include_translation_summary">ಹಂಚಿಕೊಳ್ಳುವಾಗ ಅಥವಾ ನಕಲಿಸುವಾಗ ಅನುವಾದವನ್ನು ಸೇರಿಸಿ</string>
   <string name="prefs_include_inline_ayah_numbers_title">ಆಯತ್ ಸಂಖ್ಯೆಗಳನ್ನು ಸೇರಿಸಿ</string>

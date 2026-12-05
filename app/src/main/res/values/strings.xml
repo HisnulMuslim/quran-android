@@ -498,6 +498,8 @@
   <string name="prefs_language_summary" translatable="false">Preferred application language</string>
 
   <string name="prefs_category_sharing">Sharing Preferences</string>
+  <string name="prefs_my_videos_title">My Videos</string>
+  <string name="prefs_my_videos_summary">Videos you created in the Share Studio</string>
   <string name="prefs_include_translation_title">Include translation</string>
   <string name="prefs_include_translation_summary">Translations are included in the shared or copied text</string>
   <string name="prefs_include_inline_ayah_numbers_title">Include Ayah number</string>

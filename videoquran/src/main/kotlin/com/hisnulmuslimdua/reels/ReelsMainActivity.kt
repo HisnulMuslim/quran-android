@@ -2,6 +2,8 @@ package com.hisnulmuslimdua.reels
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContextWrapper
+import android.os.SystemClock
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -123,6 +125,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -244,6 +250,12 @@ class ReelsMainActivity : AppCompatActivity() {
     super.onPause()
   }
 
+  override fun onStop() {
+    super.onStop()
+    // Leaving the app: the widget shows the latest page, plan ticks and Before Sleep state.
+    ReelsTodayWidget.requestUpdate(this)
+  }
+
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
       onPreviewVolumeUpAction?.invoke()
@@ -296,15 +308,19 @@ class ReelsMainActivity : AppCompatActivity() {
     }
 
     setContent {
-      ReelsAppRoot(
-        pendingNotificationRequest = pendingNotificationState.value,
-        openActivePlaybackTrigger = openActivePlaybackTrigger.intValue,
-        onConsumeNotificationRequest = {
-          pendingNotificationState.value = null
-          clearNotificationExtras(intent)
-        },
-        onSystemBarStylesRequested = ::applySystemBarStyles
-      )
+      Box(modifier = Modifier.fillMaxSize()) {
+        ReelsAppRoot(
+          pendingNotificationRequest = pendingNotificationState.value,
+          openActivePlaybackTrigger = openActivePlaybackTrigger.intValue,
+          onConsumeNotificationRequest = {
+            pendingNotificationState.value = null
+            clearNotificationExtras(intent)
+          },
+          onSystemBarStylesRequested = ::applySystemBarStyles
+        )
+        // Drawn last: reading-plan "… · Undo" over the reader and full-screen sheets.
+        ReelsUndoBarHost()
+      }
     }
   }
 
@@ -359,6 +375,7 @@ private fun ReelsAppRoot(
   var showAudioManagerSheet by remember { mutableStateOf(false) }
   var showReadingJournalSheet by rememberSaveable { mutableStateOf(false) }
   var showKhatmahSheet by rememberSaveable { mutableStateOf(false) }
+  var showPrayerTimesSheet by rememberSaveable { mutableStateOf(false) }
   var showSavedTagsScreen by rememberSaveable { mutableStateOf(false) }
   var tagPickerFromHomeItem by remember { mutableStateOf<ReelsSavedAyah?>(null) }
   val bookmarksSnapshot by ReelsBookmarksStore.observe(context).collectAsState()
@@ -411,6 +428,111 @@ private fun ReelsAppRoot(
       pendingAutoPlayVideoEndAyah = if (endBounds.endingSura == startSura) endBounds.endingAyah else -1
     } else {
       isReaderVideoMode = false
+    }
+  }
+
+  // Before Sleep recitations: a fixed-order playlist played item by item in Video Mode.
+  var nightPlaylist by remember { mutableStateOf<List<NightPlaylistStep>>(emptyList()) }
+  var nightPlaylistIndex by remember { mutableIntStateOf(-1) }
+  var nightPlaylistKey by remember { mutableStateOf<String?>(null) }
+  var nightSavedLastRead by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+  var nightRevision by remember { mutableIntStateOf(0) }
+  var showNightCustomizeSheet by remember { mutableStateOf(false) }
+  // Between rounds of the Quls: when the next round starts (shown with a countdown), and its job.
+  var nightPauseEndsAt by remember { mutableStateOf<Long?>(null) }
+  var nightPauseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+  var showNightComplete by remember { mutableStateOf(false) }
+
+  val endNightPlaylist: (Boolean) -> Unit = { restoreLastRead ->
+    nightPauseJob?.cancel()
+    nightPauseJob = null
+    nightPauseEndsAt = null
+    if (nightPlaylistIndex >= 0) {
+      val saved = nightSavedLastRead
+      if (restoreLastRead && saved != null) {
+        ReelsPreferences.saveLastRead(context, saved.first, saved.second)
+      }
+      nightPlaylist = emptyList()
+      nightPlaylistIndex = -1
+      nightPlaylistKey = null
+      nightSavedLastRead = null
+    }
+  }
+
+  val playNightStep: (Int) -> Unit = { index ->
+    val step = nightPlaylist.getOrNull(index)
+    if (step != null) {
+      nightPlaylistIndex = index
+      selectedHomeTab = ReelsHomeTab.QURAN
+      openReaderAt(step.segment.sura, step.segment.startAyah)
+      isReaderVideoMode = true
+      pendingAutoPlayVideoSura = step.segment.sura
+      pendingAutoPlayVideoAyah = step.segment.startAyah
+      pendingAutoPlayVideoEndAyah = step.segment.endAyah
+    }
+  }
+
+  val startNightRecitation: () -> Unit = {
+    val playlist = ReelsNightRecitation.buildPlaylist(ReelsNightRecitation.getSelectedItems(context))
+    if (playlist.isNotEmpty()) {
+      val alreadyActive = nightPlaylistIndex >= 0
+      nightSavedLastRead = if (alreadyActive) nightSavedLastRead else ReelsPreferences.getLastRead(context)
+      nightPlaylistKey = ReelsNightRecitation.currentNightKey(context)
+      nightPlaylist = playlist
+      app.reelsAudioPlayer.stop(notify = false)
+      playNightStep(0)
+    }
+  }
+
+  // The last recitation ended: mark the night, then a quiet completion card (Done closes the reader).
+  val finishNightRecitation: () -> Unit = {
+    nightPlaylistKey?.let { ReelsNightRecitation.markCompleted(context, it) }
+    nightRevision++
+    endNightPlaylist(true)
+    app.reelsAudioPlayer.stop(notify = false)
+    showNightComplete = true
+  }
+
+  // Jump to a step now (Next / Previous / Continue), cancelling any pause between Quls rounds.
+  val goToNightStep: (Int) -> Unit = { index ->
+    nightPauseJob?.cancel()
+    nightPauseJob = null
+    nightPauseEndsAt = null
+    if (index >= nightPlaylist.size) {
+      finishNightRecitation()
+    } else {
+      app.reelsAudioPlayer.stop(notify = false)
+      playNightStep(index.coerceAtLeast(0))
+    }
+  }
+
+  val onVideoRangeCompleted: (Int, Int, Int) -> Unit = { sura, startAyah, endAyah ->
+    val current = nightPlaylist.getOrNull(nightPlaylistIndex)?.segment
+    if (current != null) {
+      // Also a range restarted from an ayah inside the step (Next / Previous within it).
+      if (current.sura == sura && current.endAyah == endAyah && startAyah in current.startAyah..current.endAyah) {
+        val nextIndex = nightPlaylistIndex + 1
+        val next = nightPlaylist.getOrNull(nextIndex)
+        if (next == null) {
+          finishNightRecitation()
+        } else if (next.pauseBeforeMs > 0L) {
+          nightPauseEndsAt = System.currentTimeMillis() + next.pauseBeforeMs
+          nightPauseJob?.cancel()
+          nightPauseJob = rootScope.launch {
+            delay(next.pauseBeforeMs)
+            nightPauseEndsAt = null
+            nightPauseJob = null
+            if (nightPlaylistIndex == nextIndex - 1 && isReaderVideoMode) {
+              playNightStep(nextIndex)
+            }
+          }
+        } else {
+          playNightStep(nextIndex)
+        }
+      } else {
+        // The user started something else in Video Mode; stop following the playlist.
+        endNightPlaylist(false)
+      }
     }
   }
 
@@ -517,6 +639,18 @@ private fun ReelsAppRoot(
   LaunchedEffect(pendingNotificationRequest, surahs) {
     val req = pendingNotificationRequest ?: return@LaunchedEffect
     onConsumeNotificationRequest()
+    // A notification or widget tap is a fresh start: don't leave an old sheet over the destination.
+    showJumpDialog = false
+    showSurahPicker = false
+    showTranslationsSheet = false
+    showDisplaySheet = false
+    showAudioManagerSheet = false
+    showReadingJournalSheet = false
+    showKhatmahSheet = false
+    showPrayerTimesSheet = false
+    showNightCustomizeSheet = false
+    showSavedTagsScreen = false
+    tagPickerFromHomeItem = null
     ReelsAnalytics.logNotificationOpened(context, req.action)
     when (req.action) {
       ReelsDailyNotificationManager.ACTION_SHARE_VIDEO,
@@ -570,6 +704,18 @@ private fun ReelsAppRoot(
         isReaderVideoMode = false
         openReaderAt(req.sura, req.startAyah)
       }
+      ReelsNightReminder.ACTION_NIGHT_RECITE -> {
+        selectedHomeTab = ReelsHomeTab.QURAN
+        startNightRecitation()
+      }
+      ReelsTodayWidget.ACTION_OPEN_PLAN -> {
+        selectedHomeTab = ReelsHomeTab.QURAN
+        showKhatmahSheet = true
+      }
+      ReelsTodayWidget.ACTION_OPEN_PRAYER_TIMES -> {
+        selectedHomeTab = ReelsHomeTab.QURAN
+        showPrayerTimesSheet = true
+      }
       else -> {
         openReaderAt(req.sura, req.startAyah)
       }
@@ -609,6 +755,9 @@ private fun ReelsAppRoot(
         pendingScrollTarget = pendingScrollTarget,
         onClearPendingScroll = { pendingScrollTarget = null },
         isVideoMode = isReaderVideoMode,
+        rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
+          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet ||
+          showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
             pendingAutoPlayVideoSura!!,
@@ -623,9 +772,21 @@ private fun ReelsAppRoot(
           pendingAutoPlayVideoAyah = null
           pendingAutoPlayVideoEndAyah = null
         },
+        onVideoRangeCompleted = onVideoRangeCompleted,
+        night = nightPlaylist.getOrNull(nightPlaylistIndex)?.let { step ->
+          ReaderNightSession(
+            segment = step.segment,
+            banner = ReelsNightRecitation.stepTitle(context, nightPlaylist, nightPlaylistIndex),
+            cardShowing = nightPauseEndsAt != null || showNightComplete,
+            onNext = { goToNightStep(nightPlaylistIndex + 1) },
+            onPrevious = { goToNightStep(nightPlaylistIndex - 1) },
+            onOpenSettings = { showNightCustomizeSheet = true }
+          )
+        },
         onSetVideoMode = { enabled ->
           isReaderVideoMode = enabled
           if (!enabled) {
+            endNightPlaylist(true)
             pendingAutoPlayVideoSura = null
             pendingAutoPlayVideoAyah = null
             pendingAutoPlayVideoEndAyah = null
@@ -655,6 +816,7 @@ private fun ReelsAppRoot(
         onOpenDisplaySettings = { showDisplaySheet = true },
         onOpenAudioManager = { showAudioManagerSheet = true },
         onBack = {
+          endNightPlaylist(true)
           isReaderVideoMode = false
           pendingAutoPlayVideoSura = null
           pendingAutoPlayVideoAyah = null
@@ -662,6 +824,29 @@ private fun ReelsAppRoot(
           activeReaderPage = 0
         }
       )
+      val pauseEndsAt = nightPauseEndsAt
+      val upcoming = nightPlaylist.getOrNull(nightPlaylistIndex + 1)
+      if (pauseEndsAt != null && upcoming != null && isReaderVideoMode) {
+        NightQulsPauseCard(
+          round = upcoming.pass + 1,
+          rounds = upcoming.item?.passes ?: 1,
+          endsAtMillis = pauseEndsAt,
+          onContinue = { goToNightStep(nightPlaylistIndex + 1) }
+        )
+      }
+      if (showNightComplete) {
+        NightCompletionCard(
+          onDone = {
+            showNightComplete = false
+            app.reelsAudioPlayer.stop(notify = false)
+            isReaderVideoMode = false
+            pendingAutoPlayVideoSura = null
+            pendingAutoPlayVideoAyah = null
+            pendingAutoPlayVideoEndAyah = null
+            activeReaderPage = 0
+          }
+        )
+      }
     } else if (showSavedTagsScreen) {
       SideEffect {
         val useDarkIcons = !palette.isDark
@@ -726,7 +911,7 @@ private fun ReelsAppRoot(
         onSystemBarStylesRequested(useDarkIcons, useDarkIcons)
       }
       val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet ||
-        showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet ||
+        showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showPrayerTimesSheet ||
         tagPickerFromHomeItem != null
       val homeTabStateHolder = rememberSaveableStateHolder()
       Column(
@@ -756,9 +941,13 @@ private fun ReelsAppRoot(
                   onOpenDisplaySettings = { showDisplaySheet = true },
                   onOpenReadingJournal = { showReadingJournalSheet = true },
                   onOpenKhatmahPlan = { showKhatmahSheet = true },
+                  onOpenPrayerTimes = { showPrayerTimesSheet = true },
                   onOpenKhatmahBlock = openKhatmahBlock,
                   onDailyNotificationChanged = { notifRevision++ },
                   onPlayDailyVerseInPreview = openEntryInPreview,
+                  nightRevision = nightRevision,
+                  onStartNightRecitation = startNightRecitation,
+                  onOpenNightCustomize = { showNightCustomizeSheet = true },
                   onOpenSurah = { surah, targetAyah ->
                     openReaderAt(surah.number, targetAyah ?: 1)
                   }
@@ -832,6 +1021,10 @@ private fun ReelsAppRoot(
     if (showDisplaySheet) {
       DisplaySettingsSheet(
         openedFromHome = activeReaderPage !in 1..604,
+        onOpenNightCustomize = {
+          showDisplaySheet = false
+          showNightCustomizeSheet = true
+        },
         onStyleChanged = {
           styleRevision++
         },
@@ -842,6 +1035,10 @@ private fun ReelsAppRoot(
         onDailyNotificationChanged = { notifRevision++ },
         onOpenAudioManager = { showAudioManagerSheet = true },
         onOpenReadingJournal = { showReadingJournalSheet = true },
+        onOpenPrayerTimes = {
+          showDisplaySheet = false
+          showPrayerTimesSheet = true
+        },
         onDismiss = { showDisplaySheet = false }
       )
     }
@@ -851,6 +1048,24 @@ private fun ReelsAppRoot(
         surahs = surahs,
         onOpenKhatmahPlan = { showKhatmahSheet = true },
         onDismiss = { showReadingJournalSheet = false }
+      )
+    }
+
+    if (showPrayerTimesSheet) {
+      ReelsPrayerTimesSheet(
+        onOpenBlock = { block ->
+          showPrayerTimesSheet = false
+          openKhatmahBlock(block, false)
+        },
+        onReciteNight = {
+          showPrayerTimesSheet = false
+          startNightRecitation()
+        },
+        onOpenPlan = {
+          showPrayerTimesSheet = false
+          showKhatmahSheet = true
+        },
+        onDismiss = { showPrayerTimesSheet = false }
       )
     }
 
@@ -873,6 +1088,14 @@ private fun ReelsAppRoot(
         endAyah = editingHomeItem.endAyah,
         surahName = surahName,
         onDismiss = { tagPickerFromHomeItem = null }
+      )
+    }
+
+    if (showNightCustomizeSheet) {
+      NightRecitationCustomizeSheet(
+        palette = palette,
+        onChanged = { nightRevision++ },
+        onDismiss = { showNightCustomizeSheet = false }
       )
     }
 
@@ -967,9 +1190,13 @@ private fun ReelsIndexShell(
   onOpenDisplaySettings: () -> Unit,
   onOpenReadingJournal: () -> Unit,
   onOpenKhatmahPlan: () -> Unit,
+  onOpenPrayerTimes: () -> Unit = {},
   onOpenKhatmahBlock: (KhatmahBlock, Boolean) -> Unit,
   onDailyNotificationChanged: () -> Unit,
   onPlayDailyVerseInPreview: (ReelsDailyVerseEntry) -> Unit,
+  nightRevision: Int,
+  onStartNightRecitation: () -> Unit,
+  onOpenNightCustomize: () -> Unit,
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
 ) {
   val context = LocalContext.current
@@ -1358,9 +1585,13 @@ private fun ReelsIndexShell(
           notifRevision = notifRevision,
           onOpenSavedTags = onOpenSavedTags,
           onOpenKhatmahPlan = onOpenKhatmahPlan,
+          onOpenPrayerTimes = onOpenPrayerTimes,
           onOpenKhatmahBlock = onOpenKhatmahBlock,
           onDailyNotificationChanged = onDailyNotificationChanged,
           onPlayDailyVerseInPreview = onPlayDailyVerseInPreview,
+          nightRevision = nightRevision,
+          onStartNightRecitation = onStartNightRecitation,
+          onOpenNightCustomize = onOpenNightCustomize,
           onOpenSurah = onOpenSurah
         )
       }
@@ -2023,14 +2254,41 @@ private fun ReelsSurahsIndexContent(
   notifRevision: Int,
   onOpenSavedTags: () -> Unit,
   onOpenKhatmahPlan: () -> Unit,
+  onOpenPrayerTimes: () -> Unit = {},
   onOpenKhatmahBlock: (KhatmahBlock, Boolean) -> Unit,
   onDailyNotificationChanged: () -> Unit,
   onPlayDailyVerseInPreview: (ReelsDailyVerseEntry) -> Unit,
+  nightRevision: Int,
+  onStartNightRecitation: () -> Unit,
+  onOpenNightCustomize: () -> Unit,
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
 ) {
   val context = LocalContext.current
   val palette = LocalReelsPalette.current
   val scope = rememberCoroutineScope()
+
+  // "Hide for tonight" (and its Undo) re-evaluates the card at once.
+  var nightHideRevision by remember { mutableIntStateOf(0) }
+  // Re-evaluated every minute so the card appears at its start time and leaves at Fajr on its own.
+  val nightCardState by produceState<Pair<String, Boolean>?>(
+    initialValue = null,
+    nightRevision,
+    nightHideRevision,
+    notifRevision,
+    dataRevision
+  ) {
+    while (true) {
+      value = withContext(Dispatchers.Default) {
+        ReelsNightRecitation.visibleNightKey(context)?.let { key ->
+          key to ReelsNightRecitation.isCompleted(context, key)
+        }
+      }
+      delay(60_000L)
+    }
+  }
+  val nightSelectedItems = remember(nightRevision, nightCardState) {
+    ReelsNightRecitation.getSelectedItems(context)
+  }
   val arabicFont = remember { ReelsComposeFonts.arabicFontFamily(context) }
 
   val lastReadInfo = remember(surahs, dataRevision) {
@@ -2039,6 +2297,20 @@ private fun ReelsSurahsIndexContent(
     val juz = ReelsQuranRepository.getJuzDisplayFromSuraAyah(surah.number, saved.second)
     Triple(surah, saved.second, juz)
   }
+
+  val hideNightForTonight: () -> Unit = {
+    ReelsNightRecitation.hideForTonight(context)
+    nightHideRevision++
+    ReelsUndoBus.show(
+      text = context.getString(R.string.reels_night_hidden_toast),
+      actionLabel = context.getString(R.string.reels_undo)
+    ) {
+      ReelsNightRecitation.unhide(context)
+      nightHideRevision++
+    }
+  }
+  val nightCardPending = nightCardState?.second == false
+  val nightCardDone = nightCardState?.second == true
 
   val surahsByNumberForKhatmah = remember(surahs) { surahs.associateBy { it.number } }
   val khatmahSnapshot = remember(khatmahState, dataRevision, surahsByNumberForKhatmah) {
@@ -2072,12 +2344,37 @@ private fun ReelsSurahsIndexContent(
   }
   val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
 
+  // The night card is inserted above the plan card once its state loads (or at its start time);
+  // a lazy list keeps the plan card anchored, which would leave the new card just out of view.
+  val homeListState = rememberLazyListState()
+  LaunchedEffect(nightCardPending) {
+    if (nightCardPending && homeListState.firstVisibleItemIndex <= 1) {
+      homeListState.scrollToItem(0)
+    }
+  }
+
   LazyColumn(
+    state = homeListState,
     modifier = Modifier
       .fillMaxSize()
       .background(palette.background),
     contentPadding = PaddingValues(bottom = 12.dp)
   ) {
+    // Before Sleep is time-bound, so while it is pending it comes first.
+    val pendingNight = nightCardState
+    if (searchQuery.isBlank() && pendingNight != null && nightCardPending) {
+      item(key = "night_recitation_card") {
+        NightRecitationHomeCard(
+          selectedItems = nightSelectedItems,
+          isDoneTonight = false,
+          palette = palette,
+          onPlay = onStartNightRecitation,
+          onCustomize = onOpenNightCustomize,
+          onHideTonight = hideNightForTonight
+        )
+      }
+    }
+
     if (khatmahSnapshot != null && searchQuery.isBlank()) {
       item(key = "khatmah_home_card") {
         KhatmahHomeCard(
@@ -2088,54 +2385,27 @@ private fun ReelsSurahsIndexContent(
           onListenBlock = { block -> onOpenKhatmahBlock(block, true) }
         )
       }
-    } else if (lastReadInfo != null && searchQuery.isBlank()) {
-      val (lastSurah, lastAyah, lastJuz) = lastReadInfo
-      item(key = "continue_reading") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.background)
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = palette.continueBg,
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
-              .clickable { onOpenSurah(lastSurah, lastAyah) }
-          ) {
-            Row(
-              modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = stringResource(R.string.reels_continue_reading).uppercase(),
-                  color = palette.goldAccent,
-                  fontSize = 10.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                  text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah · ${stringResource(R.string.reels_juz_title, lastJuz)}",
-                  color = palette.textPrimary,
-                  fontSize = 15.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              Icon(
-                Icons.Filled.NorthEast,
-                contentDescription = stringResource(R.string.reels_continue_reading),
-                tint = palette.goldAccent,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-          }
+      // With a plan active, the page last read outside it (Al-Kahf on Friday, say) gets its own
+      // Continue row; reading inside the plan resumes from the plan card.
+      val elsewhere = lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
+        val plan = khatmahSnapshot.state
+        val lastPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(lastSurah.number, lastAyah)
+        !plan.justCompletedKhatmah && kotlin.math.abs(lastPage - plan.currentPage) > 1
+      }
+      if (elsewhere != null) {
+        item(key = "continue_reading_elsewhere") {
+          ContinueReadingRow(lastReadInfo = elsewhere, palette = palette, onOpenSurah = onOpenSurah)
         }
+      }
+    } else if (lastReadInfo != null && searchQuery.isBlank()) {
+      item(key = "continue_reading") {
+        ContinueReadingRow(lastReadInfo = lastReadInfo, palette = palette, onOpenSurah = onOpenSurah)
+      }
+    }
+
+    if (searchQuery.isBlank()) {
+      item(key = "prayer_times_row") {
+        PrayerTimesHomeRow(palette = palette, onClick = onOpenPrayerTimes)
       }
     }
 
@@ -2199,7 +2469,21 @@ private fun ReelsSurahsIndexContent(
       }
     }
 
-    if (searchQuery.isBlank()) {
+    // Done tonight: a single line below the reading cards.
+    if (searchQuery.isBlank() && nightCardDone) {
+      item(key = "night_recitation_done") {
+        NightRecitationHomeCard(
+          selectedItems = nightSelectedItems,
+          isDoneTonight = true,
+          palette = palette,
+          onPlay = onStartNightRecitation,
+          onCustomize = onOpenNightCustomize,
+          onHideTonight = hideNightForTonight
+        )
+      }
+    }
+    // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
+    if (searchQuery.isBlank() && !nightCardPending) {
       item(key = "daily_verse_section") {
         DailyVerseCard(
           surahs = surahs,
@@ -2820,6 +3104,10 @@ private fun MushafPageReaderScreen(
   onClearPendingScroll: () -> Unit,
   isVideoMode: Boolean,
   pendingAutoPlayVideoTarget: Triple<Int, Int, Int>?,
+  onVideoRangeCompleted: (Int, Int, Int) -> Unit = { _, _, _ -> },
+  /** Before Sleep: the step playing; Next / Previous stay inside the list instead of leaving it. */
+  /** The Before Sleep step playing now (one parameter: this function is near ART's register limit). */
+  night: ReaderNightSession? = null,
   onConsumePendingAutoPlayVideo: () -> Unit,
   onSetVideoMode: (Boolean) -> Unit,
   onNavigateVideoSurah: (ReelsSurahInfo, Int, Boolean) -> Unit,
@@ -2831,6 +3119,8 @@ private fun MushafPageReaderScreen(
   onOpenTranslations: () -> Unit,
   onOpenDisplaySettings: () -> Unit,
   onOpenAudioManager: () -> Unit = {},
+  /** A sheet or dialog opened from the reader's root (menus, journal, plans) covers the page. */
+  rootOverlayOpen: Boolean = false,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
@@ -2858,6 +3148,20 @@ private fun MushafPageReaderScreen(
   var dismissedKhatmahEndPage by remember { mutableIntStateOf(0) }
   var completedKhatmahBannerBlock by remember { mutableStateOf<KhatmahBlock?>(null) }
   var lastTrackedKhatmahPage by remember { mutableIntStateOf(displayedPage) }
+  // Reading time on the block's last page (paused while the screen is not resumed or a sheet covers
+  // it) and whether its last ayah was recited. Leaving after a real read counts the page, which no
+  // forward swipe ever will.
+  val khatmahBlockDwell = remember { KhatmahBlockDwell() }
+  var heardKhatmahBlockEnd by remember { mutableStateOf(false) }
+  var readerResumed by remember { mutableStateOf(true) }
+  val nextBlockEndPage = khatmahReaderSnapshot?.nextPendingBlock?.endPage
+
+  LaunchedEffect(displayedPage, nextBlockEndPage) {
+    if (nextBlockEndPage != displayedPage) {
+      khatmahBlockDwell.reset()
+      heardKhatmahBlockEnd = false
+    }
+  }
 
   LaunchedEffect(displayedPage, khatmahPlanState.isActive) {
     if (completedKhatmahBannerBlock != null &&
@@ -2867,11 +3171,13 @@ private fun MushafPageReaderScreen(
     }
     val prevPage = lastTrackedKhatmahPage
     if (khatmahPlanState.isActive && displayedPage != prevPage) {
-      ReelsKhatmahStore.recordSequentialPageTransition(
+      val before = ReelsKhatmahStore.getState(context)
+      val (after, completedAll) = ReelsKhatmahStore.recordSequentialPageTransition(
         context = context,
         previousPage = prevPage,
         newPage = displayedPage
       )
+      khatmahOfferSwipeUndo(context, before, after, completedAll)
     }
     lastTrackedKhatmahPage = displayedPage
   }
@@ -2890,6 +3196,7 @@ private fun MushafPageReaderScreen(
     }
   }
 
+  var readerPagerView by remember { mutableStateOf<SafeQuranViewPager?>(null) }
   val pageViews = remember { mutableStateMapOf<Int, TranslationView>() }
   val pageVersesMap = remember(dataRevision, catalog) {
     mutableStateMapOf<Int, ReelsSurahVersesResult>()
@@ -2908,6 +3215,9 @@ private fun MushafPageReaderScreen(
           )
         }
         pageVersesMap[pg] = loaded
+        // A page the pager attached outside the AndroidView update (a jump from a notification or a
+        // widget) isn't observed by it: bind it here, or it keeps its spinner.
+        (readerPagerView?.adapter as? ReelsReaderPagerAdapter)?.syncAllAttachedPages()
       }
     }
     if (pageVersesMap.size > 12) {
@@ -2930,11 +3240,27 @@ private fun MushafPageReaderScreen(
     null
   }
 
+  var lastKhatmahPlayingAyah by remember { mutableStateOf<SuraAyah?>(null) }
+  LaunchedEffect(playingAyah) {
+    val previous = lastKhatmahPlayingAyah
+    lastKhatmahPlayingAyah = playingAyah
+    val block = khatmahReaderSnapshot?.nextPendingBlock ?: return@LaunchedEffect
+    if (previous == null || previous == playingAyah || isVideoMode || displayedPage != block.endPage) return@LaunchedEffect
+    val bounds = quranInfo.getVerseRangeForPage(block.endPage)
+    if (previous.sura != bounds.endingSura || previous.ayah != bounds.endingAyah) return@LaunchedEffect
+    heardKhatmahBlockEnd = true
+    // Recitation ended on the block's last ayah: the block is read.
+    if (playingAyah == null) {
+      khatmahMarkDoneWithUndo(context, block, atTop = true)
+      completedKhatmahBannerBlock = block
+    }
+  }
+
   val latestIsVideoMode by rememberUpdatedState(isVideoMode)
+  val latestOnVideoRangeCompleted by rememberUpdatedState(onVideoRangeCompleted)
   val latestPendingScroll by rememberUpdatedState(pendingScrollTarget)
   val latestDisplayedPage by rememberUpdatedState(displayedPage)
 
-  var readerPagerView by remember { mutableStateOf<SafeQuranViewPager?>(null) }
   var pagerScrollState by remember { mutableIntStateOf(ViewPager.SCROLL_STATE_IDLE) }
   val unackedSwipePages = remember { ArrayDeque<Int>() }
 
@@ -2955,6 +3281,8 @@ private fun MushafPageReaderScreen(
         val smooth = pagerScrollState == ViewPager.SCROLL_STATE_IDLE &&
           kotlin.math.abs(pager.currentItem - targetPos) <= 3
         pager.setCurrentItem(targetPos, smooth)
+        // Pages already loaded bind now; the rest bind when their verses arrive (see above).
+        (pager.adapter as? ReelsReaderPagerAdapter)?.syncAllAttachedPages()
       }
     }
   }
@@ -3042,6 +3370,47 @@ private fun MushafPageReaderScreen(
   var showReciterPicker by remember { mutableStateOf(false) }
   var showLearningRepeatSheet by remember { mutableStateOf(false) }
   var readerTagPickerTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+
+  val readerOverlayOpen = rootOverlayOpen || showReciterPicker || showLearningRepeatSheet || readerTagPickerTarget != null
+  val dwellRunning = nextBlockEndPage == displayedPage && !khatmahPlanState.isPaused && readerResumed && !readerOverlayOpen
+  LaunchedEffect(dwellRunning) { khatmahBlockDwell.sync(dwellRunning) }
+
+  // Counts the block when the reader is left (or the app stops) after a real read.
+  val finishKhatmahDwell by rememberUpdatedState {
+    khatmahBlockDwell.sync(false)
+    val block = khatmahReaderSnapshot?.nextPendingBlock
+    if (!readerOverlayOpen && block != null && !khatmahPlanState.isPaused && displayedPage == block.endPage &&
+      dismissedKhatmahEndPage != block.endPage &&
+      (heardKhatmahBlockEnd || khatmahBlockDwell.totalMs() >= KHATMAH_BLOCK_END_DWELL_MS)
+    ) {
+      khatmahBlockDwell.reset()
+      heardKhatmahBlockEnd = false
+      khatmahMarkDoneWithUndo(context, block, atTop = true)
+    }
+  }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> readerResumed = true
+        Lifecycle.Event.ON_PAUSE -> {
+          readerResumed = false
+          khatmahBlockDwell.sync(false)
+        }
+        // Home button, recents, or another screen on top: the reader is no longer on screen.
+        Lifecycle.Event.ON_STOP -> finishKhatmahDwell()
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+  DisposableEffect(Unit) {
+    onDispose {
+      // A rotation recreates the reader on the same page: that is not leaving it.
+      if (context.findHostActivity()?.isChangingConfigurations != true) finishKhatmahDwell()
+    }
+  }
   val bookmarksSnapshot by ReelsBookmarksStore.observe(context).collectAsState()
   var showVideoTranslation by remember {
     mutableStateOf(ReelsPreferences.isVideoModeTranslationEnabled(context))
@@ -3160,14 +3529,17 @@ private fun MushafPageReaderScreen(
         onError = onError
       )
     } else {
+      val playStart = rangeStart.coerceIn(1, surahCount)
+      val playEnd = rangeEnd.coerceIn(rangeStart, surahCount)
       audioPlayer.playRange(
         sura = safeSura,
-        startAyah = rangeStart.coerceIn(1, surahCount),
-        endAyah = rangeEnd.coerceIn(rangeStart, surahCount),
+        startAyah = playStart,
+        endAyah = playEnd,
         qariId = qariId,
         onActiveAyahChanged = onActiveAyah,
         onFinished = onFinished,
-        onError = onError
+        onError = onError,
+        onCompleted = { latestOnVideoRangeCompleted(safeSura, playStart, playEnd) }
       )
     }
   }
@@ -3726,11 +4098,14 @@ private fun MushafPageReaderScreen(
               .navigationBarsPadding()
           ) {
             val activeKhatmahBlock = khatmahReaderSnapshot?.nextPendingBlock
+            // The done banner hides again if the user taps Undo.
+            val doneBannerBlock = completedKhatmahBannerBlock?.takeIf { done ->
+              khatmahReaderSnapshot?.blocks?.any { it.slotIndex == done.slotIndex && it.isCompleted } == true
+            }
             val showFinishKhatmahRow = activeKhatmahBlock != null &&
               displayedPage == activeKhatmahBlock.endPage &&
               dismissedKhatmahEndPage != activeKhatmahBlock.endPage &&
-              completedKhatmahBannerBlock == null
-            val doneBannerBlock = completedKhatmahBannerBlock
+              doneBannerBlock == null
             AnimatedVisibility(visible = (showFinishKhatmahRow || doneBannerBlock != null) && !isVideoMode) {
               Row(
                 modifier = Modifier
@@ -3740,11 +4115,7 @@ private fun MushafPageReaderScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
                 if (doneBannerBlock != null) {
-                  val slotName = if (doneBannerBlock.prayerSlot != null) {
-                    doneBannerBlock.prayerSlot.name.lowercase().replaceFirstChar { it.uppercase() }
-                  } else {
-                    stringResource(R.string.reels_khatmah_daily_block)
-                  }
+                  val slotName = khatmahBlockName(context, doneBannerBlock)
                   Text(
                     text = stringResource(R.string.reels_khatmah_reader_block_done, slotName),
                     color = chrome.accent,
@@ -3808,11 +4179,7 @@ private fun MushafPageReaderScreen(
                     )
                   }
                 } else if (activeKhatmahBlock != null) {
-                  val slotName = if (activeKhatmahBlock.prayerSlot != null) {
-                    activeKhatmahBlock.prayerSlot.name.lowercase().replaceFirstChar { it.uppercase() }
-                  } else {
-                    stringResource(R.string.reels_khatmah_daily_block)
-                  }
+                  val slotName = khatmahBlockName(context, activeKhatmahBlock)
                   val rangeText = khatmahPageRangeLabel(
                     context,
                     activeKhatmahBlock.resumePage,
@@ -3825,7 +4192,7 @@ private fun MushafPageReaderScreen(
                       .weight(1f)
                       .clip(RoundedCornerShape(999.dp))
                       .clickable {
-                        ReelsKhatmahStore.markBlockDone(context, activeKhatmahBlock)
+                        khatmahMarkDoneWithUndo(context, activeKhatmahBlock, atTop = true)
                         completedKhatmahBannerBlock = activeKhatmahBlock
                       }
                   ) {
@@ -3864,6 +4231,30 @@ private fun MushafPageReaderScreen(
                   }
                 }
               }
+            }
+            // Pages inside a block: a quiet position label, no button (forward swipes count them).
+            val positionBlock = if (showFinishKhatmahRow || doneBannerBlock != null || isVideoMode || khatmahPlanState.isPaused) {
+              null
+            } else {
+              khatmahReaderSnapshot?.blocks?.firstOrNull { !it.isCompleted && it.containsPage(displayedPage) }
+            }
+            if (positionBlock != null) {
+              Text(
+                text = stringResource(
+                  R.string.reels_khatmah_reader_block_position_fmt,
+                  khatmahBlockName(context, positionBlock),
+                  displayedPage - positionBlock.startPage + 1,
+                  positionBlock.pageCount
+                ),
+                color = chrome.onBarSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 4.dp)
+              )
             }
             AnimatedVisibility(visible = isAudioActive) {
               val activeAudioSura = playbackState.activeSura?.coerceIn(1, 114)
@@ -4262,7 +4653,14 @@ private fun MushafPageReaderScreen(
         onOpenSurahPicker = onOpenSurahPicker,
         onOpenReciterPicker = { showReciterPicker = true },
         onPrevious = {
-          if (isSilentFocusMode) {
+          val nightStep = night?.segment?.takeIf { it.sura == videoSurah.number && !isSilentFocusMode }
+          if (nightStep != null) {
+            when {
+              displayAyah <= nightStep.startAyah -> night.onPrevious()
+              isAudioActive -> audioPlayer.skipPrevious()
+              else -> startReaderAudio(false, nightStep.sura, displayAyah - 1, nightStep.endAyah)
+            }
+          } else if (isSilentFocusMode) {
             when {
               displayAyah > 1 -> stepSilentAyah(videoSurah.number, displayAyah - 1, false)
               videoPrevSurah != null -> stepSilentAyah(videoPrevSurah.number, videoPrevSurah.ayahCount, false)
@@ -4283,7 +4681,14 @@ private fun MushafPageReaderScreen(
           }
         },
         onNext = {
-          if (isSilentFocusMode) {
+          val nightStep = night?.segment?.takeIf { it.sura == videoSurah.number && !isSilentFocusMode }
+          if (nightStep != null) {
+            when {
+              displayAyah >= nightStep.endAyah -> night.onNext()
+              isAudioActive -> audioPlayer.skipNext()
+              else -> startReaderAudio(false, nightStep.sura, displayAyah + 1, nightStep.endAyah)
+            }
+          } else if (isSilentFocusMode) {
             when {
               displayAyah < videoSurah.ayahCount -> stepSilentAyah(videoSurah.number, displayAyah + 1, true)
               videoNextSurah != null -> stepSilentAyah(videoNextSurah.number, 1, true)
@@ -4319,6 +4724,9 @@ private fun MushafPageReaderScreen(
         silentSessionTapCount = silentSessionTapCount,
         currentMushafPage = displayedPage,
         activeKhatmahBlock = khatmahReaderSnapshot?.nextPendingBlock,
+        sessionBanner = night?.banner,
+        onOpenSessionSettings = night?.onOpenSettings ?: {},
+        holdControls = readerOverlayOpen || night?.cardShowing == true,
         onSetSilentFocusMode = { nextSilent ->
           isSilentFocusMode = nextSilent
           ReelsPreferences.setVideoSilentFocusMode(context, nextSilent)
@@ -4338,7 +4746,7 @@ private fun MushafPageReaderScreen(
           ReelsPreferences.setVideoHifzBlurEnabled(context, nextHifz)
         },
         onMarkKhatmahBlockDone = { block ->
-          ReelsKhatmahStore.markBlockDone(context, block)
+          khatmahMarkDoneWithUndo(context, block, atTop = true)
         }
       )
     }
@@ -5027,3 +5435,105 @@ private fun ReaderAudioTransportBar(
     }
   }
 }
+
+private const val KHATMAH_BLOCK_END_DWELL_MS = 20_000L
+
+/** Time spent on a plan block's last page while it is visible and nothing covers it. */
+private class KhatmahBlockDwell {
+  private var accumulatedMs = 0L
+  private var startedAtMs: Long? = null
+
+  fun totalMs(): Long = accumulatedMs + (startedAtMs?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+
+  fun sync(running: Boolean) {
+    val now = SystemClock.elapsedRealtime()
+    if (running) {
+      if (startedAtMs == null) startedAtMs = now
+    } else {
+      val started = startedAtMs
+      if (started != null) {
+        accumulatedMs += now - started
+        startedAtMs = null
+      }
+    }
+  }
+
+  fun reset() {
+    accumulatedMs = 0L
+    startedAtMs = null
+  }
+}
+
+private fun android.content.Context.findHostActivity(): Activity? {
+  var current: android.content.Context? = this
+  while (current is ContextWrapper) {
+    if (current is Activity) return current
+    current = current.baseContext
+  }
+  return null
+}
+
+/** "CONTINUE READING · Al-Kahf • 18:1 · Juz' 15", opening the reader where the user left off. */
+@Composable
+private fun ContinueReadingRow(
+  lastReadInfo: Triple<ReelsSurahInfo, Int, Int>,
+  palette: ReelsUiPalette,
+  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
+) {
+  val (lastSurah, lastAyah, lastJuz) = lastReadInfo
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(palette.background)
+      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.continueBg,
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .clickable { onOpenSurah(lastSurah, lastAyah) }
+    ) {
+      Row(
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_continue_reading).uppercase(),
+            color = palette.goldAccent,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp
+          )
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah · ${stringResource(R.string.reels_juz_title, lastJuz)}",
+            color = palette.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Icon(
+          Icons.Filled.NorthEast,
+          contentDescription = stringResource(R.string.reels_continue_reading),
+          tint = palette.goldAccent,
+          modifier = Modifier.size(20.dp)
+        )
+      }
+    }
+  }
+}
+
+/** The Before Sleep step the reader is playing, with its controls (see MushafPageReaderScreen). */
+internal class ReaderNightSession(
+  val segment: NightRecitationSegment,
+  val banner: String?,
+  val cardShowing: Boolean,
+  val onNext: () -> Unit,
+  val onPrevious: () -> Unit,
+  val onOpenSettings: () -> Unit
+)

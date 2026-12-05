@@ -76,6 +76,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import java.util.Calendar
 import kotlin.math.ceil
+import kotlinx.coroutines.launch
 
 private fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when (slot) {
   PrayerSlot.FAJR -> context.getString(R.string.reels_khatmah_slot_fajr)
@@ -92,6 +95,130 @@ private fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when
   PrayerSlot.MAGHRIB -> context.getString(R.string.reels_khatmah_slot_maghrib)
   PrayerSlot.ISHA -> context.getString(R.string.reels_khatmah_slot_isha)
   null -> context.getString(R.string.reels_khatmah_daily_block)
+}
+
+/** "Fajr", "Daily Block": the block's short name in toasts, confirmations and the reader. */
+internal fun khatmahBlockName(context: Context, block: KhatmahBlock): String =
+  khatmahSlotLabel(context, block.prayerSlot)
+
+/**
+ * Reader only: ticks [block] (and any earlier pending blocks) and shows "… · Undo" at the top,
+ * because there the app counts without asking. Returns whether the Khatmah just completed.
+ */
+internal fun khatmahMarkDoneWithUndo(context: Context, block: KhatmahBlock, atTop: Boolean = true): Boolean {
+  val appContext = context.applicationContext
+  val before = ReelsKhatmahStore.getState(appContext)
+  val (next, completedAll) = ReelsKhatmahStore.markBlockDone(appContext, block)
+  if (next != before) {
+    val text = if (block.finishesKhatmah) {
+      context.getString(R.string.reels_khatmah_completed_toast)
+    } else {
+      context.getString(R.string.reels_khatmah_marked_read_fmt, khatmahBlockName(context, block))
+    }
+    ReelsUndoBus.show(text, context.getString(R.string.reels_undo), atTop) {
+      ReelsKhatmahStore.restoreState(appContext, before)
+    }
+  }
+  return completedAll
+}
+
+/**
+ * Reader only: a forward swipe that finished a block (pages inside a block count silently). The app
+ * counted it, so it gets the "… · Undo" bar.
+ */
+internal fun khatmahOfferSwipeUndo(
+  context: Context,
+  before: KhatmahPlanState,
+  after: KhatmahPlanState,
+  completedAll: Boolean
+) {
+  if (after == before) return
+  val todayKey = ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance())
+  val normalizedBefore = ReelsKhatmahPlanEngine.normalizeForDate(before, todayKey)
+  val finishedSlot = (after.completedBlockTimestamps.keys - normalizedBefore.completedBlockTimestamps.keys).maxOrNull()
+  val text = when {
+    completedAll -> context.getString(R.string.reels_khatmah_completed_toast)
+    finishedSlot != null -> {
+      val slot = if (after.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) PrayerSlot.entries.getOrNull(finishedSlot) else null
+      context.getString(R.string.reels_khatmah_marked_read_fmt, khatmahSlotLabel(context, slot))
+    }
+    else -> return
+  }
+  val appContext = context.applicationContext
+  ReelsUndoBus.show(text, context.getString(R.string.reels_undo), atTop = true) {
+    ReelsKhatmahStore.restoreState(appContext, before)
+  }
+}
+
+/**
+ * A tick or un-tick on the plan screen. Both always ask first and apply only on confirmation, so
+ * there is nothing to undo (the reader is where Undo lives: there the app counts without asking).
+ */
+internal class KhatmahToggleRequest private constructor(
+  val block: KhatmahBlock,
+  private val kind: Kind,
+  private val others: List<KhatmahBlock>
+) {
+  private enum class Kind { MARK, MARK_WITH_EARLIER, FINISH_KHATMAH, REOPEN, REOPEN_WITH_LATER }
+
+  fun title(context: Context): String = when (kind) {
+    Kind.MARK -> context.getString(R.string.reels_khatmah_confirm_mark_single_title, khatmahBlockName(context, block))
+    Kind.MARK_WITH_EARLIER -> context.getString(R.string.reels_khatmah_confirm_mark_earlier_title, names(context, others))
+    Kind.FINISH_KHATMAH -> context.getString(R.string.reels_khatmah_confirm_finish_title)
+    Kind.REOPEN -> context.getString(R.string.reels_khatmah_confirm_reopen_single_title, khatmahBlockName(context, block))
+    Kind.REOPEN_WITH_LATER -> context.getString(R.string.reels_khatmah_confirm_reopen_title, names(context, others))
+  }
+
+  fun message(context: Context): String = when (kind) {
+    Kind.MARK -> listOf(khatmahPageRangeLabel(context, block.startPage, block.endPage), block.surahSpanLabel)
+      .filter { it.isNotBlank() }
+      .joinToString(" · ")
+    Kind.MARK_WITH_EARLIER -> context.getString(R.string.reels_khatmah_confirm_mark_earlier_body, khatmahBlockName(context, block))
+    Kind.FINISH_KHATMAH -> context.getString(
+      R.string.reels_khatmah_confirm_finish_body,
+      khatmahPageRangeLabel(context, block.startPage, block.endPage)
+    )
+    Kind.REOPEN -> context.getString(R.string.reels_khatmah_confirm_reopen_single_body, block.startPage)
+    Kind.REOPEN_WITH_LATER -> context.getString(R.string.reels_khatmah_confirm_reopen_body, block.startPage)
+  }
+
+  fun confirmLabel(context: Context): String = context.getString(
+    when (kind) {
+      Kind.MARK -> R.string.reels_khatmah_mark_read_action
+      Kind.MARK_WITH_EARLIER -> R.string.reels_khatmah_confirm_mark_all
+      Kind.FINISH_KHATMAH -> R.string.reels_khatmah_confirm_finish_action
+      Kind.REOPEN, Kind.REOPEN_WITH_LATER -> R.string.reels_khatmah_confirm_reopen_action
+    }
+  )
+
+  fun confirm(context: Context) {
+    val appContext = context.applicationContext
+    when (kind) {
+      Kind.REOPEN, Kind.REOPEN_WITH_LATER -> ReelsKhatmahStore.markBlockNotDone(appContext, block)
+      Kind.MARK, Kind.MARK_WITH_EARLIER, Kind.FINISH_KHATMAH -> ReelsKhatmahStore.markBlockDone(appContext, block)
+    }
+  }
+
+  companion object {
+    fun resolve(block: KhatmahBlock, todayBlocks: List<KhatmahBlock>): KhatmahToggleRequest {
+      if (block.isCompleted) {
+        val later = todayBlocks.filter { it.slotIndex > block.slotIndex && it.isCompleted }
+        return KhatmahToggleRequest(block, if (later.isEmpty()) Kind.REOPEN else Kind.REOPEN_WITH_LATER, later)
+      }
+      if (block.finishesKhatmah) return KhatmahToggleRequest(block, Kind.FINISH_KHATMAH, emptyList())
+      val earlier = todayBlocks.filter { it.slotIndex < block.slotIndex && !it.isCompleted }
+      return KhatmahToggleRequest(block, if (earlier.isEmpty()) Kind.MARK else Kind.MARK_WITH_EARLIER, earlier)
+    }
+
+    private fun names(context: Context, blocks: List<KhatmahBlock>): String {
+      val list = blocks.map { khatmahBlockName(context, it) }
+      return if (list.size <= 1) {
+        list.firstOrNull().orEmpty()
+      } else {
+        context.getString(R.string.reels_khatmah_names_and, list.dropLast(1).joinToString(", "), list.last())
+      }
+    }
+  }
 }
 
 internal fun khatmahPageRangeLabel(context: Context, startPage: Int, endPage: Int): String =
@@ -558,24 +685,19 @@ fun ReelsKhatmahSheet(
   var draftPlanName by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) { mutableStateOf("") }
   var editPlanName by remember(planState.planId, planState.planName) { mutableStateOf(planState.planName) }
   var showCityPicker by remember { mutableStateOf(false) }
+  var pendingToggle by remember { mutableStateOf<KhatmahToggleRequest?>(null) }
   var showMethodPicker by remember { mutableStateOf(false) }
   var planPendingDelete by remember { mutableStateOf<SavedKhatmahPlan?>(null) }
 
-  val applyDetectedCity: () -> Unit = {
-    val detected = ReelsKhatmahReminderManager.detectCoarseCity(context)
-    if (detected != null) {
-      ReelsKhatmahStore.updatePrayerSettings(
-        context = context,
-        prayerTimesEnabled = true,
-        cityName = detected.cityName,
-        latitude = detected.latitude,
-        longitude = detected.longitude,
-        calcMethod = detected.suggestedMethod
-      )
+  val detectScope = androidx.compose.runtime.rememberCoroutineScope()
+  val applyDetectedCity: () -> Unit = { detectScope.launch {
+    // A fresh position, saved as exact coordinates (shared with the Prayer Times page).
+    val label = ReelsPrayerLocation.detectAndApply(context)
+    if (label != null) {
       revision++
       Toast.makeText(
         context,
-        context.getString(R.string.reels_khatmah_city_detected, detected.cityName),
+        context.getString(R.string.reels_khatmah_city_detected, label),
         Toast.LENGTH_SHORT
       ).show()
     } else {
@@ -586,7 +708,7 @@ fun ReelsKhatmahSheet(
       ).show()
       showCityPicker = true
     }
-  }
+  } }
 
   val locationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission()
@@ -908,6 +1030,7 @@ fun ReelsKhatmahSheet(
                     name = draftPlanName,
                     targetEndDateKey = if (draftPace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey else ""
                   )
+                  ReelsTodayWidget.offerAfterPlanCreated(context)
                   currentScreen = KhatmahPageScreen.MAIN
                   selectedTab = KhatmahMainTab.TODAY
                   draftPlanName = ""
@@ -1292,9 +1415,23 @@ fun ReelsKhatmahSheet(
                         if (block.isCompleted) palette.activeBorder else palette.cardStroke,
                         CircleShape
                       )
-                      .clickable(enabled = !block.isCompleted && !planState.isPaused) {
-                        ReelsKhatmahStore.markBlockDone(context, block)
+                      .clickable(
+                        enabled = !planState.isPaused,
+                        onClickLabel = if (block.isCompleted) {
+                          stringResource(R.string.reels_khatmah_confirm_reopen_action)
+                        } else {
+                          stringResource(R.string.reels_khatmah_mark_read_action)
+                        }
+                      ) {
+                        // The circle is the tick: tap to mark read, tap again to mark unread.
+                        pendingToggle = KhatmahToggleRequest.resolve(block, snapshot.blocks)
                         revision++
+                      }
+                      .semantics {
+                        contentDescription = context.getString(
+                          if (block.isCompleted) R.string.reels_khatmah_block_read_cd else R.string.reels_khatmah_block_unread_cd,
+                          khatmahSlotLabel(context, block.prayerSlot)
+                        )
                       },
                     contentAlignment = Alignment.Center
                   ) {
@@ -1682,6 +1819,7 @@ fun ReelsKhatmahSheet(
           calcMethod = preset.defaultMethod,
           asrMadhab = preset.defaultMadhab
         )
+        ReelsPrayerLocation.onCityChosenManually(context)
         revision++
         showCityPicker = false
       },
@@ -1699,6 +1837,34 @@ fun ReelsKhatmahSheet(
         showMethodPicker = false
       },
       onDismiss = { showMethodPicker = false }
+    )
+  }
+
+  val toggle = pendingToggle
+  if (toggle != null) {
+    AlertDialog(
+      onDismissRequest = { pendingToggle = null },
+      containerColor = palette.surfaceElevated,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
+      title = { Text(text = toggle.title(context), fontWeight = FontWeight.Bold) },
+      text = { Text(text = toggle.message(context), fontSize = 13.5.sp, lineHeight = 19.sp) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            toggle.confirm(context)
+            pendingToggle = null
+            revision++
+          }
+        ) {
+          Text(text = toggle.confirmLabel(context), color = palette.emeraldAccent, fontWeight = FontWeight.SemiBold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingToggle = null }) {
+          Text(text = stringResource(android.R.string.cancel), color = palette.textSecondary)
+        }
+      }
     )
   }
 
@@ -2718,7 +2884,7 @@ private fun PrayerAndIqamahCard(
 }
 
 @Composable
-private fun PrayerCityPickerDialog(
+internal fun PrayerCityPickerDialog(
   currentCity: String,
   palette: ReelsUiPalette,
   onSelectCity: (PrayerCityPreset) -> Unit,
@@ -2823,7 +2989,7 @@ private fun PrayerCityPickerDialog(
 }
 
 @Composable
-private fun PrayerMethodPickerDialog(
+internal fun PrayerMethodPickerDialog(
   selected: PrayerCalcMethod,
   palette: ReelsUiPalette,
   onSelect: (PrayerCalcMethod) -> Unit,

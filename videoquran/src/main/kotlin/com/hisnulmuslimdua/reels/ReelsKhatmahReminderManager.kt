@@ -9,26 +9,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.Geocoder
-import android.location.Location
-import android.location.LocationManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.util.Calendar
-import java.util.Locale
 
 data class KhatmahReminderTrigger(
   val triggerAtMillis: Long,
   val slotIndex: Int,
   val prayerSlot: PrayerSlot?
-)
-
-data class DetectedCityLocation(
-  val cityName: String,
-  val latitude: Double,
-  val longitude: Double,
-  val suggestedMethod: PrayerCalcMethod
 )
 
 object ReelsKhatmahReminderManager {
@@ -68,6 +57,8 @@ object ReelsKhatmahReminderManager {
     now: Calendar = Calendar.getInstance()
   ) {
     val appContext = context.applicationContext
+    // Before Sleep opens after Isha for the same city: keep its reminder in step (also on launch/boot).
+    ReelsNightReminder.ensureScheduled(appContext, now)
     val state = ReelsKhatmahStore.getState(appContext)
     if (!state.isActive || state.isPaused || !state.postSalahRemindersEnabled) {
       cancelReminders(appContext)
@@ -341,43 +332,6 @@ object ReelsKhatmahReminderManager {
 
   @SuppressLint("MissingPermission")
   @Suppress("DEPRECATION")
-  fun detectCoarseCity(context: Context): DetectedCityLocation? {
-    if (!hasCoarseLocationPermission(context)) return null
-    val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-      ?: return null
-    val candidates = listOf(
-      LocationManager.NETWORK_PROVIDER,
-      LocationManager.PASSIVE_PROVIDER,
-      LocationManager.GPS_PROVIDER
-    ).mapNotNull { provider ->
-      runCatching { locManager.getLastKnownLocation(provider) }.getOrNull()
-    }
-    val best: Location = candidates.maxByOrNull { it.time } ?: return null
-    val lat = best.latitude
-    val lon = best.longitude
-    val tzId = java.util.TimeZone.getDefault().id
-    val suggestedMethod = ReelsPrayerTimeCalculator.suggestCalcMethod(lat, lon, tzId)
-
-    var resolvedCity: String? = null
-    if (Geocoder.isPresent()) {
-      resolvedCity = runCatching {
-        val list = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
-        list?.firstOrNull()?.let { addr ->
-          addr.locality ?: addr.subAdminArea ?: addr.adminArea
-        }
-      }.getOrNull()
-    }
-    if (resolvedCity.isNullOrBlank()) {
-      resolvedCity = ReelsPrayerTimeCalculator.findNearestPreset(lat, lon).name
-    }
-    return DetectedCityLocation(
-      cityName = resolvedCity,
-      latitude = lat,
-      longitude = lon,
-      suggestedMethod = suggestedMethod
-    )
-  }
-
   private fun slotDisplayName(context: Context, slot: PrayerSlot): String = when (slot) {
     PrayerSlot.FAJR -> context.getString(R.string.reels_khatmah_slot_fajr)
     PrayerSlot.DHUHR -> context.getString(R.string.reels_khatmah_slot_dhuhr)

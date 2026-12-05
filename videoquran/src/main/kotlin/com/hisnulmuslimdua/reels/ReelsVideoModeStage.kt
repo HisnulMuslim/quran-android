@@ -157,6 +157,16 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import android.os.SystemClock
 
 internal enum class SilentFocusTapAction {
   REVEAL_HIFZ,
@@ -418,6 +428,12 @@ fun ReelsVideoModeStage(
   silentSessionTapCount: Int = 1,
   currentMushafPage: Int = 1,
   activeKhatmahBlock: KhatmahBlock? = null,
+  /** A guided session's progress, e.g. "Before Sleep · 3 of 5 · Ayat al-Kursi". */
+  sessionBanner: String? = null,
+  /** Opens the guided session's settings (Before Sleep: what to recite, schedule, reminder). */
+  onOpenSessionSettings: () -> Unit = {},
+  /** A sheet or card is over the stage: keep the controls up (no auto-hide). */
+  holdControls: Boolean = false,
   onSetSilentFocusMode: (Boolean) -> Unit = {},
   onToggleHifzBlur: () -> Unit = {},
   onMarkKhatmahBlockDone: (KhatmahBlock) -> Unit = {}
@@ -428,6 +444,10 @@ fun ReelsVideoModeStage(
   val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
   var isFullscreen by remember { mutableStateOf(false) }
+  // Like a video player: while reciting, the controls step aside after a few seconds untouched and a
+  // tap brings them back. Only an automatic hide is undone by a pause; a chosen fullscreen stays.
+  var autoHidden by remember { mutableStateOf(false) }
+  var lastInteractionAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
 
   var isLifecycleResumed by remember { mutableStateOf(true) }
   DisposableEffect(lifecycleOwner) {
@@ -443,6 +463,23 @@ fun ReelsVideoModeStage(
   }
 
   val isPlaying = playbackState.phase == ReelsPlaybackPhase.PLAYING
+  LaunchedEffect(isFullscreen, isPlaying, isSilentFocusMode, holdControls, lastInteractionAt) {
+    if (!isFullscreen && isPlaying && !isSilentFocusMode && !holdControls) {
+      delay(VIDEO_CONTROLS_AUTO_HIDE_MS)
+      autoHidden = true
+      isFullscreen = true
+    }
+  }
+  LaunchedEffect(isPlaying, holdControls) {
+    // Paused (or a sheet/card opened) while auto-hidden: bring the controls back.
+    if ((!isPlaying || holdControls) && autoHidden) {
+      autoHidden = false
+      isFullscreen = false
+    }
+  }
+  LaunchedEffect(isFullscreen) {
+    if (!isFullscreen) autoHidden = false
+  }
   val window = (context as? Activity)?.window
   DisposableEffect(window, isPlaying, isSilentFocusMode, isLifecycleResumed) {
     if ((isPlaying || isSilentFocusMode) && isLifecycleResumed) {
@@ -675,8 +712,17 @@ fun ReelsVideoModeStage(
     val latestOnPrevious by rememberUpdatedState(onPrevious)
     val latestOnTogglePauseResume by rememberUpdatedState(onTogglePauseResume)
     var isPinchingNow by remember { mutableStateOf(false) }
+    // The ayah lives between the bars that are showing (measured, so a taller top bar, the mode
+    // switch or the session label never sits over the text); long ayahs scroll inside that window.
+    val density = LocalDensity.current
+    var topChromePx by remember { mutableIntStateOf(0) }
+    var bottomChromePx by remember { mutableIntStateOf(0) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val measuredTop = with(density) { topChromePx.toDp() } - statusTop + 6.dp
+    val measuredBottom = with(density) { bottomChromePx.toDp() } - navBottom + 6.dp
     val stageTopPadding by animateDpAsState(
-      targetValue = if (isFullscreen) 52.dp else 96.dp,
+      targetValue = if (isFullscreen) 52.dp else maxOf(96.dp, measuredTop),
       animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
       label = "stage_top_padding"
     )
@@ -684,14 +730,25 @@ fun ReelsVideoModeStage(
       targetValue = when {
         isFullscreen && isSilentFocusMode -> 96.dp
         isFullscreen -> 36.dp
-        isSilentFocusMode -> 104.dp
-        else -> 156.dp
+        isSilentFocusMode -> maxOf(104.dp, measuredBottom)
+        else -> maxOf(156.dp, measuredBottom)
       },
       animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
       label = "stage_bottom_padding"
     )
-    Box(modifier = Modifier.fillMaxSize()) {
-      // Center stage stays fixed behind overlaid bars so toggling fullscreen never jumps the verse vertically
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        // Any touch counts as activity: the auto-hide countdown starts over.
+        .pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) {
+              awaitPointerEvent(PointerEventPass.Initial)
+              lastInteractionAt = SystemClock.uptimeMillis()
+            }
+          }
+        }
+    ) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -767,15 +824,31 @@ fun ReelsVideoModeStage(
             )
           }
           .pointerInput(Unit) {
-            detectTapGestures(
-              onTap = {
+            // A single tap shows / hides the controls at once (no wait to rule out a double tap). A
+            // second tap close behind undoes that and acts as the double tap.
+            var lastTapAt = 0L
+            var lastTapPos = Offset.Zero
+            var fullscreenBeforeTap = false
+            val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
+            val doubleTapSlop = 100.dp.toPx()
+            detectTapGestures(onTap = { offset ->
+              val now = SystemClock.uptimeMillis()
+              val isDouble = now - lastTapAt <= doubleTapTimeout && (offset - lastTapPos).getDistance() <= doubleTapSlop
+              if (!isDouble) {
+                lastTapAt = now
+                lastTapPos = offset
                 if (latestShowAppearance) {
                   showAppearancePopover = false
+                  lastTapAt = 0L
                 } else {
+                  fullscreenBeforeTap = isFullscreen
                   isFullscreen = !isFullscreen
                 }
-              },
-              onDoubleTap = { offset ->
+                return@detectTapGestures
+              }
+              lastTapAt = 0L
+              isFullscreen = fullscreenBeforeTap
+              run {
                 when (
                   resolveVideoCanvasDoubleTapAction(
                     tapX = offset.x,
@@ -798,7 +871,7 @@ fun ReelsVideoModeStage(
                   VideoCanvasDoubleTapAction.NONE -> Unit
                 }
               }
-            )
+            })
           }
           .statusBarsPadding()
           .navigationBarsPadding()
@@ -1074,7 +1147,7 @@ fun ReelsVideoModeStage(
           .align(Alignment.TopCenter)
           .fillMaxWidth()
       ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().onSizeChanged { topChromePx = it.height }) {
           VideoModeTopBar(
             surah = surah,
             displayAyah = displayAyah,
@@ -1104,6 +1177,7 @@ fun ReelsVideoModeStage(
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
+          .onSizeChanged { bottomChromePx = it.height }
       ) {
         if (isSilentFocusMode) {
           SilentFocusTasbihDock(
@@ -1169,6 +1243,8 @@ fun ReelsVideoModeStage(
             onNext = onNext,
             onCycleRepeat = onCycleRepeat,
             onCycleSleepTimer = onCycleSleepTimer,
+            sessionLabel = sessionBanner,
+            onOpenSessionSettings = onOpenSessionSettings,
             onSkipRecitePause = onSkipRecitePause
           )
         }
@@ -1189,27 +1265,51 @@ fun ReelsVideoModeStage(
         } else {
           ""
         }
-        val hudTitle = if (isSilentFocusMode) {
-          "${surah.name}$pageLabel"
-        } else {
-          "${surah.name} · $displayAyah / ${surah.ayahCount}$pageLabel"
+        val hudTitle = when {
+          sessionBanner != null -> sessionBanner
+          isSilentFocusMode -> "${surah.name}$pageLabel"
+          else -> "${surah.name} · $displayAyah / ${surah.ayahCount}$pageLabel"
         }
+        val hudFraction = (displayAyah.toFloat() / surah.ayahCount.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(
-            text = hudTitle,
-            color = Color.White.copy(alpha = 0.66f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-              .weight(1f)
-              .padding(end = 12.dp)
-          )
+          // While the controls are hidden: just where you are (the Before Sleep step) and how far.
+          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              if (sessionBanner != null) {
+                Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
+              }
+              Text(
+                text = hudTitle,
+                color = if (sessionBanner != null) Color(0xFFEBD08A) else Color.White.copy(alpha = 0.66f),
+                fontSize = 12.sp,
+                fontWeight = if (sessionBanner != null) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            if (!isSilentFocusMode) {
+              Box(
+                modifier = Modifier
+                  .padding(top = 6.dp)
+                  .fillMaxWidth()
+                  .height(2.5.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .background(Color.White.copy(alpha = 0.16f))
+              ) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth(hudFraction)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF25A180).copy(alpha = 0.78f))
+                )
+              }
+            }
+          }
           VideoModeCircleAction(
             icon = Icons.Filled.FullscreenExit,
             desc = stringResource(R.string.reels_video_mode_fullscreen_exit),
@@ -1229,8 +1329,6 @@ fun ReelsVideoModeStage(
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
       ) {
-        val fullFraction = (displayAyah.toFloat() / surah.ayahCount.coerceAtLeast(1).toFloat())
-          .coerceIn(0f, 1f)
         if (isSilentFocusMode) {
           val awaitingReveal = isHifzBlurEnabled && !isHifzRevealed
           val canAdvance = awaitingReveal || displayAyah < surah.ayahCount || nextSurah != null
@@ -1257,29 +1355,6 @@ fun ReelsVideoModeStage(
                 }
               }
             )
-          }
-        } else {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .navigationBarsPadding()
-              .padding(horizontal = 24.dp, vertical = 14.dp)
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color.White.copy(alpha = 0.16f))
-            ) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth(fullFraction)
-                  .height(2.5.dp)
-                  .clip(RoundedCornerShape(999.dp))
-                  .background(Color(0xFF25A180).copy(alpha = 0.78f))
-              )
-            }
           }
         }
       }
@@ -1506,8 +1581,16 @@ private fun VideoModeTransportDock(
   onNext: () -> Unit,
   onCycleRepeat: () -> Unit,
   onCycleSleepTimer: () -> Unit,
+  /**
+   * A guided session (Before Sleep): its step, shown in place of the range pill so nothing sits over
+   * the ayah, and Next / Previous always lead somewhere (the next step).
+   */
+  sessionLabel: String? = null,
+  /** Tapping the session label opens its settings. */
+  onOpenSessionSettings: () -> Unit = {},
   onSkipRecitePause: () -> Unit
 ) {
+  val guidedSession = sessionLabel != null
   val isLoading = playbackState.phase == ReelsPlaybackPhase.LOADING
   val isPlaying = playbackState.phase == ReelsPlaybackPhase.PLAYING
   val showLoadingBanner = rememberAudioLoadingBannerVisible(playbackState)
@@ -1637,7 +1720,7 @@ private fun VideoModeTransportDock(
           add(ReelsAudioControls.formatPlaybackSpeedLabel(playbackState.playbackSpeed))
         }
       }
-      val learningSummary = learningParts.joinToString(" · ")
+      val learningSummary = sessionLabel ?: learningParts.joinToString(" · ")
       val reciteRemainingMs = playbackState.recitePauseRemainingMs
       val showReciteCountdown = reciteRemainingMs != null && reciteRemainingMs > 0L
       AnimatedVisibility(visible = learningSummary.isNotEmpty() || showReciteCountdown) {
@@ -1655,18 +1738,34 @@ private fun VideoModeTransportDock(
               border = BorderStroke(0.75.dp, Color(0xFFEBD08A).copy(alpha = 0.48f)),
               modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .clickable(onClick = onCycleRepeat)
+                .clickable(onClick = if (guidedSession) onOpenSessionSettings else onCycleRepeat)
             ) {
-              Text(
-                text = learningSummary,
-                color = Color(0xFFEBD08A),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-              )
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                if (guidedSession) {
+                  Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
+                }
+                Text(
+                  text = learningSummary,
+                  color = Color(0xFFEBD08A),
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis
+                )
+                if (guidedSession) {
+                  Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = stringResource(R.string.reels_night_card_customize),
+                    tint = Color(0xFFEBD08A),
+                    modifier = Modifier.size(12.dp)
+                  )
+                }
+              }
             }
           }
           if (showReciteCountdown) {
@@ -1698,8 +1797,8 @@ private fun VideoModeTransportDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
       ) {
-        val canGoPrev = displayAyah > 1 || prevSurah != null
-        val canGoNext = displayAyah < surah.ayahCount || nextSurah != null
+        val canGoPrev = guidedSession || displayAyah > 1 || prevSurah != null
+        val canGoNext = guidedSession || displayAyah < surah.ayahCount || nextSurah != null
 
         VideoTransportIconButton(
           icon = Icons.Filled.Repeat,
@@ -2652,3 +2751,6 @@ private fun BackdropCatalogThumb(
     )
   }
 }
+
+/** Untouched this long while reciting, Video Mode hides its controls (a tap brings them back). */
+private const val VIDEO_CONTROLS_AUTO_HIDE_MS = 4_000L
