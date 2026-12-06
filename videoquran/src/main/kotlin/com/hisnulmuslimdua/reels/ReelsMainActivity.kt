@@ -503,6 +503,11 @@ private fun ReelsAppRoot(
   }
 
   var showProtectionSheet by remember { mutableStateOf(false) }
+  var showRuqyahSheet by remember { mutableStateOf(false) }
+  val startRuqyah: () -> Unit = {
+    selectedHomeTab = ReelsHomeTab.HOME
+    startRecitation(ReelsRuqyah.session(context))
+  }
   // Morning & Evening Protection: the period in progress, or the one asked for.
   val startProtection: (ProtectionPeriod?) -> Unit = { period ->
     selectedHomeTab = ReelsHomeTab.HOME
@@ -570,11 +575,9 @@ private fun ReelsAppRoot(
       // Also a range restarted from an ayah inside the step (Next / Previous within it).
       if (current.sura == sura && current.endAyah == endAyah && startAyah in current.startAyah..current.endAyah) {
         val nextIndex = recitationIndex + 1
-        val next = recitationSteps.getOrNull(nextIndex)
-        if (next == null) {
-          finishRecitation()
-        } else if (next.pauseBefore.millis > 0L) {
-          val pauseMillis = next.pauseBefore.millis
+        val hasNext = nextIndex < recitationSteps.size
+        val pauseMillis = recitationSteps[recitationIndex].pauseAfter.millis
+        if (pauseMillis > 0L) {
           recitationPauseEndsAt = System.currentTimeMillis() + pauseMillis
           recitationPauseJob?.cancel()
           recitationPauseJob = rootScope.launch {
@@ -582,11 +585,13 @@ private fun ReelsAppRoot(
             recitationPauseEndsAt = null
             recitationPauseJob = null
             if (recitationIndex == nextIndex - 1 && isReaderVideoMode) {
-              playRecitationStep(nextIndex)
+              if (hasNext) playRecitationStep(nextIndex) else finishRecitation()
             }
           }
-        } else {
+        } else if (hasNext) {
           playRecitationStep(nextIndex)
+        } else {
+          finishRecitation()
         }
       } else {
         // The user started something else in Video Mode; stop following the playlist.
@@ -866,7 +871,7 @@ private fun ReelsAppRoot(
         onClearPendingScroll = { pendingScrollTarget = null },
         isVideoMode = isReaderVideoMode,
         rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
-          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet ||
+          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet || showRuqyahSheet ||
           showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
@@ -895,6 +900,7 @@ private fun ReelsAppRoot(
             onOpenSettings = when (session?.settings) {
               RecitationSettings.BEFORE_SLEEP -> ({ showNightCustomizeSheet = true })
               RecitationSettings.PROTECTION -> ({ showProtectionSheet = true })
+              RecitationSettings.RUQYAH -> ({ showRuqyahSheet = true })
               null -> null
             }
           )
@@ -942,15 +948,15 @@ private fun ReelsAppRoot(
       )
       val pauseEndsAt = recitationPauseEndsAt
       val session = recitationSession
-      val upcoming = recitationSteps.getOrNull(recitationIndex + 1)
-      val upcomingItem = session?.item(recitationIndex + 1)
-      val pauseNote = upcoming?.pauseBefore?.noteRes
-      if (pauseEndsAt != null && session != null && upcoming != null && upcomingItem != null && pauseNote != null && isReaderVideoMode) {
+      val pausedIndex = recitationIndex
+      val pauseNote = recitationSteps.getOrNull(pausedIndex)?.pauseAfter?.noteRes
+      if (pauseEndsAt != null && session != null && pauseNote != null && isReaderVideoMode) {
         RecitationPauseCard(
           icon = session.routine.icon,
           noteRes = pauseNote,
-          round = upcoming.pass + 1,
-          rounds = upcomingItem.rounds,
+          countdown = { seconds ->
+            ReelsRecitationEngine.countdown(context, session.routine, session.steps, pausedIndex, seconds)
+          },
           endsAtMillis = pauseEndsAt,
           onContinue = { goToRecitationStep(recitationIndex + 1) }
         )
@@ -1074,6 +1080,8 @@ private fun ReelsAppRoot(
                   onOpenNightCustomize = { showNightCustomizeSheet = true },
                   onStartProtection = { startProtection(it) },
                   onOpenProtectionCustomize = { showProtectionSheet = true },
+                  onStartRuqyah = startRuqyah,
+                  onOpenRuqyah = { showRuqyahSheet = true },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
                     selectedHomeTab = ReelsHomeTab.HOME
@@ -1227,6 +1235,17 @@ private fun ReelsAppRoot(
       )
     }
 
+    if (showRuqyahSheet) {
+      RuqyahSheet(
+        palette = palette,
+        onRecite = {
+          showRuqyahSheet = false
+          startRuqyah()
+        },
+        onDismiss = { showRuqyahSheet = false }
+      )
+    }
+
     if (showProtectionSheet) {
       ProtectionCustomizeSheet(palette = palette, onDismiss = { showProtectionSheet = false })
     }
@@ -1341,6 +1360,8 @@ private fun ReelsIndexShell(
   onOpenNightCustomize: () -> Unit,
   onStartProtection: (ProtectionPeriod?) -> Unit = {},
   onOpenProtectionCustomize: () -> Unit = {},
+  onStartRuqyah: () -> Unit = {},
+  onOpenRuqyah: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -1749,6 +1770,8 @@ private fun ReelsIndexShell(
           onOpenNightCustomize = onOpenNightCustomize,
           onStartProtection = onStartProtection,
           onOpenProtectionCustomize = onOpenProtectionCustomize,
+          onStartRuqyah = onStartRuqyah,
+          onOpenRuqyah = onOpenRuqyah,
           onStartFridayKahf = onStartFridayKahf,
           onReadKahf = onReadKahf,
           onOpenSurah = onOpenSurah
@@ -2445,6 +2468,8 @@ private fun ReelsSurahsIndexContent(
   onOpenNightCustomize: () -> Unit,
   onStartProtection: (ProtectionPeriod?) -> Unit = {},
   onOpenProtectionCustomize: () -> Unit = {},
+  onStartRuqyah: () -> Unit = {},
+  onOpenRuqyah: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -2718,6 +2743,22 @@ private fun ReelsSurahsIndexContent(
       // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
       if (khatmahSnapshot == null) {
         item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
+      }
+    }
+
+    // Every recitation routine, to play any time (Ruqyah lives only here).
+    if (cardsVisible) {
+      item(key = "recitations_card") {
+        RecitationsHomeCard(
+          palette = palette,
+          nightRevision = nightRevision,
+          onPlayNight = onStartNightRecitation,
+          onOpenNight = onOpenNightCustomize,
+          onPlayProtection = { onStartProtection(null) },
+          onOpenProtection = onOpenProtectionCustomize,
+          onPlayRuqyah = onStartRuqyah,
+          onOpenRuqyah = onOpenRuqyah
+        )
       }
     }
 

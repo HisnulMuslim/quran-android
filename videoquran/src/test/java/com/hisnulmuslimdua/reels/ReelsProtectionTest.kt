@@ -48,7 +48,7 @@ class ReelsProtectionTest {
       "112:1-4", "113:1-5", "114:1-6"
     ).inOrder()
     // Abu Dawud 5082 says recite: no blow-and-wipe pause between rounds, unlike Before Sleep.
-    assertThat(session.steps.all { it.pauseBefore == RecitationPause.None }).isTrue()
+    assertThat(session.steps.all { it.pauseAfter == RecitationPause.None }).isTrue()
     assertThat(session.title(context, 4)).isEqualTo("Morning Protection · 2 of 2 · The three Quls · Round 2 of 3")
     assertThat(session.routine.completion).isInstanceOf(RecitationCompletion.Line::class.java)
   }

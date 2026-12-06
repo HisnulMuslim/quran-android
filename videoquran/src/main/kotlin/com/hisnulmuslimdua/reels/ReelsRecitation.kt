@@ -89,7 +89,12 @@ data class RecitationItem(
   val segments: List<RecitationSegment>,
   /** Odd counts (1, 3, 5, 7); anything else is played as [rounds]. */
   val repeats: Int = 1,
-  val pause: RecitationPause = RecitationPause.None
+  /**
+   * After each round but the last (the Quls before sleep), or after every round with [pauseAfterLast]
+   * (ruqyah: blow after each recitation, the last one included).
+   */
+  val pause: RecitationPause = RecitationPause.None,
+  val pauseAfterLast: Boolean = false
 ) {
   /** How many times it is recited: [repeats] clamped to an odd 1…7. */
   val rounds: Int get() = oddRepeats(repeats)
@@ -105,10 +110,33 @@ data class RecitationItem(
   }
 }
 
+/** A du'a shown when a routine ends. */
+enum class RecitationDua(
+  @StringRes val arabicRes: Int,
+  @StringRes val transliterationRes: Int,
+  @StringRes val meaningRes: Int,
+  @StringRes val referenceRes: Int
+) {
+  /** Before Sleep. */
+  SLEEP(
+    R.string.reels_night_done_dua_arabic,
+    R.string.reels_night_done_dua_translit,
+    R.string.reels_night_done_dua_meaning,
+    R.string.reels_night_done_dua_ref
+  ),
+  /** Ruqyah: the Prophet's ﷺ du'a for the sick. */
+  HEALING(
+    R.string.reels_ruqyah_dua_arabic,
+    R.string.reels_ruqyah_dua_translit,
+    R.string.reels_ruqyah_dua_meaning,
+    R.string.reels_ruqyah_dua_ref
+  )
+}
+
 /** How a routine closes once its last step ends. */
 sealed class RecitationCompletion {
-  /** The sleeping du'a (Before Sleep). */
-  data object SleepDua : RecitationCompletion()
+  /** "<Name> complete" with a du'a (Before Sleep, Ruqyah). */
+  data class Dua(val dua: RecitationDua) : RecitationCompletion()
   /** "<Name> complete". */
   data object Plain : RecitationCompletion()
   /** "<Name> complete" with a closing line (a hadith and its source). */
@@ -129,8 +157,8 @@ data class RecitationRoutine(
 /** One step of the expanded playlist. */
 data class RecitationStep(
   val segment: RecitationSegment,
-  /** Pause before this step (before each repeat round of an item). */
-  val pauseBefore: RecitationPause = RecitationPause.None,
+  /** Pause after this step (after a round of an item). */
+  val pauseAfter: RecitationPause = RecitationPause.None,
   /** Index into the routine's items. */
   val itemIndex: Int,
   /** 0-based round. */
@@ -141,21 +169,36 @@ object ReelsRecitationEngine {
 
   /**
    * Expands items into play steps in order, repeating each item's segments [RecitationItem.rounds]
-   * times with its pause before every round after the first.
+   * times with its pause after every round but the last (or after every round with
+   * [RecitationItem.pauseAfterLast]).
    */
   fun playlist(items: List<RecitationItem>): List<RecitationStep> =
     items.flatMapIndexed { itemIndex, item ->
       (0 until item.rounds).flatMap { pass ->
         item.segments.mapIndexed { index, segment ->
+          val roundEnds = index == item.segments.lastIndex
+          val pauses = roundEnds && (pass < item.rounds - 1 || item.pauseAfterLast)
           RecitationStep(
             segment = segment,
-            pauseBefore = if (pass > 0 && index == 0) item.pause else RecitationPause.None,
+            pauseAfter = if (pauses) item.pause else RecitationPause.None,
             itemIndex = itemIndex,
             pass = pass
           )
         }
       }
     }
+
+  /** The countdown line on the pause card after [index]: the next round, the next item, or the end. */
+  fun countdown(context: Context, routine: RecitationRoutine, steps: List<RecitationStep>, index: Int, seconds: Int): String {
+    val next = steps.getOrNull(index + 1)
+      ?: return context.getString(R.string.reels_recitation_pause_finishing, seconds)
+    val item = routine.items[next.itemIndex]
+    return if (next.itemIndex == steps.getOrNull(index)?.itemIndex) {
+      context.getString(R.string.reels_recitation_pause_countdown, next.pass + 1, item.rounds, seconds)
+    } else {
+      context.getString(R.string.reels_recitation_pause_next, item.title, seconds)
+    }
+  }
 
   /** "Before Sleep · 3 of 5 · Ayat al-Kursi" / "Before Sleep · 5 of 5 · The three Quls · Round 2 of 3". */
   fun title(context: Context, routine: RecitationRoutine, step: RecitationStep): String {
@@ -175,7 +218,7 @@ object ReelsRecitationEngine {
 }
 
 /** Routine settings the reader can open from the step chip. */
-enum class RecitationSettings { BEFORE_SLEEP, PROTECTION }
+enum class RecitationSettings { BEFORE_SLEEP, PROTECTION, RUQYAH }
 
 /** The playlist Video Mode follows; ends when the user plays something else. */
 class RecitationSession(
@@ -206,8 +249,8 @@ private val RecitationCard = Color(0xFF0B2A23)
 internal fun RecitationPauseCard(
   icon: ImageVector,
   @StringRes noteRes: Int,
-  round: Int,
-  rounds: Int,
+  /** "Round 2 of 3 starts in 5" / "Next: Ayat al-Kursi in 5" / "Finishing in 5". */
+  countdown: (Int) -> String,
   endsAtMillis: Long,
   onContinue: () -> Unit
 ) {
@@ -243,7 +286,7 @@ internal fun RecitationPauseCard(
           lineHeight = 22.sp
         )
         Text(
-          text = stringResource(R.string.reels_recitation_pause_countdown, round, rounds, seconds),
+          text = countdown(seconds),
           color = Color.White.copy(alpha = 0.75f),
           fontSize = 14.sp,
           textAlign = TextAlign.Center
@@ -302,10 +345,11 @@ internal fun RecitationCompletionCard(routine: RecitationRoutine, onDone: () -> 
             modifier = Modifier.padding(top = 12.dp)
           )
         }
-        if (completion == RecitationCompletion.SleepDua) {
+        if (completion is RecitationCompletion.Dua) {
+          val dua = completion.dua
           Spacer(Modifier.height(18.dp))
           Text(
-            text = stringResource(R.string.reels_night_done_dua_arabic),
+            text = stringResource(dua.arabicRes),
             color = Color.White,
             fontSize = 26.sp,
             textAlign = TextAlign.Center,
@@ -313,21 +357,21 @@ internal fun RecitationCompletionCard(routine: RecitationRoutine, onDone: () -> 
           )
           Spacer(Modifier.height(6.dp))
           Text(
-            text = stringResource(R.string.reels_night_done_dua_translit),
+            text = stringResource(dua.transliterationRes),
             color = RecitationGold,
             fontSize = 14.sp,
             fontStyle = FontStyle.Italic,
             textAlign = TextAlign.Center
           )
           Text(
-            text = stringResource(R.string.reels_night_done_dua_meaning),
+            text = stringResource(dua.meaningRes),
             color = Color.White.copy(alpha = 0.8f),
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 4.dp)
           )
           Text(
-            text = stringResource(R.string.reels_night_done_dua_ref),
+            text = stringResource(dua.referenceRes),
             color = Color.White.copy(alpha = 0.5f),
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 4.dp)

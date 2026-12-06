@@ -70,11 +70,11 @@ class ReelsNightRecitationTest {
       "112:1-4", "113:1-5", "114:1-6",
       "112:1-4", "113:1-5", "114:1-6"
     ).inOrder()
-    val pausedIndexes = steps.indices.filter { steps[it].pauseBefore.millis > 0L }
-    assertThat(pausedIndexes).containsExactly(7, 10)
-    // Between Quls rounds: blow into the hands and wipe, for 8 seconds.
-    assertThat(steps[7].pauseBefore).isInstanceOf(RecitationPause.Blow::class.java)
-    assertThat(steps[7].pauseBefore.millis).isEqualTo(8_000L)
+    // Between Quls rounds (after An-Nas of rounds 1 and 2, not after the last): blow and wipe, 8 seconds.
+    val pausedIndexes = steps.indices.filter { steps[it].pauseAfter.millis > 0L }
+    assertThat(pausedIndexes).containsExactly(6, 9)
+    assertThat(steps[6].pauseAfter).isInstanceOf(RecitationPause.Blow::class.java)
+    assertThat(steps[6].pauseAfter.millis).isEqualTo(8_000L)
   }
 
   @Test
@@ -105,7 +105,10 @@ class ReelsNightRecitationTest {
     )
     val steps = ReelsRecitationEngine.playlist(listOf(item))
     assertThat(steps).hasSize(5) // 4 is played as 5
-    assertThat(steps.map { it.pauseBefore.millis }).containsExactly(0L, 5_000L, 5_000L, 5_000L, 5_000L).inOrder()
+    assertThat(steps.map { it.pauseAfter.millis }).containsExactly(5_000L, 5_000L, 5_000L, 5_000L, 0L).inOrder()
+    // With pauseAfterLast (ruqyah) the last round is followed by its pause too.
+    val ruqyah = ReelsRecitationEngine.playlist(listOf(item.copy(repeats = 3, pause = RecitationPause.Blow(), pauseAfterLast = true)))
+    assertThat(ruqyah.map { it.pauseAfter.millis }).containsExactly(8_000L, 8_000L, 8_000L).inOrder()
   }
 
   @Test
