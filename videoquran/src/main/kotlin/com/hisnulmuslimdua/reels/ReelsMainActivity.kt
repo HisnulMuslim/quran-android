@@ -2712,6 +2712,29 @@ private fun ReelsSurahsIndexContent(
   }
   val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
 
+  // Hoist Daily Verse deck + loaded state above LazyColumn so it preloads when Today opens
+  // and survives scrolling off-screen without resetting to a spinner or fluctuating height.
+  val dailyVerseDeck = remember(dailyVerseFeed) {
+    dailyVerseFeed?.let { ReelsDailyVerseCatalog.buildDeck(it, fridayCardOn = ReelsFriday.isEnabled(context)) }.orEmpty()
+  }
+  var dailyVerseIndex by remember { mutableIntStateOf(0) }
+  val dailyVerseTargetSpec = if (dailyVerseDeck.isNotEmpty()) dailyVerseDeck[dailyVerseIndex % dailyVerseDeck.size] else null
+  var dailyVerseLoadedState by remember(dataRevision) { mutableStateOf<LoadedDailyVerseState?>(null) }
+  LaunchedEffect(showCards, dailyVerseTargetSpec, dataRevision, catalog) {
+    if (!showCards) return@LaunchedEffect
+    val requestSpec = dailyVerseTargetSpec ?: return@LaunchedEffect
+    val loaded = withContext(Dispatchers.IO) {
+      ReelsQuranRepository.buildShareCardDataForRange(
+        context = context,
+        sura = requestSpec.sura,
+        startAyah = requestSpec.startAyah,
+        endAyah = requestSpec.endAyah,
+        catalog = catalog
+      )
+    }
+    dailyVerseLoadedState = LoadedDailyVerseState(entry = requestSpec, cardData = loaded)
+  }
+
   // The night card is inserted above the plan card once its state loads (or at its start time);
   // a lazy list keeps the plan card anchored, which would leave the new card just out of view.
   val homeListState = rememberLazyListState()
@@ -2838,45 +2861,20 @@ private fun ReelsSurahsIndexContent(
       }
     }
 
-    // Journey, with Saved & Tags beside it once anything is saved.
-    if (cardsVisible) {
-      item(key = "journey_row") {
-        if (bookmarksSnapshot.items.isNotEmpty()) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(IntrinsicSize.Min)
-              .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            JourneyHomeTile(palette = palette, onClick = onOpenReadingJournal, modifier = Modifier.weight(1f).fillMaxHeight())
-            SavedTagsHomeTile(
-              palette = palette,
-              count = bookmarksSnapshot.items.size,
-              onClick = onOpenSavedTags,
-              modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-          }
-        } else {
-          JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
-        }
-      }
-      // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
-      if (khatmahSnapshot == null) {
-        item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
-      }
-      // Once they've had a day with the Qur'an: one ask for notifications (Android 13+).
-      item(key = "notification_ask_row") { NotificationAskHomeRow(palette = palette) }
-    }
-
-    // The Daily Verse: new each day, so it leads the routines that can be played any time.
+    // The Daily Verse: fresh each day, right after the core reading cards.
     if (cardsVisible) {
       item(key = "daily_verse_section") {
         DailyVerseCard(
           surahs = surahs,
           catalog = catalog,
-          dailyVerseFeed = dailyVerseFeed,
-          dataRevision = dataRevision,
+          targetSpec = dailyVerseTargetSpec,
+          loadedState = dailyVerseLoadedState,
+          canShuffle = dailyVerseDeck.size > 1,
+          onShuffle = {
+            if (dailyVerseDeck.isNotEmpty()) {
+              dailyVerseIndex = (dailyVerseIndex + 1) % dailyVerseDeck.size
+            }
+          },
           notifRevision = notifRevision,
           arabicFont = arabicFont,
           onDailyNotificationChanged = onDailyNotificationChanged,
@@ -2911,6 +2909,37 @@ private fun ReelsSurahsIndexContent(
           onOpenAll = onOpenRecitations
         )
       }
+    }
+
+    // Journey, with Saved & Tags beside it once anything is saved.
+    if (cardsVisible) {
+      item(key = "journey_row") {
+        if (bookmarksSnapshot.items.isNotEmpty()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(IntrinsicSize.Min)
+              .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            JourneyHomeTile(palette = palette, onClick = onOpenReadingJournal, modifier = Modifier.weight(1f).fillMaxHeight())
+            SavedTagsHomeTile(
+              palette = palette,
+              count = bookmarksSnapshot.items.size,
+              onClick = onOpenSavedTags,
+              modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+          }
+        } else {
+          JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
+        }
+      }
+      // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
+      if (khatmahSnapshot == null) {
+        item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
+      }
+      // Once they've had a day with the Qur'an: one ask for notifications (Android 13+).
+      item(key = "notification_ask_row") { NotificationAskHomeRow(palette = palette) }
     }
 
     // Done tonight: a single line below the reading cards.
@@ -3116,8 +3145,10 @@ private data class LoadedDailyVerseState(
 private fun DailyVerseCard(
   surahs: List<ReelsSurahInfo>,
   catalog: List<ReelsTranslationItem>,
-  dailyVerseFeed: ReelsDailyVerseFeed?,
-  dataRevision: Int,
+  targetSpec: ReelsDailyVerseEntry?,
+  loadedState: LoadedDailyVerseState?,
+  canShuffle: Boolean,
+  onShuffle: () -> Unit,
   notifRevision: Int,
   arabicFont: androidx.compose.ui.text.font.FontFamily,
   onDailyNotificationChanged: () -> Unit,
@@ -3128,10 +3159,6 @@ private fun DailyVerseCard(
   val palette = LocalReelsPalette.current
   val scope = rememberCoroutineScope()
 
-  val deck = remember(dailyVerseFeed) {
-    dailyVerseFeed?.let { ReelsDailyVerseCatalog.buildDeck(it, fridayCardOn = ReelsFriday.isEnabled(context)) }.orEmpty()
-  }
-  var verseIndex by remember { mutableIntStateOf(0) }
   var spinCount by remember { mutableIntStateOf(0) }
   val iconRotation by animateFloatAsState(
     targetValue = spinCount * 360f,
@@ -3139,8 +3166,6 @@ private fun DailyVerseCard(
     label = "daily_verse_reload_rotation"
   )
 
-  val targetSpec = if (deck.isNotEmpty()) deck[verseIndex % deck.size] else null
-  var loadedState by remember(dataRevision) { mutableStateOf<LoadedDailyVerseState?>(null) }
   var notifEnabled by remember(notifRevision) {
     mutableStateOf(ReelsPreferences.isDailyNotificationEnabled(context))
   }
@@ -3171,20 +3196,6 @@ private fun DailyVerseCard(
     }
   }
 
-  LaunchedEffect(targetSpec, dataRevision, catalog) {
-    val requestSpec = targetSpec ?: return@LaunchedEffect
-    val loaded = withContext(Dispatchers.IO) {
-      ReelsQuranRepository.buildShareCardDataForRange(
-        context = context,
-        sura = requestSpec.sura,
-        startAyah = requestSpec.startAyah,
-        endAyah = requestSpec.endAyah,
-        catalog = catalog
-      )
-    }
-    loadedState = LoadedDailyVerseState(entry = requestSpec, cardData = loaded)
-  }
-
   val displayedState = loadedState
   val spec = displayedState?.entry ?: targetSpec
   val cardData = displayedState?.cardData
@@ -3204,12 +3215,6 @@ private fun DailyVerseCard(
       shadowElevation = 1.dp,
       modifier = Modifier
         .fillMaxWidth()
-        .animateContentSize(
-          animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-          )
-        )
         .clickable(enabled = surahInfo != null && spec != null) {
           val openSpec = spec ?: return@clickable
           surahInfo?.let { onOpenSurah(it, openSpec.startAyah) }
@@ -3354,9 +3359,9 @@ private fun DailyVerseCard(
               color = palette.surfaceElevated,
               modifier = Modifier
                 .size(32.dp)
-                .clickable(enabled = deck.isNotEmpty()) {
+                .clickable(enabled = canShuffle) {
                   spinCount++
-                  verseIndex = (verseIndex + 1) % deck.size
+                  onShuffle()
                 }
             ) {
               Box(contentAlignment = Alignment.Center) {
@@ -3390,8 +3395,7 @@ private fun DailyVerseCard(
           AnimatedContent(
             targetState = displayedState,
             transitionSpec = {
-              (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 10 }) togetherWith
-                (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 10 })
+              fadeIn(tween(180)) togetherWith fadeOut(tween(140))
             },
             label = "daily_verse_body"
           ) { state ->
