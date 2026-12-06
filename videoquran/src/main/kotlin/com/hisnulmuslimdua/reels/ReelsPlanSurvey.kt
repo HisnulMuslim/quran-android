@@ -273,6 +273,30 @@ internal object ReelsPlanSurvey {
   /** The well-known way, offered gently when the suggestion is lighter: 4 pages after each Salah. */
   fun popularWayMinutes(minutesPerPage: Double): Int = ceil(4 * minutesPerPage).toInt()
 
+  enum class FourPagesOffer { NONE, RAMADAN, REGULAR, GENTLE }
+
+  /** Ramadan, or the last two weeks of Sha'ban before it (Hijri). */
+  fun isRamadanSeason(now: Calendar = Calendar.getInstance()): Boolean {
+    val h = ReelsHijriCalendar.gregorianToHijri(
+      year = now.get(Calendar.YEAR),
+      month1Based = now.get(Calendar.MONTH) + 1,
+      day = now.get(Calendar.DAY_OF_MONTH)
+    )
+    return h.month1Based == 9 || (h.month1Based == 8 && h.day >= 15)
+  }
+
+  /**
+   * How to offer "4 pages after each Salah": as the main card in Ramadan (or for "Prepare for
+   * Ramadan"), as "the way many finish every month" for regular readers, and as a gentle
+   * "when you're ready" for everyone else. Nothing when the plan already is that.
+   */
+  fun fourPagesOffer(answers: PlanSurveyAnswers, result: PlanSurveyResult, now: Calendar = Calendar.getInstance()): FourPagesOffer {
+    if (result.pace == KhatmahPace.MONTHLY_30 && result.style == KhatmahScheduleStyle.FIVE_SALAH) return FourPagesOffer.NONE
+    if (answers.why == SurveyWhy.RAMADAN || isRamadanSeason(now)) return FourPagesOffer.RAMADAN
+    val regular = (answers.habit == SurveyHabit.DAILY || answers.habit == SurveyHabit.FEW_A_WEEK) && answers.why != SurveyWhy.RECONNECT
+    return if (regular) FourPagesOffer.REGULAR else FourPagesOffer.GENTLE
+  }
+
   fun finishLabel(dateKey: String): String {
     val (y, m, _) = ReelsHijriCalendar.parseDateKey(dateKey) ?: return ""
     return "${ReelsHijriCalendar.gregorianMonthName(m)} $y"
@@ -430,6 +454,34 @@ internal fun ReelsPlanSurveyFlow(
             }
           }
         }
+        val offer = remember(answers, result) { ReelsPlanSurvey.fourPagesOffer(answers, result) }
+        val fourPagesMinutes = ReelsPlanSurvey.popularWayMinutes(result.minutesPerPage)
+        val tryFourPages = {
+          answers = answers.copy(style = KhatmahScheduleStyle.FIVE_SALAH)
+          ladderOverride = ReelsPlanSurvey.ladder.lastIndex
+        }
+        // Ramadan: the 4-pages Khatmah is the main offer, for everyone.
+        if (offer == ReelsPlanSurvey.FourPagesOffer.RAMADAN) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardSurface,
+            border = BorderStroke(1.2.dp, gold.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text("KHATMAH IN RAMADAN", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = gold)
+              Text("4 pages after each Salah × 5 = 20 pages = 1 Juz’ a day", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+              Text("30 days of Ramadan = the whole Qur’an", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+              Text(
+                if (ReelsPlanSurvey.isRamadanSeason()) "For you, ~$fourPagesMinutes min after each Salah."
+                else "For you, ~$fourPagesMinutes min after each Salah. Create it just before Ramadan, or try it now to get used to it.",
+                fontSize = 12.5.sp,
+                color = palette.textSecondary
+              )
+              SurveyPrimaryButton(palette, "Try it", enabled = true) { tryFourPages() }
+            }
+          }
+        }
         // How it adds up, step by step.
         Surface(
           shape = RoundedCornerShape(14.dp),
@@ -451,10 +503,9 @@ internal fun ReelsPlanSurveyFlow(
           }
         }
         // The well-known way, offered (never pushed) when the suggestion is lighter.
-        // Only for people already reading regularly: a gentle start stays gentle.
-        val isPopularWay = result.pace == KhatmahPace.MONTHLY_30 && result.style == KhatmahScheduleStyle.FIVE_SALAH
-        val readsRegularly = answers.habit == SurveyHabit.DAILY || answers.habit == SurveyHabit.FEW_A_WEEK
-        if (!isPopularWay && readsRegularly && answers.why != SurveyWhy.RECONNECT) {
+        // Outside Ramadan: an invitation, worded for how the user reads now.
+        if (offer == ReelsPlanSurvey.FourPagesOffer.REGULAR || offer == ReelsPlanSurvey.FourPagesOffer.GENTLE) {
+          val regular = offer == ReelsPlanSurvey.FourPagesOffer.REGULAR
           Surface(
             shape = RoundedCornerShape(14.dp),
             color = Color.Transparent,
@@ -462,10 +513,20 @@ internal fun ReelsPlanSurveyFlow(
             modifier = Modifier.fillMaxWidth()
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text("The way many finish every month", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = gold)
               Text(
-                "4 pages after each Salah × 5 = 20 pages = 1 Juz’ a day = the whole Qur’an in 30 days. " +
-                  "For you, ~${ReelsPlanSurvey.popularWayMinutes(result.minutesPerPage)} min after each Salah.",
+                if (regular) "The way many finish every month" else "When you’re ready",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = gold
+              )
+              Text(
+                if (regular) {
+                  "4 pages after each Salah × 5 = 20 pages = 1 Juz’ a day = the whole Qur’an in 30 days. " +
+                    "For you, ~$fourPagesMinutes min after each Salah."
+                } else {
+                  "Many begin with 4 pages after each Salah: 1 Juz’ a day, the whole Qur’an in 30 days. " +
+                    "For you, ~$fourPagesMinutes min after each Salah."
+                },
                 fontSize = 12.5.sp,
                 color = palette.textSecondary
               )
@@ -476,10 +537,7 @@ internal fun ReelsPlanSurveyFlow(
                 color = palette.emeraldAccent,
                 modifier = Modifier
                   .clip(RoundedCornerShape(8.dp))
-                  .clickable {
-                    answers = answers.copy(style = KhatmahScheduleStyle.FIVE_SALAH)
-                    ladderOverride = ReelsPlanSurvey.ladder.lastIndex
-                  }
+                  .clickable { tryFourPages() }
                   .padding(vertical = 4.dp)
               )
             }
