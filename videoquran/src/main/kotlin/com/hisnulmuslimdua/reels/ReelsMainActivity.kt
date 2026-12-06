@@ -2600,6 +2600,10 @@ private fun ReelsSurahsIndexContent(
           JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
         }
       }
+      // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
+      if (khatmahSnapshot == null) {
+        item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
+      }
     }
 
     // Done tonight: a single line below the reading cards.

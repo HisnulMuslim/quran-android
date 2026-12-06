@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
@@ -534,6 +535,45 @@ internal fun JourneyHomeRow(palette: ReelsUiPalette, showWeek: Boolean, onClick:
       if (showWeek) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ReelsWeekDots(palette, compact = true) }
       }
+    }
+  }
+}
+
+/** Below the Journey row on Today when there is no Reading Plan: the way into the plan survey. */
+@Composable
+internal fun PlanPromptHomeRow(palette: ReelsUiPalette, onClick: () -> Unit) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = palette.cardSurface,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        Icons.Filled.CalendarMonth,
+        contentDescription = null,
+        tint = if (palette.isDark) ReelsGold else palette.emeraldAccent,
+        modifier = Modifier.size(20.dp)
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "Make a Reading Plan",
+          fontSize = 14.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textPrimary,
+          maxLines = 1
+        )
+        Text(text = "4 quick questions to find your pace", fontSize = 12.sp, color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      }
+      Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
     }
   }
 }
