@@ -731,6 +731,9 @@ private fun ReelsAppRoot(
     showKhatmahSheet = false
     showPrayerTimesSheet = false
     showNightCustomizeSheet = false
+    showProtectionSheet = false
+    showRuqyahSheet = false
+    customRoutineSheet = null
     showSavedTagsScreen = false
     tagPickerFromHomeItem = null
     ReelsAnalytics.logNotificationOpened(context, req.action)
@@ -822,6 +825,30 @@ private fun ReelsAppRoot(
       }
       ReelsPush.ACTION_QURAN -> {
         selectedHomeTab = ReelsHomeTab.QURAN
+      }
+      ReelsPush.ACTION_NIGHT_SETUP -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showNightCustomizeSheet = true
+      }
+      ReelsPush.ACTION_PROTECTION_SETUP -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showProtectionSheet = true
+      }
+      ReelsPush.ACTION_RUQYAH -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showRuqyahSheet = true
+      }
+      ReelsPush.ACTION_NEW_ROUTINE -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        customRoutineSheet = NEW_ROUTINE
+      }
+      ReelsPush.ACTION_JOURNEY -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showReadingJournalSheet = true
+      }
+      ReelsPush.ACTION_DAILY_VERSE -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showDisplaySheet = true
       }
       ReelsPush.ACTION_MESSAGE -> {
         selectedHomeTab = ReelsHomeTab.HOME

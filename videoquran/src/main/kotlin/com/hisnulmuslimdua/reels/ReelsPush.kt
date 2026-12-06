@@ -25,6 +25,12 @@ import java.net.URI
  * | plan | — | Reading Plan (a new user lands on the plan survey) |
  * | prayer_times | — | Prayer Times |
  * | friday_kahf | — | Friday Al-Kahf |
+ * | night | — | Night Recitation setup (before sleep, reminder) |
+ * | protection | — | Morning & Evening Protection setup |
+ * | ruqyah | — | Ruqyah |
+ * | routine | — | a new routine of their own |
+ * | journey | — | My Qur'an Journey |
+ * | daily_verse | — | Settings, with the Daily Verse Reminder |
  * | message (eid, announcement) | title, message | an in-app message with Share |
  * | url | url (https only) | the browser |
  */
@@ -54,6 +60,12 @@ internal object ReelsPush {
   const val ACTION_QURAN = "push_quran"
   const val ACTION_MESSAGE = "push_message"
   const val ACTION_URL = "push_url"
+  const val ACTION_NIGHT_SETUP = "push_night"
+  const val ACTION_PROTECTION_SETUP = "push_protection"
+  const val ACTION_RUQYAH = "push_ruqyah"
+  const val ACTION_NEW_ROUTINE = "push_routine"
+  const val ACTION_JOURNEY = "push_journey"
+  const val ACTION_DAILY_VERSE = "push_daily_verse"
 
   // Extras carried with those actions.
   const val EXTRA_TITLE = "reels_push_title"
@@ -125,6 +137,12 @@ internal object ReelsPush {
       "plan", "ramadan" -> ReelsTodayWidget.ACTION_OPEN_PLAN
       "prayer_times", "prayers" -> ReelsTodayWidget.ACTION_OPEN_PRAYER_TIMES
       "friday_kahf", "kahf" -> ReelsFriday.ACTION_FRIDAY_KAHF
+      "night", "sleep" -> ACTION_NIGHT_SETUP
+      "protection", "morning", "evening" -> ACTION_PROTECTION_SETUP
+      "ruqyah" -> ACTION_RUQYAH
+      "routine", "routines" -> ACTION_NEW_ROUTINE
+      "journey", "journal" -> ACTION_JOURNEY
+      "daily_verse", "reminder" -> ACTION_DAILY_VERSE
       "surah", "read" -> {
         sura = int(KEY_SURAH)?.takeIf { it in 1..114 } ?: return clear(intent)
         startAyah = int(KEY_AYAH)?.coerceAtLeast(1) ?: 1
