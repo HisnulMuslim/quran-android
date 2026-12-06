@@ -64,4 +64,28 @@ class ReelsMotivationTest {
     assertThat(ReelsVirtue.first(kursiPage..kursiPage)?.line).startsWith("Ayat al-Kursi")
     assertThat(ReelsMilestones.next(kursiPage)?.title).isEqualTo("Ayat al-Kursi")
   }
+
+  @Test
+  fun kahfParts_coverTheSurahInFiveRuns() {
+    ReelsHasanat.load(context)
+    val parts = ReelsFriday.parts()
+    assertThat(parts).hasSize(5)
+    assertThat(parts.first().first).isEqualTo(1)
+    assertThat(parts.last().last).isEqualTo(110)
+    parts.zipWithNext().forEach { (a, b) -> assertThat(b.first).isEqualTo(a.last + 1) }
+  }
+
+  @Test
+  fun quranDays_markTodayAndKeepAyahs() {
+    ReelsQuranDays.clearJourney(context)
+    ReelsQuranDays.markToday(context)
+    ReelsQuranDays.markToday(context)
+    assertThat(ReelsQuranDays.daysThisMonth(context)).isEqualTo(1)
+    assertThat(ReelsQuranDays.week(context).count { it.counts && it.isToday }).isEqualTo(1)
+    ReelsQuranDays.keepAyah(context, 94, 6)
+    val month = ReelsKhatmahPlanEngine.formatDateKey(java.util.Calendar.getInstance()).take(7)
+    assertThat(ReelsQuranDays.keptAyahs(context, month)).containsExactly(94 to 6)
+    ReelsQuranDays.recordSurah(context, 67)
+    assertThat(ReelsQuranDays.surahs(context, 7)).contains(67)
+  }
 }

@@ -319,6 +319,25 @@ fun KhatmahHomeCard(
           }
         }
 
+        // This week and the month's days with the Qur'an (a count that never resets).
+        val daysRevision by ReelsQuranDays.revision.collectAsState()
+        val daysThisMonth = remember(daysRevision, snapshot) { ReelsQuranDays.daysThisMonth(context) }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          ReelsWeekDots(palette = palette, compact = true)
+          Text(
+            text = if (daysThisMonth == 1) "1 day with the Qur’an\nthis month" else "$daysThisMonth days with the Qur’an\nthis month",
+            color = palette.textSecondary,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            lineHeight = 13.sp
+          )
+        }
+
         // Option B main context line: "After Dhuhr · 12:18 PM · Pages 5–8 (Al-Baqarah)"
         val mainLine = when {
           snapshot.isAllTodayDone -> {

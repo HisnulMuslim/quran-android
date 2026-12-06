@@ -1272,14 +1272,16 @@ object ReelsKhatmahStore {
     block: KhatmahBlock,
     now: Calendar = Calendar.getInstance()
   ): Pair<KhatmahPlanState, Boolean> {
+    val before = getState(context)
     val (next, completedAll) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(
-      previous = getState(context),
+      previous = before,
       completedEndPage = block.endPage,
       todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now),
       completedAtMillis = now.timeInMillis
     )
     saveState(context, next)
     ReelsKhatmahReminderManager.ensureScheduled(context, now)
+    ReelsQuranDays.afterReading(context, before, next)
     return next to completedAll
   }
 
@@ -1317,15 +1319,17 @@ object ReelsKhatmahStore {
     completedPage: Int,
     now: Calendar = Calendar.getInstance()
   ): Pair<KhatmahPlanState, Boolean> {
+    val before = getState(context)
     val (next, completedAll) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(
-      previous = getState(context),
+      previous = before,
       completedEndPage = completedPage,
       todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now),
       completedAtMillis = now.timeInMillis
     )
-    if (next != getState(context)) {
+    if (next != before) {
       saveState(context, next)
       ReelsKhatmahReminderManager.ensureScheduled(context, now)
+      ReelsQuranDays.afterReading(context, before, next)
     }
     return next to completedAll
   }
@@ -1347,6 +1351,7 @@ object ReelsKhatmahStore {
     if (next != before) {
       saveState(context, next)
       ReelsKhatmahReminderManager.ensureScheduled(context, now)
+      ReelsQuranDays.afterReading(context, before, next)
     }
     return next to completedAll
   }

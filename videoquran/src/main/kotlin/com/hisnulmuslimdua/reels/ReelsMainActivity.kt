@@ -243,6 +243,7 @@ class ReelsMainActivity : AppCompatActivity() {
   override fun onResume() {
     super.onResume()
     RecitationMilestoneTracker.setAppForeground(this, true)
+    ReelsCommunity.refreshIfStale()
   }
 
   override fun onPause() {
@@ -484,6 +485,21 @@ private fun ReelsAppRoot(
     }
   }
 
+  // Jumu'ah: recite Al-Kahf (or its next part) along in Video Mode.
+  var fridayKahfRange by remember { mutableStateOf<IntRange?>(null) }
+  val startFridayKahf: () -> Unit = {
+    val range = ReelsFriday.nextRange(context)
+    endNightPlaylist(false)
+    app.reelsAudioPlayer.stop(notify = false)
+    fridayKahfRange = range
+    selectedHomeTab = ReelsHomeTab.QURAN
+    openReaderAt(ReelsFriday.KAHF, range.first)
+    isReaderVideoMode = true
+    pendingAutoPlayVideoSura = ReelsFriday.KAHF
+    pendingAutoPlayVideoAyah = range.first
+    pendingAutoPlayVideoEndAyah = range.last
+  }
+
   // The last recitation ended: mark the night, then a quiet completion card (Done closes the reader).
   val finishNightRecitation: () -> Unit = {
     nightPlaylistKey?.let { ReelsNightRecitation.markCompleted(context, it) }
@@ -507,6 +523,14 @@ private fun ReelsAppRoot(
   }
 
   val onVideoRangeCompleted: (Int, Int, Int) -> Unit = { sura, startAyah, endAyah ->
+    // Al-Kahf on Friday: the part (or the whole surah) reached its last ayah.
+    val kahfRange = fridayKahfRange
+    if (kahfRange != null && sura == ReelsFriday.KAHF && endAyah == kahfRange.last) {
+      fridayKahfRange = null
+      ReelsFriday.onRangeRecited(context, kahfRange)?.let {
+        android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+      }
+    }
     val current = nightPlaylist.getOrNull(nightPlaylistIndex)?.segment
     if (current != null) {
       // Also a range restarted from an ayah inside the step (Next / Previous within it).
@@ -708,6 +732,9 @@ private fun ReelsAppRoot(
         selectedHomeTab = ReelsHomeTab.QURAN
         startNightRecitation()
       }
+      ReelsFriday.ACTION_FRIDAY_KAHF -> {
+        startFridayKahf()
+      }
       ReelsTodayWidget.ACTION_OPEN_PLAN -> {
         selectedHomeTab = ReelsHomeTab.QURAN
         showKhatmahSheet = true
@@ -724,6 +751,10 @@ private fun ReelsAppRoot(
 
   ReelsAppTheme(darkTheme = isDarkTheme, darkStyle = darkThemeStyle) {
     val palette = LocalReelsPalette.current
+
+    // "Alhamdulillah": a block read in the reader or the day's plan done, from anywhere.
+    val readingCompletion by ReelsQuranDays.completion.collectAsState()
+    readingCompletion?.let { ReelsReadingCompleteSheet(completion = it, palette = palette) }
 
     if (activeReaderPage in 1..604) {
       val readerChrome = remember(styleRevision, dataRevision) {
@@ -948,6 +979,12 @@ private fun ReelsAppRoot(
                   nightRevision = nightRevision,
                   onStartNightRecitation = startNightRecitation,
                   onOpenNightCustomize = { showNightCustomizeSheet = true },
+                  onStartFridayKahf = startFridayKahf,
+                  onReadKahf = {
+                    selectedHomeTab = ReelsHomeTab.QURAN
+                    isReaderVideoMode = false
+                    openReaderAt(ReelsFriday.KAHF, 1)
+                  },
                   onOpenSurah = { surah, targetAyah ->
                     openReaderAt(surah.number, targetAyah ?: 1)
                   }
@@ -1197,6 +1234,8 @@ private fun ReelsIndexShell(
   nightRevision: Int,
   onStartNightRecitation: () -> Unit,
   onOpenNightCustomize: () -> Unit,
+  onStartFridayKahf: () -> Unit = {},
+  onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
 ) {
   val context = LocalContext.current
@@ -1592,6 +1631,8 @@ private fun ReelsIndexShell(
           nightRevision = nightRevision,
           onStartNightRecitation = onStartNightRecitation,
           onOpenNightCustomize = onOpenNightCustomize,
+          onStartFridayKahf = onStartFridayKahf,
+          onReadKahf = onReadKahf,
           onOpenSurah = onOpenSurah
         )
       }
@@ -2261,6 +2302,8 @@ private fun ReelsSurahsIndexContent(
   nightRevision: Int,
   onStartNightRecitation: () -> Unit,
   onOpenNightCustomize: () -> Unit,
+  onStartFridayKahf: () -> Unit = {},
+  onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
 ) {
   val context = LocalContext.current
@@ -2311,6 +2354,24 @@ private fun ReelsSurahsIndexContent(
   }
   val nightCardPending = nightCardState?.second == false
   val nightCardDone = nightCardState?.second == true
+
+  // Jumu'ah: Al-Kahf from Thursday Maghrib until Friday Maghrib, re-evaluated every minute.
+  val fridayRevision by ReelsFriday.revision.collectAsState()
+  val fridayCardState by produceState<Pair<String, Boolean>?>(initialValue = null, fridayRevision, dataRevision) {
+    while (true) {
+      value = withContext(Dispatchers.Default) {
+        ReelsFriday.visibleFridayKey(context)?.let { key -> key to ReelsFriday.isDone(context, key) }
+      }
+      delay(60_000L)
+    }
+  }
+  val fridayToast: (String, (() -> Unit)?) -> Unit = { text, undo ->
+    if (undo != null) {
+      ReelsUndoBus.show(text = text, actionLabel = context.getString(R.string.reels_undo), onAction = undo)
+    } else {
+      android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+  }
 
   val surahsByNumberForKhatmah = remember(surahs) { surahs.associateBy { it.number } }
   val khatmahSnapshot = remember(khatmahState, dataRevision, surahsByNumberForKhatmah) {
@@ -2372,6 +2433,12 @@ private fun ReelsSurahsIndexContent(
           onCustomize = onOpenNightCustomize,
           onHideTonight = hideNightForTonight
         )
+      }
+    }
+    val friday = fridayCardState
+    if (searchQuery.isBlank() && friday != null && !friday.second) {
+      item(key = "friday_kahf_card") {
+        FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
       }
     }
 
@@ -2480,6 +2547,11 @@ private fun ReelsSurahsIndexContent(
           onCustomize = onOpenNightCustomize,
           onHideTonight = hideNightForTonight
         )
+      }
+    }
+    if (searchQuery.isBlank() && friday != null && friday.second) {
+      item(key = "friday_kahf_done") {
+        FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
       }
     }
     // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
@@ -2683,7 +2755,7 @@ private fun DailyVerseCard(
   val scope = rememberCoroutineScope()
 
   val deck = remember(dailyVerseFeed) {
-    dailyVerseFeed?.let { ReelsDailyVerseCatalog.buildDeck(it) }.orEmpty()
+    dailyVerseFeed?.let { ReelsDailyVerseCatalog.buildDeck(it, fridayCardOn = ReelsFriday.isEnabled(context)) }.orEmpty()
   }
   var verseIndex by remember { mutableIntStateOf(0) }
   var spinCount by remember { mutableIntStateOf(0) }
@@ -3146,7 +3218,37 @@ private fun MushafPageReaderScreen(
     )
   }
   var dismissedKhatmahEndPage by remember { mutableIntStateOf(0) }
-  var completedKhatmahBannerBlock by remember { mutableStateOf<KhatmahBlock?>(null) }
+  // A block read here opens the completion sheet ("Alhamdulillah", Which ayah stayed with you?,
+  // Next Block). The day's last block gets the day-complete sheet from ReelsQuranDays instead.
+  val showBlockComplete: (KhatmahBlock) -> Unit = { block ->
+    val after = ReelsKhatmahStore.buildSnapshot(
+      context = context,
+      surahNameForPage = { pg ->
+        val sNum = quranInfo.getSuraOnPage(pg.coerceIn(1, totalPages))
+        surahsByNumber[sNum]?.name ?: "Surah $sNum"
+      }
+    )
+    if (!after.isAllTodayDone && !after.state.justCompletedKhatmah) {
+      ReelsQuranDays.showCompletion(
+        ReelsQuranDays.Completion(
+          title = context.getString(R.string.reels_khatmah_reader_block_done, khatmahBlockName(context, block)),
+          pages = block.resumePage..block.endPage.coerceAtLeast(block.resumePage),
+          nextPage = after.nextPendingBlock?.takeIf { after.isNextBlockReadyNow }?.resumePage,
+          isDay = false
+        )
+      )
+    }
+  }
+  val readerJump by ReelsQuranDays.readerJumpPage.collectAsState()
+  LaunchedEffect(readerJump) {
+    val target = readerJump ?: return@LaunchedEffect
+    ReelsQuranDays.consumeReaderJump()
+    onPageChanged(target)
+  }
+  DisposableEffect(Unit) {
+    ReelsCommunity.enter(context)
+    onDispose { ReelsCommunity.leave(context) }
+  }
   var lastTrackedKhatmahPage by remember { mutableIntStateOf(displayedPage) }
   // Reading time on the block's last page (paused while the screen is not resumed or a sheet covers
   // it) and whether its last ayah was recited. Leaving after a real read counts the page, which no
@@ -3164,12 +3266,13 @@ private fun MushafPageReaderScreen(
   }
 
   LaunchedEffect(displayedPage, khatmahPlanState.isActive) {
-    if (completedKhatmahBannerBlock != null &&
-      displayedPage != completedKhatmahBannerBlock?.endPage
-    ) {
-      completedKhatmahBannerBlock = null
-    }
     val prevPage = lastTrackedKhatmahPage
+    // Turning forward finishes a page: its ayahs count towards "Together today".
+    if (displayedPage == prevPage + 1) {
+      val b = quranInfo.getVerseRangeForPage(prevPage)
+      ReelsCommunity.recordAyahs(quranInfo.getAyahId(b.endingSura, b.endingAyah) - quranInfo.getAyahId(b.startSura, b.startAyah) + 1)
+    }
+    ReelsQuranDays.recordPage(context, displayedPage)
     if (khatmahPlanState.isActive && displayedPage != prevPage) {
       val before = ReelsKhatmahStore.getState(context)
       val (after, completedAll) = ReelsKhatmahStore.recordSequentialPageTransition(
@@ -3252,7 +3355,7 @@ private fun MushafPageReaderScreen(
     // Recitation ended on the block's last ayah: the block is read.
     if (playingAyah == null) {
       khatmahMarkDoneWithUndo(context, block, atTop = true)
-      completedKhatmahBannerBlock = block
+      showBlockComplete(block)
     }
   }
 
@@ -4098,15 +4201,10 @@ private fun MushafPageReaderScreen(
               .navigationBarsPadding()
           ) {
             val activeKhatmahBlock = khatmahReaderSnapshot?.nextPendingBlock
-            // The done banner hides again if the user taps Undo.
-            val doneBannerBlock = completedKhatmahBannerBlock?.takeIf { done ->
-              khatmahReaderSnapshot?.blocks?.any { it.slotIndex == done.slotIndex && it.isCompleted } == true
-            }
             val showFinishKhatmahRow = activeKhatmahBlock != null &&
               displayedPage == activeKhatmahBlock.endPage &&
-              dismissedKhatmahEndPage != activeKhatmahBlock.endPage &&
-              doneBannerBlock == null
-            AnimatedVisibility(visible = (showFinishKhatmahRow || doneBannerBlock != null) && !isVideoMode) {
+              dismissedKhatmahEndPage != activeKhatmahBlock.endPage
+            AnimatedVisibility(visible = showFinishKhatmahRow && !isVideoMode) {
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -4114,71 +4212,7 @@ private fun MushafPageReaderScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
-                if (doneBannerBlock != null) {
-                  val slotName = khatmahBlockName(context, doneBannerBlock)
-                  Text(
-                    text = stringResource(R.string.reels_khatmah_reader_block_done, slotName),
-                    color = chrome.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                  Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = chrome.chipBg,
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(999.dp))
-                      .clickable {
-                        val b = quranInfo.getVerseRangeForPage(doneBannerBlock.endPage)
-                        val shareSura = b.endingSura.coerceIn(1, 114)
-                        val shareAyah = b.endingAyah.coerceAtLeast(1)
-                        completedKhatmahBannerBlock = null
-                        openShareStudio(shareSura, shareAyah, shareAyah, true)
-                      }
-                  ) {
-                    Text(
-                      text = stringResource(R.string.reels_khatmah_reader_share_reflection),
-                      color = chrome.onBarText,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                  }
-                  val upcoming = khatmahReaderSnapshot?.nextPendingBlock
-                  if (upcoming != null) {
-                    Surface(
-                      shape = RoundedCornerShape(999.dp),
-                      color = Color(0xFF0E5A47),
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable {
-                          completedKhatmahBannerBlock = null
-                          onPageChanged(upcoming.resumePage)
-                        }
-                    ) {
-                      Text(
-                        text = stringResource(R.string.reels_khatmah_reader_next_block),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                      )
-                    }
-                  }
-                  IconButton(
-                    onClick = { completedKhatmahBannerBlock = null },
-                    modifier = Modifier.size(26.dp)
-                  ) {
-                    Icon(
-                      Icons.Filled.Close,
-                      contentDescription = null,
-                      tint = chrome.onBarSecondary,
-                      modifier = Modifier.size(15.dp)
-                    )
-                  }
-                } else if (activeKhatmahBlock != null) {
+                if (activeKhatmahBlock != null) {
                   val slotName = khatmahBlockName(context, activeKhatmahBlock)
                   val rangeText = khatmahPageRangeLabel(
                     context,
@@ -4193,7 +4227,7 @@ private fun MushafPageReaderScreen(
                       .clip(RoundedCornerShape(999.dp))
                       .clickable {
                         khatmahMarkDoneWithUndo(context, activeKhatmahBlock, atTop = true)
-                        completedKhatmahBannerBlock = activeKhatmahBlock
+                        showBlockComplete(activeKhatmahBlock)
                       }
                   ) {
                     Row(
@@ -4233,7 +4267,7 @@ private fun MushafPageReaderScreen(
               }
             }
             // Pages inside a block: a quiet position label, no button (forward swipes count them).
-            val positionBlock = if (showFinishKhatmahRow || doneBannerBlock != null || isVideoMode || khatmahPlanState.isPaused) {
+            val positionBlock = if (showFinishKhatmahRow || isVideoMode || khatmahPlanState.isPaused) {
               null
             } else {
               khatmahReaderSnapshot?.blocks?.firstOrNull { !it.isCompleted && it.containsPage(displayedPage) }

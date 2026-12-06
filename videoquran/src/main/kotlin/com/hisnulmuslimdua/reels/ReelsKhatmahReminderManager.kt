@@ -59,6 +59,7 @@ object ReelsKhatmahReminderManager {
     val appContext = context.applicationContext
     // Before Sleep opens after Isha for the same city: keep its reminder in step (also on launch/boot).
     ReelsNightReminder.ensureScheduled(appContext, now)
+    ReelsFriday.ensureScheduled(appContext, now)
     val state = ReelsKhatmahStore.getState(appContext)
     if (!state.isActive || state.isPaused || !state.postSalahRemindersEnabled) {
       cancelReminders(appContext)

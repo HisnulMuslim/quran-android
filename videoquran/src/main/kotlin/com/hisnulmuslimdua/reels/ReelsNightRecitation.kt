@@ -206,6 +206,7 @@ object ReelsNightRecitation {
 
   fun markCompleted(context: Context, nightKey: String) {
     prefs(context).edit().putString(KEY_COMPLETED_NIGHT, nightKey).apply()
+    ReelsQuranDays.markToday(context)
     ReelsNightReminder.ensureScheduled(context) // no reminder for a night already recited
   }
 

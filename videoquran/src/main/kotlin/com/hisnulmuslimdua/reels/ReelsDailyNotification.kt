@@ -272,7 +272,7 @@ object ReelsDailyNotificationManager {
     } else {
       ReelsDailyVerseCatalog.loadCachedOrBundledFeed(appContext)
     }
-    val entry = ReelsDailyVerseCatalog.resolvePrimaryEntry(feed)
+    val entry = ReelsDailyVerseCatalog.resolvePrimaryEntry(feed, fridayCardOn = ReelsFriday.isEnabled(appContext))
     val catalog = ReelsTranslationCatalog.loadCachedOrDefaultCatalog(appContext)
     ReelsTranslationCatalog.ensureBundledTranslationExtracted(appContext)
     val cardData = ReelsQuranRepository.buildShareCardDataForRange(
@@ -373,6 +373,10 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
     val appContext = context.applicationContext
     val action = intent?.action ?: return
 
+    if (action == ReelsFriday.RECEIVER_ACTION_KAHF || action == ReelsFriday.RECEIVER_ACTION_DUA) {
+      ReelsFriday.onAlarm(appContext, action)
+      return
+    }
     if (action == ReelsNightReminder.RECEIVER_ACTION) {
       ReelsNightReminder.onAlarm(appContext, intent.getStringExtra(ReelsNightReminder.EXTRA_NIGHT_KEY))
       return
