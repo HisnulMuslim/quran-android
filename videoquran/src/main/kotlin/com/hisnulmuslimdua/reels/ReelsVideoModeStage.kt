@@ -113,6 +113,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -430,8 +431,10 @@ fun ReelsVideoModeStage(
   activeKhatmahBlock: KhatmahBlock? = null,
   /** A guided session's progress, e.g. "Before Sleep · 3 of 5 · Ayat al-Kursi". */
   sessionBanner: String? = null,
-  /** Opens the guided session's settings (Before Sleep: what to recite, schedule, reminder). */
-  onOpenSessionSettings: () -> Unit = {},
+  /** The guided session's routine icon (Before Sleep: the moon). */
+  sessionIcon: ImageVector = Icons.Filled.Bedtime,
+  /** Opens the guided session's settings (Before Sleep: what to recite, schedule, reminder); null when it has none. */
+  onOpenSessionSettings: (() -> Unit)? = null,
   /** A sheet or card is over the stage: keep the controls up (no auto-hide). */
   holdControls: Boolean = false,
   onSetSilentFocusMode: (Boolean) -> Unit = {},
@@ -1247,6 +1250,7 @@ fun ReelsVideoModeStage(
             onCycleRepeat = onCycleRepeat,
             onCycleSleepTimer = onCycleSleepTimer,
             sessionLabel = sessionBanner,
+            sessionIcon = sessionIcon,
             onOpenSessionSettings = onOpenSessionSettings,
             onSkipRecitePause = onSkipRecitePause
           )
@@ -1279,11 +1283,11 @@ fun ReelsVideoModeStage(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          // While the controls are hidden: just where you are (the Before Sleep step) and how far.
+          // While the controls are hidden: just where you are (the routine step) and how far.
           Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
               if (sessionBanner != null) {
-                Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
+                Icon(sessionIcon, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
               }
               Text(
                 text = hudTitle,
@@ -1589,8 +1593,9 @@ private fun VideoModeTransportDock(
    * the ayah, and Next / Previous always lead somewhere (the next step).
    */
   sessionLabel: String? = null,
-  /** Tapping the session label opens its settings. */
-  onOpenSessionSettings: () -> Unit = {},
+  sessionIcon: ImageVector = Icons.Filled.Bedtime,
+  /** Tapping the session label opens its settings; null when the routine has none. */
+  onOpenSessionSettings: (() -> Unit)? = null,
   onSkipRecitePause: () -> Unit
 ) {
   val guidedSession = sessionLabel != null
@@ -1741,7 +1746,10 @@ private fun VideoModeTransportDock(
               border = BorderStroke(0.75.dp, Color(0xFFEBD08A).copy(alpha = 0.48f)),
               modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .clickable(onClick = if (guidedSession) onOpenSessionSettings else onCycleRepeat)
+                .clickable(
+                  enabled = !guidedSession || onOpenSessionSettings != null,
+                  onClick = if (guidedSession) onOpenSessionSettings ?: {} else onCycleRepeat
+                )
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -1749,7 +1757,7 @@ private fun VideoModeTransportDock(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
               ) {
                 if (guidedSession) {
-                  Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
+                  Icon(sessionIcon, contentDescription = null, tint = Color(0xFFEBD08A), modifier = Modifier.size(12.dp))
                 }
                 Text(
                   text = learningSummary,
@@ -1760,7 +1768,7 @@ private fun VideoModeTransportDock(
                   softWrap = false,
                   overflow = TextOverflow.Ellipsis
                 )
-                if (guidedSession) {
+                if (guidedSession && onOpenSessionSettings != null) {
                   Icon(
                     Icons.Filled.Tune,
                     contentDescription = stringResource(R.string.reels_night_card_customize),

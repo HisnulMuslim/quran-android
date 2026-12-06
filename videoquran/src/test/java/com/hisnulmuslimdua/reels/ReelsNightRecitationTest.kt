@@ -54,9 +54,15 @@ class ReelsNightRecitationTest {
     assertThat(nightKey(now = 23 * 60 + 59, isha = 23 * 60 + 30, buffer = 90)).isEqualTo("today")
   }
 
+  private fun steps(items: Collection<NightRecitationItem> = NightRecitationItem.entries) =
+    ReelsRecitationEngine.playlist(ReelsNightRecitation.routine(context, items).items)
+
+  private fun title(items: Collection<NightRecitationItem>, index: Int): String? =
+    RecitationSession(ReelsNightRecitation.routine(context, items)).title(context, index)
+
   @Test
   fun playlist_keepsFixedOrder_andRepeatsQulsThreeTimes() {
-    val steps = ReelsNightRecitation.buildPlaylist(NightRecitationItem.entries)
+    val steps = steps()
     val refs = steps.map { "${it.segment.sura}:${it.segment.startAyah}-${it.segment.endAyah}" }
     assertThat(refs).containsExactly(
       "32:1-30", "67:1-30", "2:255-255", "2:285-286",
@@ -64,28 +70,42 @@ class ReelsNightRecitationTest {
       "112:1-4", "113:1-5", "114:1-6",
       "112:1-4", "113:1-5", "114:1-6"
     ).inOrder()
-    val pausedIndexes = steps.indices.filter { steps[it].pauseBeforeMs > 0L }
+    val pausedIndexes = steps.indices.filter { steps[it].pauseBefore.millis > 0L }
     assertThat(pausedIndexes).containsExactly(7, 10)
+    // Between Quls rounds: blow into the hands and wipe, for 8 seconds.
+    assertThat(steps[7].pauseBefore).isInstanceOf(RecitationPause.Blow::class.java)
+    assertThat(steps[7].pauseBefore.millis).isEqualTo(8_000L)
   }
 
   @Test
   fun stepTitle_showsPosition_andQulsRound() {
-    val steps = ReelsNightRecitation.buildPlaylist(NightRecitationItem.entries)
-    assertThat(ReelsNightRecitation.stepTitle(context, steps, 2)).isEqualTo("Before Sleep · 3 of 5 · Ayat al-Kursi")
-    assertThat(ReelsNightRecitation.stepTitle(context, steps, 8)).isEqualTo("Before Sleep · 5 of 5 · The three Quls · Round 2 of 3")
-    assertThat(ReelsNightRecitation.stepTitle(context, steps, -1)).isNull()
+    val all = NightRecitationItem.entries
+    assertThat(title(all, 2)).isEqualTo("Before Sleep · 3 of 5 · Ayat al-Kursi")
+    assertThat(title(all, 8)).isEqualTo("Before Sleep · 5 of 5 · The three Quls · Round 2 of 3")
+    assertThat(title(all, -1)).isNull()
 
-    val two = ReelsNightRecitation.buildPlaylist(listOf(NightRecitationItem.AYAT_AL_KURSI, NightRecitationItem.THREE_QULS))
-    assertThat(ReelsNightRecitation.stepTitle(context, two, 0)).isEqualTo("Before Sleep · 1 of 2 · Ayat al-Kursi")
-    assertThat(two.last().pass).isEqualTo(2)
+    val pair = listOf(NightRecitationItem.AYAT_AL_KURSI, NightRecitationItem.THREE_QULS)
+    assertThat(title(pair, 0)).isEqualTo("Before Sleep · 1 of 2 · Ayat al-Kursi")
+    assertThat(steps(pair).last().pass).isEqualTo(2)
   }
 
   @Test
   fun playlist_ignoresSelectionOrder() {
-    val steps = ReelsNightRecitation.buildPlaylist(
-      listOf(NightRecitationItem.BAQARAH_END, NightRecitationItem.AYAT_AL_KURSI)
-    )
+    val steps = steps(listOf(NightRecitationItem.BAQARAH_END, NightRecitationItem.AYAT_AL_KURSI))
     assertThat(steps.map { it.segment.startAyah }).containsExactly(255, 285).inOrder()
+  }
+
+  @Test
+  fun engine_repeatsAreOdd_andPauseOnlyBetweenRounds() {
+    assertThat(listOf(0, 1, 2, 3, 4, 7, 9).map { RecitationItem.oddRepeats(it) })
+      .containsExactly(1, 1, 3, 3, 5, 7, 7).inOrder()
+    val item = RecitationItem(
+      key = "fatiha", title = "Al-Fatihah", approxMinutes = 1,
+      segments = listOf(RecitationSegment(1, 1, 7)), repeats = 4, pause = RecitationPause.Breather(5)
+    )
+    val steps = ReelsRecitationEngine.playlist(listOf(item))
+    assertThat(steps).hasSize(5) // 4 is played as 5
+    assertThat(steps.map { it.pauseBefore.millis }).containsExactly(0L, 5_000L, 5_000L, 5_000L, 5_000L).inOrder()
   }
 
   @Test

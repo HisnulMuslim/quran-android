@@ -524,18 +524,20 @@
   <string name="reels_night_item_baqarah_end">Al-Baqarah 285–286</string>
   <string name="reels_night_item_quls">Al-Ikhlas, Al-Falaq &amp; An-Nas (×3)</string>
   <string name="reels_night_session_title">Before Sleep</string>
-  <string name="reels_night_session_position">%1$d of %2$d</string>
   <string name="reels_night_session_quls">The three Quls</string>
-  <string name="reels_night_session_round">Round %1$d of %2$d</string>
-  <string name="reels_night_pause_title">Blow into your hands and wipe over your body</string>
-  <string name="reels_night_pause_countdown">Round %1$d of %2$d starts in %3$d</string>
-  <string name="reels_night_pause_continue">Continue</string>
-  <string name="reels_night_done_title">Before Sleep complete</string>
+  <!-- Recitation routines (Before Sleep, …): step titles, the pause between rounds, completion. -->
+  <string name="reels_recitation_position">%1$d of %2$d</string>
+  <string name="reels_recitation_round">Round %1$d of %2$d</string>
+  <string name="reels_recitation_pause_blow">Blow into your hands and wipe over your body</string>
+  <string name="reels_recitation_pause_breather">Take a breath</string>
+  <string name="reels_recitation_pause_countdown">Round %1$d of %2$d starts in %3$d</string>
+  <string name="reels_recitation_pause_continue">Continue</string>
+  <string name="reels_recitation_done_title">%1$s complete</string>
   <string name="reels_night_done_dua_arabic">بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا</string>
   <string name="reels_night_done_dua_translit">Bismika Allāhumma amūtu wa aḥyā</string>
   <string name="reels_night_done_dua_meaning">In Your name, O Allah, I die and I live.</string>
   <string name="reels_night_done_dua_ref">Al-Bukhari 6324</string>
-  <string name="reels_night_done_action">Done</string>
+  <string name="reels_recitation_done_action">Done</string>
   <string name="reels_night_item_minutes">~%1$d min</string>
   <string name="reels_night_ref_sajdah_mulk">The Prophet ﷺ would not sleep until he recited As-Sajdah and Al-Mulk (Tirmidhi 2892)</string>
   <string name="reels_night_ref_kursi">A protector from Allah stays with you until morning (Bukhari 2311)</string>

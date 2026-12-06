@@ -13,13 +13,6 @@ import androidx.core.app.NotificationCompat
 import java.util.Calendar
 import java.util.TimeZone
 
-/** One contiguous ayah range played as a single Video Mode item. */
-data class NightRecitationSegment(
-  val sura: Int,
-  val startAyah: Int,
-  val endAyah: Int
-)
-
 /**
  * The Sunnah recitations before sleep, in fixed play order. Users may include or skip any of them,
  * but never reorder: the three Quls always come last (recited lying down, then blowing into the
@@ -30,7 +23,7 @@ enum class NightRecitationItem(
   @StringRes val labelRes: Int,
   @StringRes val referenceRes: Int,
   val approxMinutes: Int,
-  val segments: List<NightRecitationSegment>,
+  val segments: List<RecitationSegment>,
   val passes: Int = 1
 ) {
   AS_SAJDAH(
@@ -38,28 +31,28 @@ enum class NightRecitationItem(
     labelRes = R.string.reels_night_item_sajdah,
     referenceRes = R.string.reels_night_ref_sajdah_mulk,
     approxMinutes = 6,
-    segments = listOf(NightRecitationSegment(32, 1, 30))
+    segments = listOf(RecitationSegment(32, 1, 30))
   ),
   AL_MULK(
     key = "mulk",
     labelRes = R.string.reels_night_item_mulk,
     referenceRes = R.string.reels_night_ref_sajdah_mulk,
     approxMinutes = 6,
-    segments = listOf(NightRecitationSegment(67, 1, 30))
+    segments = listOf(RecitationSegment(67, 1, 30))
   ),
   AYAT_AL_KURSI(
     key = "kursi",
     labelRes = R.string.reels_night_item_kursi,
     referenceRes = R.string.reels_night_ref_kursi,
     approxMinutes = 1,
-    segments = listOf(NightRecitationSegment(2, 255, 255))
+    segments = listOf(RecitationSegment(2, 255, 255))
   ),
   BAQARAH_END(
     key = "baqarah_end",
     labelRes = R.string.reels_night_item_baqarah_end,
     referenceRes = R.string.reels_night_ref_baqarah_end,
     approxMinutes = 2,
-    segments = listOf(NightRecitationSegment(2, 285, 286))
+    segments = listOf(RecitationSegment(2, 285, 286))
   ),
   THREE_QULS(
     key = "quls",
@@ -67,28 +60,29 @@ enum class NightRecitationItem(
     referenceRes = R.string.reels_night_ref_quls,
     approxMinutes = 3,
     segments = listOf(
-      NightRecitationSegment(112, 1, 4),
-      NightRecitationSegment(113, 1, 5),
-      NightRecitationSegment(114, 1, 6)
+      RecitationSegment(112, 1, 4),
+      RecitationSegment(113, 1, 5),
+      RecitationSegment(114, 1, 6)
     ),
     passes = 3
   );
+
+  /** The item as the recitation engine plays it: the Quls three times, blowing and wiping between rounds. */
+  fun toRecitationItem(context: Context): RecitationItem = RecitationItem(
+    key = key,
+    title = context.getString(labelRes),
+    roundTitle = if (passes > 1) context.getString(R.string.reels_night_session_quls) else null,
+    reference = context.getString(referenceRes),
+    approxMinutes = approxMinutes,
+    segments = segments,
+    repeats = passes,
+    pause = if (passes > 1) RecitationPause.Blow() else RecitationPause.None
+  )
 
   companion object {
     fun fromKey(key: String?): NightRecitationItem? = entries.firstOrNull { it.key == key }
   }
 }
-
-/**
- * One step of the night playlist, plus whether a short breather should precede it. [item] and
- * [pass] (0-based round) let the reader show "3 of 5 · Ayat al-Kursi · Round 2 of 3".
- */
-data class NightPlaylistStep(
-  val segment: NightRecitationSegment,
-  val pauseBeforeMs: Long = 0L,
-  val item: NightRecitationItem? = null,
-  val pass: Int = 0
-)
 
 /** When the Before Sleep card opens: a buffer after Isha, or a time the user sets. */
 enum class NightScheduleMode(val key: String) {
@@ -104,12 +98,6 @@ object ReelsNightRecitation {
 
   val BUFFER_OPTIONS_MINUTES = listOf(30, 60, 90, 120)
   const val DEFAULT_BUFFER_MINUTES = 60
-
-  /**
-   * Gap before each repeat pass of the Quls, leaving time to blow into the hands and wipe over the
-   * body. Shown on screen with a countdown and a "Continue" button, so it never looks finished.
-   */
-  const val QULS_PASS_PAUSE_MS = 8_000L
 
   private const val PREFS_NAME = "reels_night_recitation_prefs"
   private const val KEY_ENABLED = "enabled"
@@ -213,35 +201,15 @@ object ReelsNightRecitation {
   fun totalApproxMinutes(items: Collection<NightRecitationItem>): Int =
     items.sumOf { it.approxMinutes }
 
-  /** "Before Sleep · 3 of 5 · Ayat al-Kursi · Round 2 of 3" for the step at [index]. */
-  fun stepTitle(context: Context, playlist: List<NightPlaylistStep>, index: Int): String? {
-    val step = playlist.getOrNull(index) ?: return null
-    val item = step.item ?: return null
-    val items = playlist.mapNotNull { it.item }.distinct()
-    val parts = mutableListOf(
-      context.getString(R.string.reels_night_session_title),
-      context.getString(R.string.reels_night_session_position, items.indexOf(item) + 1, items.size),
-      context.getString(if (item.passes > 1) R.string.reels_night_session_quls else item.labelRes)
-    )
-    if (item.passes > 1) {
-      parts += context.getString(R.string.reels_night_session_round, step.pass + 1, item.passes)
-    }
-    return parts.joinToString(" · ")
-  }
-
-  /** Expands the selection into play steps, in fixed order, repeating multi-pass items. */
-  fun buildPlaylist(items: Collection<NightRecitationItem>): List<NightPlaylistStep> {
+  /** Before Sleep as a routine: the selected items in the fixed Sunnah order. */
+  fun routine(context: Context, items: Collection<NightRecitationItem> = getSelectedItems(context)): RecitationRoutine {
     val selected = items.toSet()
-    val steps = mutableListOf<NightPlaylistStep>()
-    NightRecitationItem.entries.filter { it in selected }.forEach { item ->
-      repeat(item.passes) { pass ->
-        item.segments.forEachIndexed { index, segment ->
-          val pause = if (pass > 0 && index == 0) QULS_PASS_PAUSE_MS else 0L
-          steps += NightPlaylistStep(segment, pause, item, pass)
-        }
-      }
-    }
-    return steps
+    return RecitationRoutine(
+      name = context.getString(R.string.reels_night_session_title),
+      icon = BeforeSleepIcon,
+      items = NightRecitationItem.entries.filter { it in selected }.map { it.toRecitationItem(context) },
+      completion = RecitationCompletion.SLEEP_DUA
+    )
   }
 
   /**

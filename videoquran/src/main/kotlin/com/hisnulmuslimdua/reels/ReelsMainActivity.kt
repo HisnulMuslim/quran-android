@@ -153,6 +153,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
@@ -449,38 +450,38 @@ private fun ReelsAppRoot(
     }
   }
 
-  // Before Sleep recitations: a fixed-order playlist played item by item in Video Mode.
-  var nightPlaylist by remember { mutableStateOf<List<NightPlaylistStep>>(emptyList()) }
-  var nightPlaylistIndex by remember { mutableIntStateOf(-1) }
-  var nightPlaylistKey by remember { mutableStateOf<String?>(null) }
-  var nightSavedLastRead by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+  // Recitation routines (Before Sleep, …): a playlist played step by step in Video Mode.
+  var recitationSession by remember { mutableStateOf<RecitationSession?>(null) }
+  var recitationIndex by remember { mutableIntStateOf(-1) }
+  var recitationSavedLastRead by remember { mutableStateOf<Pair<Int, Int>?>(null) }
   var nightRevision by remember { mutableIntStateOf(0) }
   var showNightCustomizeSheet by remember { mutableStateOf(false) }
-  // Between rounds of the Quls: when the next round starts (shown with a countdown), and its job.
-  var nightPauseEndsAt by remember { mutableStateOf<Long?>(null) }
-  var nightPauseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-  var showNightComplete by remember { mutableStateOf(false) }
+  // Between rounds of an item: when the next round starts (shown with a countdown), and its job.
+  var recitationPauseEndsAt by remember { mutableStateOf<Long?>(null) }
+  var recitationPauseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+  // The routine just finished: its completion card is showing.
+  var completedRoutine by remember { mutableStateOf<RecitationRoutine?>(null) }
+  val recitationSteps = recitationSession?.steps.orEmpty()
 
-  val endNightPlaylist: (Boolean) -> Unit = { restoreLastRead ->
-    nightPauseJob?.cancel()
-    nightPauseJob = null
-    nightPauseEndsAt = null
-    if (nightPlaylistIndex >= 0) {
-      val saved = nightSavedLastRead
+  val endRecitation: (Boolean) -> Unit = { restoreLastRead ->
+    recitationPauseJob?.cancel()
+    recitationPauseJob = null
+    recitationPauseEndsAt = null
+    if (recitationIndex >= 0) {
+      val saved = recitationSavedLastRead
       if (restoreLastRead && saved != null) {
         ReelsPreferences.saveLastRead(context, saved.first, saved.second)
       }
-      nightPlaylist = emptyList()
-      nightPlaylistIndex = -1
-      nightPlaylistKey = null
-      nightSavedLastRead = null
+      recitationSession = null
+      recitationIndex = -1
+      recitationSavedLastRead = null
     }
   }
 
-  val playNightStep: (Int) -> Unit = { index ->
-    val step = nightPlaylist.getOrNull(index)
+  val playRecitationStep: (Int) -> Unit = { index ->
+    val step = recitationSession?.steps?.getOrNull(index)
     if (step != null) {
-      nightPlaylistIndex = index
+      recitationIndex = index
       selectedHomeTab = ReelsHomeTab.HOME
       openReaderAt(step.segment.sura, step.segment.startAyah)
       isReaderVideoMode = true
@@ -490,23 +491,31 @@ private fun ReelsAppRoot(
     }
   }
 
-  val startNightRecitation: () -> Unit = {
-    val playlist = ReelsNightRecitation.buildPlaylist(ReelsNightRecitation.getSelectedItems(context))
-    if (playlist.isNotEmpty()) {
-      val alreadyActive = nightPlaylistIndex >= 0
-      nightSavedLastRead = if (alreadyActive) nightSavedLastRead else ReelsPreferences.getLastRead(context)
-      nightPlaylistKey = ReelsNightRecitation.currentNightKey(context)
-      nightPlaylist = playlist
+  val startRecitation: (RecitationSession) -> Unit = { session ->
+    if (session.steps.isNotEmpty()) {
+      val alreadyActive = recitationIndex >= 0
+      recitationSavedLastRead = if (alreadyActive) recitationSavedLastRead else ReelsPreferences.getLastRead(context)
+      recitationSession = session
       app.reelsAudioPlayer.stop(notify = false)
-      playNightStep(0)
+      playRecitationStep(0)
     }
+  }
+
+  val startNightRecitation: () -> Unit = {
+    val nightKey = ReelsNightRecitation.currentNightKey(context)
+    startRecitation(
+      RecitationSession(ReelsNightRecitation.routine(context), RecitationSettings.BEFORE_SLEEP) {
+        nightKey?.let { ReelsNightRecitation.markCompleted(context, it) }
+        nightRevision++
+      }
+    )
   }
 
   // Jumu'ah: recite Al-Kahf (or its next part) along in Video Mode.
   var fridayKahfRange by remember { mutableStateOf<IntRange?>(null) }
   val startFridayKahf: () -> Unit = {
     val range = ReelsFriday.nextRange(context)
-    endNightPlaylist(false)
+    endRecitation(false)
     app.reelsAudioPlayer.stop(notify = false)
     fridayKahfRange = range
     selectedHomeTab = ReelsHomeTab.HOME
@@ -517,25 +526,25 @@ private fun ReelsAppRoot(
     pendingAutoPlayVideoEndAyah = range.last
   }
 
-  // The last recitation ended: mark the night, then a quiet completion card (Done closes the reader).
-  val finishNightRecitation: () -> Unit = {
-    nightPlaylistKey?.let { ReelsNightRecitation.markCompleted(context, it) }
-    nightRevision++
-    endNightPlaylist(true)
+  // The last step ended: let the routine record it, then a quiet completion card (Done closes the reader).
+  val finishRecitation: () -> Unit = {
+    val session = recitationSession
+    session?.onComplete?.invoke()
+    endRecitation(true)
     app.reelsAudioPlayer.stop(notify = false)
-    showNightComplete = true
+    completedRoutine = session?.routine
   }
 
-  // Jump to a step now (Next / Previous / Continue), cancelling any pause between Quls rounds.
-  val goToNightStep: (Int) -> Unit = { index ->
-    nightPauseJob?.cancel()
-    nightPauseJob = null
-    nightPauseEndsAt = null
-    if (index >= nightPlaylist.size) {
-      finishNightRecitation()
+  // Jump to a step now (Next / Previous / Continue), cancelling any pause between rounds.
+  val goToRecitationStep: (Int) -> Unit = { index ->
+    recitationPauseJob?.cancel()
+    recitationPauseJob = null
+    recitationPauseEndsAt = null
+    if (index >= recitationSteps.size) {
+      finishRecitation()
     } else {
       app.reelsAudioPlayer.stop(notify = false)
-      playNightStep(index.coerceAtLeast(0))
+      playRecitationStep(index.coerceAtLeast(0))
     }
   }
 
@@ -548,31 +557,32 @@ private fun ReelsAppRoot(
         android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
       }
     }
-    val current = nightPlaylist.getOrNull(nightPlaylistIndex)?.segment
+    val current = recitationSteps.getOrNull(recitationIndex)?.segment
     if (current != null) {
       // Also a range restarted from an ayah inside the step (Next / Previous within it).
       if (current.sura == sura && current.endAyah == endAyah && startAyah in current.startAyah..current.endAyah) {
-        val nextIndex = nightPlaylistIndex + 1
-        val next = nightPlaylist.getOrNull(nextIndex)
+        val nextIndex = recitationIndex + 1
+        val next = recitationSteps.getOrNull(nextIndex)
         if (next == null) {
-          finishNightRecitation()
-        } else if (next.pauseBeforeMs > 0L) {
-          nightPauseEndsAt = System.currentTimeMillis() + next.pauseBeforeMs
-          nightPauseJob?.cancel()
-          nightPauseJob = rootScope.launch {
-            delay(next.pauseBeforeMs)
-            nightPauseEndsAt = null
-            nightPauseJob = null
-            if (nightPlaylistIndex == nextIndex - 1 && isReaderVideoMode) {
-              playNightStep(nextIndex)
+          finishRecitation()
+        } else if (next.pauseBefore.millis > 0L) {
+          val pauseMillis = next.pauseBefore.millis
+          recitationPauseEndsAt = System.currentTimeMillis() + pauseMillis
+          recitationPauseJob?.cancel()
+          recitationPauseJob = rootScope.launch {
+            delay(pauseMillis)
+            recitationPauseEndsAt = null
+            recitationPauseJob = null
+            if (recitationIndex == nextIndex - 1 && isReaderVideoMode) {
+              playRecitationStep(nextIndex)
             }
           }
         } else {
-          playNightStep(nextIndex)
+          playRecitationStep(nextIndex)
         }
       } else {
         // The user started something else in Video Mode; stop following the playlist.
-        endNightPlaylist(false)
+        endRecitation(false)
       }
     }
   }
@@ -862,20 +872,25 @@ private fun ReelsAppRoot(
           pendingAutoPlayVideoEndAyah = null
         },
         onVideoRangeCompleted = onVideoRangeCompleted,
-        night = nightPlaylist.getOrNull(nightPlaylistIndex)?.let { step ->
+        night = recitationSteps.getOrNull(recitationIndex)?.let { step ->
+          val session = recitationSession
           ReaderNightSession(
             segment = step.segment,
-            banner = ReelsNightRecitation.stepTitle(context, nightPlaylist, nightPlaylistIndex),
-            cardShowing = nightPauseEndsAt != null || showNightComplete,
-            onNext = { goToNightStep(nightPlaylistIndex + 1) },
-            onPrevious = { goToNightStep(nightPlaylistIndex - 1) },
-            onOpenSettings = { showNightCustomizeSheet = true }
+            banner = session?.title(context, recitationIndex),
+            icon = session?.routine?.icon ?: BeforeSleepIcon,
+            cardShowing = recitationPauseEndsAt != null || completedRoutine != null,
+            onNext = { goToRecitationStep(recitationIndex + 1) },
+            onPrevious = { goToRecitationStep(recitationIndex - 1) },
+            onOpenSettings = when (session?.settings) {
+              RecitationSettings.BEFORE_SLEEP -> ({ showNightCustomizeSheet = true })
+              null -> null
+            }
           )
         },
         onSetVideoMode = { enabled ->
           isReaderVideoMode = enabled
           if (!enabled) {
-            endNightPlaylist(true)
+            endRecitation(true)
             pendingAutoPlayVideoSura = null
             pendingAutoPlayVideoAyah = null
             pendingAutoPlayVideoEndAyah = null
@@ -905,7 +920,7 @@ private fun ReelsAppRoot(
         onOpenDisplaySettings = { showDisplaySheet = true },
         onOpenAudioManager = { showAudioManagerSheet = true },
         onBack = {
-          endNightPlaylist(true)
+          endRecitation(true)
           isReaderVideoMode = false
           pendingAutoPlayVideoSura = null
           pendingAutoPlayVideoAyah = null
@@ -913,20 +928,26 @@ private fun ReelsAppRoot(
           activeReaderPage = 0
         }
       )
-      val pauseEndsAt = nightPauseEndsAt
-      val upcoming = nightPlaylist.getOrNull(nightPlaylistIndex + 1)
-      if (pauseEndsAt != null && upcoming != null && isReaderVideoMode) {
-        NightQulsPauseCard(
+      val pauseEndsAt = recitationPauseEndsAt
+      val session = recitationSession
+      val upcoming = recitationSteps.getOrNull(recitationIndex + 1)
+      val upcomingItem = session?.item(recitationIndex + 1)
+      val pauseNote = upcoming?.pauseBefore?.noteRes
+      if (pauseEndsAt != null && session != null && upcoming != null && upcomingItem != null && pauseNote != null && isReaderVideoMode) {
+        RecitationPauseCard(
+          icon = session.routine.icon,
+          noteRes = pauseNote,
           round = upcoming.pass + 1,
-          rounds = upcoming.item?.passes ?: 1,
+          rounds = upcomingItem.rounds,
           endsAtMillis = pauseEndsAt,
-          onContinue = { goToNightStep(nightPlaylistIndex + 1) }
+          onContinue = { goToRecitationStep(recitationIndex + 1) }
         )
       }
-      if (showNightComplete) {
-        NightCompletionCard(
+      completedRoutine?.let { routine ->
+        RecitationCompletionCard(
+          routine = routine,
           onDone = {
-            showNightComplete = false
+            completedRoutine = null
             app.reelsAudioPlayer.stop(notify = false)
             isReaderVideoMode = false
             pendingAutoPlayVideoSura = null
@@ -4829,7 +4850,8 @@ private fun MushafPageReaderScreen(
         currentMushafPage = displayedPage,
         activeKhatmahBlock = khatmahReaderSnapshot?.nextPendingBlock,
         sessionBanner = night?.banner,
-        onOpenSessionSettings = night?.onOpenSettings ?: {},
+        sessionIcon = night?.icon ?: Icons.Filled.Bedtime,
+        onOpenSessionSettings = night?.onOpenSettings,
         holdControls = readerOverlayOpen || night?.cardShowing == true,
         onSetSilentFocusMode = { nextSilent ->
           isSilentFocusMode = nextSilent
@@ -5738,12 +5760,14 @@ private fun SavedTagsHomeTile(palette: ReelsUiPalette, count: Int, onClick: () -
   }
 }
 
-/** The Before Sleep step the reader is playing, with its controls (see MushafPageReaderScreen). */
+/** The routine step the reader is playing, with its controls (see MushafPageReaderScreen). */
 internal class ReaderNightSession(
-  val segment: NightRecitationSegment,
+  val segment: RecitationSegment,
   val banner: String?,
+  val icon: ImageVector,
   val cardShowing: Boolean,
   val onNext: () -> Unit,
   val onPrevious: () -> Unit,
-  val onOpenSettings: () -> Unit
+  /** Null when the routine has no settings. */
+  val onOpenSettings: (() -> Unit)?
 )
