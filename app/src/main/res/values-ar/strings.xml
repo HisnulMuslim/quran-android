@@ -399,6 +399,8 @@
   <string name="comma">"،"</string>
 
   <string name="prefs_category_sharing">تفضيلات القراءة</string>
+  <string name="prefs_my_videos_title">فيديوهاتي</string>
+  <string name="prefs_my_videos_summary">الفيديوهات التي أنشأتها في استوديو المشاركة</string>
   <string name="prefs_include_translation_title">تضمين الترجمة</string>
   <string name="prefs_include_translation_summary">يتم تضمين الترجمات في النص المشترك أو المنسوخ</string>
   <string name="prefs_include_inline_ayah_numbers_title">تضمين رقم الآية</string>

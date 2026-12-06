@@ -8,6 +8,7 @@ import java.util.Calendar
 import kotlin.random.Random
 
 enum class ReelsHomeTab {
+  HOME,
   QURAN,
   PREVIEW,
   MY_VIDEOS

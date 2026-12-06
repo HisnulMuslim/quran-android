@@ -481,6 +481,11 @@ object RecitationMilestoneTracker {
       .coerceIn(1, 180)
   }
 
+  /** Days ("2026-12-06") with at least [minSeconds] in the journal: Video Quran's days with the Qur'an. */
+  fun journalDayKeys(minSeconds: Int): Set<String> = synchronized(lock) {
+    dailyLogSeconds.filterValues { it >= minSeconds }.keys.toSet()
+  }
+
   private fun pruneDailyLogLocked() {
     if (dailyLogSeconds.size <= MAX_RETAINED_JOURNAL_DAYS) return
     val sortedKeys = dailyLogSeconds.keys.sorted()

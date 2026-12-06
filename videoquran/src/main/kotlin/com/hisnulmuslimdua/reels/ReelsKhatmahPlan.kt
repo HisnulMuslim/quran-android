@@ -40,7 +40,35 @@ enum class KhatmahPace(
   MONTHLY_30("monthly_30", 4, 20, 30),
   STEADY_60("steady_60", 2, 10, 60),
   YEAR_ROUND_120("year_round_120", 1, 5, 120),
+  /** Gentle paces for beginners: a page or two a day; the daily pages go to the first Salahs. */
+  TWO_PAGES_DAILY("daily_2", 0, 2, 302),
+  ONE_PAGE_DAILY("daily_1", 0, 1, 604),
   TARGET_DATE("target_date", 4, 20, 30);
+
+  val isGentle: Boolean get() = this == TWO_PAGES_DAILY || this == ONE_PAGE_DAILY
+
+  /**
+   * The Salahs a new gentle plan reads after, until the user picks others: Fajr for 1 page,
+   * Fajr & Maghrib for 2 (morning and evening, usually at home; Dhuhr often falls at work).
+   */
+  val defaultSalahs: List<PrayerSlot>
+    get() = when (this) {
+      ONE_PAGE_DAILY -> listOf(PrayerSlot.FAJR)
+      TWO_PAGES_DAILY -> listOf(PrayerSlot.FAJR, PrayerSlot.MAGHRIB)
+      else -> PrayerSlot.entries.toList()
+    }
+
+  /**
+   * The Salahs to read after for this pace from the user's picks (in tap order): the latest
+   * [pagesPerDay] picks, topped up from the defaults, in prayer order. All five for other paces.
+   */
+  fun resolveSalahs(picks: List<PrayerSlot>): List<PrayerSlot> {
+    if (!isGentle) return PrayerSlot.entries.toList()
+    val chosen = mutableListOf<PrayerSlot>()
+    for (slot in picks.asReversed()) if (slot !in chosen && chosen.size < pagesPerDay) chosen += slot
+    for (slot in defaultSalahs) if (slot !in chosen && chosen.size < pagesPerDay) chosen += slot
+    return PrayerSlot.entries.filter { it in chosen }
+  }
 
   companion object {
     fun fromKey(key: String?): KhatmahPace =
@@ -295,6 +323,9 @@ data class KhatmahBlock(
 ) {
   val pageCount: Int get() = (endPage - startPage + 1).coerceAtLeast(1)
   val remainingPageCount: Int get() = if (isCompleted) 0 else (endPage - resumePage + 1).coerceAtLeast(1)
+  /** Ticking this block reaches page 604 and completes the Khatmah. */
+  val finishesKhatmah: Boolean get() = endPage >= ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES
+  fun containsPage(page: Int): Boolean = page in startPage..endPage
 }
 
 data class SavedKhatmahPlan(
@@ -312,7 +343,9 @@ data class SavedKhatmahPlan(
   val completedBlockTimestamps: Map<Int, Long> = emptyMap(),
   val createdAtMillis: Long = 0L,
   val completedAtMillis: Long? = null,
-  val targetEndDateKey: String = ""
+  val targetEndDateKey: String = "",
+  /** Gentle paces after each Salah: the Salahs read after; null (plans saved before) keeps Fajr (& Dhuhr). */
+  val salahs: List<PrayerSlot>? = null
 )
 
 data class KhatmahPlanState(
@@ -336,14 +369,26 @@ data class KhatmahPlanState(
   val salahBufferMinutes: Int = 10,
   val dailyReminderHour: Int = 20,
   val dailyReminderMinute: Int = 0,
+  /** "1 Daily Block" read after this Salah (reminder after its Iqamah); null = the fixed daily time. */
+  val dailyAnchor: PrayerSlot? = null,
   val planId: String = "",
   val planName: String = "",
   val isPaused: Boolean = false,
   val completedBlockTimestamps: Map<Int, Long> = emptyMap(),
   val createdAtMillis: Long = 0L,
   val completedAtMillis: Long? = null,
-  val targetEndDateKey: String = ""
+  val targetEndDateKey: String = "",
+  /** Gentle paces after each Salah: the Salahs read after; null (plans saved before) keeps Fajr (& Dhuhr). */
+  val salahs: List<PrayerSlot>? = null
 ) {
+  /** The Salah each block of the day is read after, in order. */
+  val readingSalahs: List<PrayerSlot>
+    get() = pace.resolveSalahs(salahs ?: PrayerSlot.entries.take(pace.pagesPerDay))
+
+  /** Block [index]'s Salah; null for the single daily block. */
+  fun salahForBlock(index: Int): PrayerSlot? =
+    if (scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) readingSalahs.getOrNull(index) else null
+
   companion object {
     fun defaultIqamahMap(): Map<PrayerSlot, Int> =
       PrayerSlot.entries.associateWith { it.defaultIqamahMinutes }
@@ -374,6 +419,16 @@ object ReelsKhatmahPlanEngine {
   const val TARGET_DATE_SOFT_CAP_PAGES_PER_DAY = 30
   private const val TAIL_FOLD_THRESHOLD_PAGES = 4
 
+  /** When the single daily block is due: after the anchor Salah's Iqamah, or the fixed time. */
+  fun dailyBlockMinutes(state: KhatmahPlanState, schedule: DailyPrayerSchedule?): Int {
+    val anchor = state.dailyAnchor
+    if (anchor == null || schedule == null) {
+      return state.dailyReminderHour.coerceIn(0, 23) * 60 + state.dailyReminderMinute.coerceIn(0, 59)
+    }
+    val iqamah = state.iqamahOffsets[anchor] ?: anchor.defaultIqamahMinutes
+    return computeReminderMinute(schedule.minutesFor(anchor), iqamah, state.salahBufferMinutes)
+  }
+
   fun formatDateKey(cal: Calendar): String = String.format(
     Locale.US,
     "%04d-%02d-%02d",
@@ -387,6 +442,7 @@ object ReelsKhatmahPlanEngine {
       KhatmahPace.MONTHLY_30 -> "30-Day Khatmah"
       KhatmahPace.STEADY_60 -> "60-Day Khatmah"
       KhatmahPace.YEAR_ROUND_120 -> "120-Day Khatmah"
+      KhatmahPace.TWO_PAGES_DAILY, KhatmahPace.ONE_PAGE_DAILY -> "Gentle Khatmah"
       KhatmahPace.TARGET_DATE -> "Target Khatmah"
     }
     return if (planNumber > 1) "$base #$planNumber" else base
@@ -446,7 +502,7 @@ object ReelsKhatmahPlanEngine {
       var cursor = startAnchor
       for (slot in 0 until 5) {
         if (cursor > TOTAL_MUSHAF_PAGES) break
-        val slotPages = if (pace == KhatmahPace.TARGET_DATE || effectiveDailyPagesOverride != null) {
+        val slotPages = if (pace == KhatmahPace.TARGET_DATE || effectiveDailyPagesOverride != null || pace.pagesPerSalah == 0) {
           basePerSalah + if (slot < extraSlots) 1 else 0
         } else {
           pace.pagesPerSalah
@@ -485,7 +541,8 @@ object ReelsKhatmahPlanEngine {
     planId: String = previous.planId,
     planName: String = previous.planName,
     createdAtMillis: Long = previous.createdAtMillis,
-    targetEndDateKey: String = previous.targetEndDateKey
+    targetEndDateKey: String = previous.targetEndDateKey,
+    salahs: List<PrayerSlot> = emptyList()
   ): KhatmahPlanState {
     val clampedStart = startPage.coerceIn(1, TOTAL_MUSHAF_PAGES)
     val resolvedTarget = if (pace == KhatmahPace.TARGET_DATE) {
@@ -508,7 +565,8 @@ object ReelsKhatmahPlanEngine {
       completedBlockTimestamps = emptyMap(),
       createdAtMillis = createdAtMillis,
       completedAtMillis = null,
-      targetEndDateKey = resolvedTarget
+      targetEndDateKey = resolvedTarget,
+      salahs = if (pace.isGentle) pace.resolveSalahs(salahs) else null
     )
   }
 
@@ -535,7 +593,8 @@ object ReelsKhatmahPlanEngine {
       dayStartPage = anchorStart,
       dayCompletedAll = false,
       completedBlockTimestamps = emptyMap(),
-      targetEndDateKey = resolvedTarget
+      targetEndDateKey = resolvedTarget,
+      salahs = if (pace.isGentle) pace.resolveSalahs(normalized.salahs.orEmpty()) else normalized.salahs
     )
   }
 
@@ -641,6 +700,26 @@ object ReelsKhatmahPlanEngine {
   }
 
   /**
+   * Un-ticks a block of today: it and every later block become pending again and the plan resumes
+   * at the block's first page. Earlier blocks stay done.
+   */
+  fun reopenBlock(
+    previous: KhatmahPlanState,
+    startPage: Int,
+    slotIndex: Int,
+    todayDateKey: String
+  ): KhatmahPlanState {
+    if (!previous.isActive || previous.isPaused) return previous
+    val normalized = normalizeForDate(previous, todayDateKey)
+    if (normalized.justCompletedKhatmah) return normalized
+    return normalized.copy(
+      currentPage = startPage.coerceIn(1, TOTAL_MUSHAF_PAGES),
+      dayCompletedAll = false,
+      completedBlockTimestamps = normalized.completedBlockTimestamps.filterKeys { it < slotIndex }
+    )
+  }
+
+  /**
    * Smart Resume sequential progress tracker:
    * Advances `currentPage` page-by-page only when the reader moves forward sequentially
    * (1–2 pages) from the user's current Khatmah cursor, protecting the plan from random
@@ -707,9 +786,9 @@ object ReelsKhatmahPlanEngine {
 
     val blocks = pageRanges.mapIndexed { idx, (startPage, endPage) ->
       val prayerSlot = if (state.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) {
-        PrayerSlot.entries.getOrNull(idx)
+        state.salahForBlock(idx)
       } else {
-        null
+        state.dailyAnchor
       }
       val adhanMin = if (state.prayerTimesEnabled && prayerSlot != null && prayerSchedule != null) {
         prayerSchedule.minutesFor(prayerSlot)
@@ -722,7 +801,7 @@ object ReelsKhatmahPlanEngine {
           computeReminderMinute(adhanMin, iqamah, state.salahBufferMinutes)
         }
         state.scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY && state.prayerTimesEnabled -> {
-          state.dailyReminderHour.coerceIn(0, 23) * 60 + state.dailyReminderMinute.coerceIn(0, 59)
+          dailyBlockMinutes(state, prayerSchedule)
         }
         else -> null
       }
@@ -794,10 +873,11 @@ object ReelsKhatmahPlanEngine {
 
     val tomorrowFajrReminder = if (state.prayerTimesEnabled && tomorrowPrayerSchedule != null) {
       if (state.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) {
-        val iqamah = state.iqamahOffsets[PrayerSlot.FAJR] ?: PrayerSlot.FAJR.defaultIqamahMinutes
-        computeReminderMinute(tomorrowPrayerSchedule.fajrMinutes, iqamah, state.salahBufferMinutes)
+        val first = state.readingSalahs.firstOrNull() ?: PrayerSlot.FAJR
+        val iqamah = state.iqamahOffsets[first] ?: first.defaultIqamahMinutes
+        computeReminderMinute(tomorrowPrayerSchedule.minutesFor(first), iqamah, state.salahBufferMinutes)
       } else {
-        state.dailyReminderHour.coerceIn(0, 23) * 60 + state.dailyReminderMinute.coerceIn(0, 59)
+        dailyBlockMinutes(state, tomorrowPrayerSchedule)
       }
     } else {
       null
@@ -846,6 +926,7 @@ object ReelsKhatmahStore {
   private const val KEY_SALAH_BUFFER_MIN = "khatmah_salah_buffer_min"
   private const val KEY_DAILY_REMINDER_HOUR = "khatmah_daily_reminder_hour"
   private const val KEY_DAILY_REMINDER_MINUTE = "khatmah_daily_reminder_minute"
+  private const val KEY_DAILY_ANCHOR = "khatmah_daily_anchor"
   private const val KEY_IQAMAH_PREFIX = "khatmah_iqamah_"
   private const val KEY_SAVED_PLANS_JSON = "khatmah_saved_plans_json"
   private const val KEY_ACTIVE_PLAN_ID = "khatmah_active_plan_id"
@@ -979,7 +1060,8 @@ object ReelsKhatmahStore {
     startPage: Int,
     now: Calendar = Calendar.getInstance(),
     name: String = "",
-    targetEndDateKey: String = ""
+    targetEndDateKey: String = "",
+    salahs: List<PrayerSlot> = emptyList()
   ): KhatmahPlanState = createAndActivatePlan(
     context = context,
     pace = pace,
@@ -987,7 +1069,8 @@ object ReelsKhatmahStore {
     startPage = startPage,
     name = name,
     now = now,
-    targetEndDateKey = targetEndDateKey
+    targetEndDateKey = targetEndDateKey,
+    salahs = salahs
   )
 
   fun createAndActivatePlan(
@@ -997,7 +1080,8 @@ object ReelsKhatmahStore {
     startPage: Int,
     name: String = "",
     now: Calendar = Calendar.getInstance(),
-    targetEndDateKey: String = ""
+    targetEndDateKey: String = "",
+    salahs: List<PrayerSlot> = emptyList()
   ): KhatmahPlanState {
     val currentState = getState(context)
     val frozenExisting = getSavedPlans(context).map { it.copy(isPaused = true) }
@@ -1015,7 +1099,8 @@ object ReelsKhatmahStore {
       planId = newId,
       planName = resolvedName,
       createdAtMillis = now.timeInMillis,
-      targetEndDateKey = targetEndDateKey
+      targetEndDateKey = targetEndDateKey,
+      salahs = salahs
     )
     saveStateWithPlans(context, next, frozenExisting + next.toSavedPlan())
     ReelsKhatmahReminderManager.ensureScheduled(context, now)
@@ -1230,15 +1315,46 @@ object ReelsKhatmahStore {
     block: KhatmahBlock,
     now: Calendar = Calendar.getInstance()
   ): Pair<KhatmahPlanState, Boolean> {
+    val before = getState(context)
     val (next, completedAll) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(
-      previous = getState(context),
+      previous = before,
       completedEndPage = block.endPage,
       todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now),
       completedAtMillis = now.timeInMillis
     )
     saveState(context, next)
     ReelsKhatmahReminderManager.ensureScheduled(context, now)
+    ReelsQuranDays.afterReading(context, before, next)
     return next to completedAll
+  }
+
+  /** Un-ticks [block]: it and later blocks of today become pending again. */
+  fun markBlockNotDone(
+    context: Context,
+    block: KhatmahBlock,
+    now: Calendar = Calendar.getInstance()
+  ): KhatmahPlanState {
+    val next = ReelsKhatmahPlanEngine.reopenBlock(
+      previous = getState(context),
+      startPage = block.startPage,
+      slotIndex = block.slotIndex,
+      todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now)
+    )
+    saveState(context, next)
+    ReelsKhatmahReminderManager.ensureScheduled(context, now)
+    return next
+  }
+
+  /** Undo: puts the plan back exactly as it was, including a Khatmah count raised by mistake. */
+  fun restoreState(
+    context: Context,
+    state: KhatmahPlanState,
+    now: Calendar = Calendar.getInstance()
+  ) {
+    // The user switched plans in the meantime: leave the other plan alone.
+    if (getState(context).planId != state.planId) return
+    saveState(context, state)
+    ReelsKhatmahReminderManager.ensureScheduled(context, now)
   }
 
   fun recordReaderPagePassed(
@@ -1246,15 +1362,17 @@ object ReelsKhatmahStore {
     completedPage: Int,
     now: Calendar = Calendar.getInstance()
   ): Pair<KhatmahPlanState, Boolean> {
+    val before = getState(context)
     val (next, completedAll) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(
-      previous = getState(context),
+      previous = before,
       completedEndPage = completedPage,
       todayDateKey = ReelsKhatmahPlanEngine.formatDateKey(now),
       completedAtMillis = now.timeInMillis
     )
-    if (next != getState(context)) {
+    if (next != before) {
       saveState(context, next)
       ReelsKhatmahReminderManager.ensureScheduled(context, now)
+      ReelsQuranDays.afterReading(context, before, next)
     }
     return next to completedAll
   }
@@ -1276,6 +1394,7 @@ object ReelsKhatmahStore {
     if (next != before) {
       saveState(context, next)
       ReelsKhatmahReminderManager.ensureScheduled(context, now)
+      ReelsQuranDays.afterReading(context, before, next)
     }
     return next to completedAll
   }
@@ -1321,7 +1440,10 @@ object ReelsKhatmahStore {
       salahBufferMinutes = (salahBufferMinutes ?: cur.salahBufferMinutes).coerceIn(0, 45)
     )
     saveState(context, next)
+    // One prayer setting feeds everything: reminders and Before Sleep (rescheduled here) and both
+    // widgets, whichever screen changed it.
     ReelsKhatmahReminderManager.ensureScheduled(context)
+    ReelsTodayWidget.requestUpdate(context)
     return next
   }
 
@@ -1364,6 +1486,23 @@ object ReelsKhatmahStore {
     return next
   }
 
+  /** Gentle paces: which Salahs to read after. Today's done blocks stay done; only their Salah changes. */
+  fun updateSalahs(context: Context, picks: List<PrayerSlot>): KhatmahPlanState {
+    val cur = getState(context)
+    val next = cur.copy(salahs = cur.pace.resolveSalahs(picks))
+    saveState(context, next)
+    ReelsKhatmahReminderManager.ensureScheduled(context)
+    return next
+  }
+
+  /** "Read After": the Salah the single daily block follows, or null for the fixed time. */
+  fun updateDailyAnchor(context: Context, anchor: PrayerSlot?): KhatmahPlanState {
+    val next = getState(context).copy(dailyAnchor = anchor)
+    saveState(context, next)
+    ReelsKhatmahReminderManager.ensureScheduled(context)
+    return next
+  }
+
   fun updateDailyReminderTime(context: Context, hour: Int, minute: Int): KhatmahPlanState {
     val cur = getState(context)
     val next = cur.copy(
@@ -1390,7 +1529,8 @@ object ReelsKhatmahStore {
     completedBlockTimestamps = completedBlockTimestamps,
     createdAtMillis = createdAtMillis,
     completedAtMillis = completedAtMillis,
-    targetEndDateKey = targetEndDateKey
+    targetEndDateKey = targetEndDateKey,
+    salahs = salahs
   )
 
   private fun KhatmahPlanState.withPlan(
@@ -1413,7 +1553,8 @@ object ReelsKhatmahStore {
     completedBlockTimestamps = plan.completedBlockTimestamps,
     createdAtMillis = plan.createdAtMillis,
     completedAtMillis = plan.completedAtMillis,
-    targetEndDateKey = plan.targetEndDateKey
+    targetEndDateKey = plan.targetEndDateKey,
+    salahs = plan.salahs
   )
 
   private fun KhatmahPlanState.clearPlanData(): KhatmahPlanState = copy(
@@ -1430,7 +1571,8 @@ object ReelsKhatmahStore {
     completedBlockTimestamps = emptyMap(),
     createdAtMillis = 0L,
     completedAtMillis = null,
-    targetEndDateKey = ""
+    targetEndDateKey = "",
+    salahs = null
   )
 
   private fun parseTimestampMap(rawJson: String?): Map<Int, Long> {
@@ -1479,6 +1621,9 @@ object ReelsKhatmahStore {
         .put("targetEndDateKey", p.targetEndDateKey)
       if (p.completedAtMillis != null) {
         obj.put("completedAtMillis", p.completedAtMillis)
+      }
+      if (p.salahs != null) {
+        obj.put("salahs", JSONArray().apply { p.salahs.forEach { put(it.key) } })
       }
       arr.put(obj)
     }
@@ -1529,7 +1674,10 @@ object ReelsKhatmahStore {
             completedBlockTimestamps = tsMap,
             createdAtMillis = obj.optLong("createdAtMillis", 0L).coerceAtLeast(0L),
             completedAtMillis = completedAt,
-            targetEndDateKey = obj.optString("targetEndDateKey", "")
+            targetEndDateKey = obj.optString("targetEndDateKey", ""),
+            salahs = obj.optJSONArray("salahs")?.let { a ->
+              (0 until a.length()).mapNotNull { PrayerSlot.fromKey(a.optString(it)) }
+            }
           )
         )
       }
@@ -1586,7 +1734,8 @@ object ReelsKhatmahStore {
       iqamahOffsets = iqamahMap,
       salahBufferMinutes = p.getInt(KEY_SALAH_BUFFER_MIN, 10).coerceIn(0, 45),
       dailyReminderHour = p.getInt(KEY_DAILY_REMINDER_HOUR, 20).coerceIn(0, 23),
-      dailyReminderMinute = p.getInt(KEY_DAILY_REMINDER_MINUTE, 0).coerceIn(0, 59)
+      dailyReminderMinute = p.getInt(KEY_DAILY_REMINDER_MINUTE, 0).coerceIn(0, 59),
+      dailyAnchor = PrayerSlot.fromKey(p.getString(KEY_DAILY_ANCHOR, null))
     )
 
     val hasPlansKey = p.contains(KEY_SAVED_PLANS_JSON)
@@ -1689,6 +1838,7 @@ object ReelsKhatmahStore {
       .putInt(KEY_SALAH_BUFFER_MIN, state.salahBufferMinutes)
       .putInt(KEY_DAILY_REMINDER_HOUR, state.dailyReminderHour)
       .putInt(KEY_DAILY_REMINDER_MINUTE, state.dailyReminderMinute)
+      .putString(KEY_DAILY_ANCHOR, state.dailyAnchor?.key ?: "")
       .putString(KEY_SAVED_PLANS_JSON, serializeSavedPlans(plans))
       .putString(KEY_ACTIVE_PLAN_ID, state.planId)
     if (state.completedAtMillis != null) {

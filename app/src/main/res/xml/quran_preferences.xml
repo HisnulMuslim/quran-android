@@ -137,6 +137,12 @@
         android:title="@string/prefs_include_notes_title"
         app:iconSpaceReserved="false"/>
 
+    <Preference
+        android:key="key_prefs_my_videos"
+        android:summary="@string/prefs_my_videos_summary"
+        android:title="@string/prefs_my_videos_title"
+        app:iconSpaceReserved="false"/>
+
   </PreferenceCategory>
 
 

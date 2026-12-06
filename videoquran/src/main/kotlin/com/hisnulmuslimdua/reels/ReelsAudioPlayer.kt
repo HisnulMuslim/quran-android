@@ -373,10 +373,13 @@ class ReelsAudioPlayer(
   private var onActiveAyahCallback: ((Int, Int) -> Unit)? = null
   private var onLoadingCallback: ((Boolean) -> Unit)? = null
   private var onFinishedCallback: (() -> Unit)? = null
+  private var onCompletedCallback: (() -> Unit)? = null
   private var onErrorCallback: (() -> Unit)? = null
 
   /**
    * Starts finite-range recitation (`startAyah..endAyah`), honoring Repeat & Sleep Timer controls.
+   * [onCompleted] fires only when the range plays through to its natural end (not on stop, error
+   * or sleep timer), after [onFinished].
    */
   fun playRange(
     sura: Int,
@@ -386,7 +389,8 @@ class ReelsAudioPlayer(
     onLoadingChanged: (Boolean) -> Unit = {},
     onActiveAyahChanged: (Int, Int) -> Unit = { _, _ -> },
     onFinished: () -> Unit = {},
-    onError: () -> Unit = {}
+    onError: () -> Unit = {},
+    onCompleted: () -> Unit = {}
   ) {
     startPlayback(
       sura = sura,
@@ -398,7 +402,8 @@ class ReelsAudioPlayer(
       onLoadingChanged = onLoadingChanged,
       onActiveAyahChanged = onActiveAyahChanged,
       onFinished = onFinished,
-      onError = onError
+      onError = onError,
+      onCompleted = onCompleted
     )
   }
 
@@ -439,7 +444,8 @@ class ReelsAudioPlayer(
     onLoadingChanged: (Boolean) -> Unit,
     onActiveAyahChanged: (Int, Int) -> Unit,
     onFinished: () -> Unit,
-    onError: () -> Unit
+    onError: () -> Unit,
+    onCompleted: () -> Unit = {}
   ) {
     val prevRepeat = _state.value.repeatCount
     val prevSleepMinutes = _state.value.sleepTimerMinutes
@@ -453,6 +459,7 @@ class ReelsAudioPlayer(
     onLoadingCallback = onLoadingChanged
     onActiveAyahCallback = onActiveAyahChanged
     onFinishedCallback = onFinished
+    onCompletedCallback = onCompleted
     onErrorCallback = onError
 
     _state.value = ReelsPlaybackUiState(
@@ -886,7 +893,9 @@ class ReelsAudioPlayer(
         if (continuousSurahAdvance && current.isContinuous && sura < 114) {
           advanceToSurah(targetSura = sura + 1, startAtEnd = false)
         } else {
+          val completedCb = onCompletedCallback
           stop(notify = true)
+          completedCb?.invoke()
         }
       }
     }
@@ -1243,6 +1252,7 @@ class ReelsAudioPlayer(
     onActiveAyahCallback = null
     onLoadingCallback = null
     onFinishedCallback = null
+    onCompletedCallback = null
     onErrorCallback = null
   }
 
@@ -1266,6 +1276,7 @@ class ReelsAudioPlayer(
     onActiveAyahCallback = null
     onLoadingCallback = null
     onFinishedCallback = null
+    onCompletedCallback = null
     onErrorCallback = null
     if (notify) {
       finishCb?.invoke()

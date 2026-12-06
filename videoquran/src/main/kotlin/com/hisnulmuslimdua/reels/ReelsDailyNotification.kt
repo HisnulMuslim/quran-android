@@ -272,7 +272,7 @@ object ReelsDailyNotificationManager {
     } else {
       ReelsDailyVerseCatalog.loadCachedOrBundledFeed(appContext)
     }
-    val entry = ReelsDailyVerseCatalog.resolvePrimaryEntry(feed)
+    val entry = ReelsDailyVerseCatalog.resolvePrimaryEntry(feed, fridayCardOn = ReelsFriday.isEnabled(appContext))
     val catalog = ReelsTranslationCatalog.loadCachedOrDefaultCatalog(appContext)
     ReelsTranslationCatalog.ensureBundledTranslationExtracted(appContext)
     val cardData = ReelsQuranRepository.buildShareCardDataForRange(
@@ -372,6 +372,23 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     val appContext = context.applicationContext
     val action = intent?.action ?: return
+
+    if (action == ReelsFriday.RECEIVER_ACTION_KAHF || action == ReelsFriday.RECEIVER_ACTION_DUA) {
+      ReelsFriday.onAlarm(appContext, action)
+      return
+    }
+    if (action == ReelsProtectionReminder.RECEIVER_ACTION) {
+      ReelsProtectionReminder.onAlarm(
+        appContext,
+        intent.getStringExtra(ReelsProtectionReminder.EXTRA_KEY),
+        ProtectionPeriod.fromKey(intent.getStringExtra(ReelsProtectionReminder.EXTRA_PERIOD))
+      )
+      return
+    }
+    if (action == ReelsNightReminder.RECEIVER_ACTION) {
+      ReelsNightReminder.onAlarm(appContext, intent.getStringExtra(ReelsNightReminder.EXTRA_NIGHT_KEY))
+      return
+    }
 
     if (action == ReelsKhatmahReminderManager.RECEIVER_ACTION_KHATMAH_REMINDER) {
       val expectedSlotIndex = intent.getIntExtra(ReelsKhatmahReminderManager.EXTRA_SLOT_INDEX, -1)

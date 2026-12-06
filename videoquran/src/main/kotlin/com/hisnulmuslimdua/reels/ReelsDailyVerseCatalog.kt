@@ -250,9 +250,14 @@ object ReelsDailyVerseCatalog {
     )
   }
 
+  /**
+   * [fridayCardOn]: the Jumu'ah card (ReelsFriday) takes over Friday's Al-Kahf reminder, so the
+   * daily verse stays an ordinary one that day.
+   */
   fun resolvePrimaryEntry(
     feed: ReelsDailyVerseFeed,
-    now: Calendar = Calendar.getInstance()
+    now: Calendar = Calendar.getInstance(),
+    fridayCardOn: Boolean = false
   ): ReelsDailyVerseEntry {
     val safeFeed = feed.withNonEmptyVerses()
     val todayIso = formatIsoDate(now)
@@ -266,7 +271,7 @@ object ReelsDailyVerseCatalog {
       return if (scheduled.tag == null) scheduled.copy(tag = "featured") else scheduled
     }
 
-    if (now.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY && safeFeed.fridayEntry != null) {
+    if (!fridayCardOn && now.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY && safeFeed.fridayEntry != null) {
       val friday = safeFeed.fridayEntry
       return if (friday.tag == null) friday.copy(tag = "friday") else friday
     }
@@ -277,10 +282,11 @@ object ReelsDailyVerseCatalog {
 
   fun buildDeck(
     feed: ReelsDailyVerseFeed,
-    now: Calendar = Calendar.getInstance()
+    now: Calendar = Calendar.getInstance(),
+    fridayCardOn: Boolean = false
   ): List<ReelsDailyVerseEntry> {
     val safeFeed = feed.withNonEmptyVerses()
-    val primary = resolvePrimaryEntry(safeFeed, now)
+    val primary = resolvePrimaryEntry(safeFeed, now, fridayCardOn)
     val rest = safeFeed.verses.filterNot {
       it.sura == primary.sura && it.startAyah == primary.startAyah && it.endAyah == primary.endAyah
     }

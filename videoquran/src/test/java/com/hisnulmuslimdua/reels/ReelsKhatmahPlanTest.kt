@@ -244,6 +244,53 @@ class ReelsKhatmahPlanTest {
   }
 
   @Test
+  fun reopenBlock_unticksBlockAndLaterOnes_keepsEarlierDone() {
+    val start = ReelsKhatmahPlanEngine.startPlan(
+      KhatmahPlanState(), KhatmahPace.MONTHLY_30, KhatmahScheduleStyle.FIVE_SALAH, 1, "2026-12-01"
+    )
+    // Ticking Asr (pages 9-12) also completes Fajr and Dhuhr.
+    val (afterAsr, _) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(start, 12, "2026-12-01", 1_000L)
+    assertThat(afterAsr.currentPage).isEqualTo(13)
+    assertThat(afterAsr.completedBlockTimestamps.keys).containsExactly(0, 1, 2)
+
+    // Un-ticking Dhuhr (pages 5-8) reopens Dhuhr and Asr; Fajr stays done.
+    val reopened = ReelsKhatmahPlanEngine.reopenBlock(afterAsr, startPage = 5, slotIndex = 1, todayDateKey = "2026-12-01")
+    assertThat(reopened.currentPage).isEqualTo(5)
+    assertThat(reopened.dayCompletedAll).isFalse()
+    assertThat(reopened.completedBlockTimestamps.keys).containsExactly(0)
+    val blocks = ReelsKhatmahPlanEngine.buildBlocksForDay(reopened, "2026-12-01", null, null, 600, { "Al-Baqarah" }).blocks
+    assertThat(blocks.map { it.isCompleted }).containsExactly(true, false, false, false, false).inOrder()
+
+    // Un-ticking after the whole day was done reopens from that block on.
+    val (allDone, _) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(start, 20, "2026-12-01")
+    assertThat(allDone.dayCompletedAll).isTrue()
+    val isha = ReelsKhatmahPlanEngine.reopenBlock(allDone, startPage = 17, slotIndex = 4, todayDateKey = "2026-12-01")
+    assertThat(isha.dayCompletedAll).isFalse()
+    assertThat(isha.currentPage).isEqualTo(17)
+
+    // A paused plan is left alone.
+    val paused = afterAsr.copy(isPaused = true)
+    assertThat(ReelsKhatmahPlanEngine.reopenBlock(paused, 5, 1, "2026-12-01")).isEqualTo(paused)
+  }
+
+  @Test
+  fun restoreState_undoesTickIncludingKhatmahCount() {
+    val start = ReelsKhatmahStore.startPlan(context, KhatmahPace.MONTHLY_30, KhatmahScheduleStyle.FIVE_SALAH, 601)
+    val before = ReelsKhatmahStore.getState(context)
+    val block = KhatmahBlock(4, PrayerSlot.ISHA, 601, 604, false, null, null, "An-Nas")
+    val (_, completedAll) = ReelsKhatmahStore.markBlockDone(context, block)
+    assertThat(completedAll).isTrue()
+    assertThat(ReelsKhatmahStore.getState(context).completedKhatmahCount).isEqualTo(before.completedKhatmahCount + 1)
+
+    ReelsKhatmahStore.restoreState(context, before)
+    val restored = ReelsKhatmahStore.getState(context)
+    assertThat(restored.completedKhatmahCount).isEqualTo(before.completedKhatmahCount)
+    assertThat(restored.justCompletedKhatmah).isFalse()
+    assertThat(restored.currentPage).isEqualTo(601)
+    assertThat(start.currentPage).isEqualTo(601)
+  }
+
+  @Test
   fun reminderScheduling_schedulesNextPendingAndAutoSkipsCompletedBlock() {
     val app = ApplicationProvider.getApplicationContext<ReelsApplication>()
     val shadowApp = Shadows.shadowOf(app)
@@ -659,5 +706,39 @@ class ReelsKhatmahPlanTest {
     assertThat(roundTripHijri.month1Based).isEqualTo(9)
     assertThat(roundTripHijri.day).isEqualTo(29)
     assertThat(ReelsHijriCalendar.hijriMonthLength(1448, 9)).isIn(listOf(29, 30))
+  }
+
+  @Test
+  fun gentleSalahs_defaultPicksAndSwapRules() {
+    assertThat(KhatmahPace.TWO_PAGES_DAILY.resolveSalahs(emptyList()))
+      .containsExactly(PrayerSlot.FAJR, PrayerSlot.MAGHRIB).inOrder()
+    assertThat(KhatmahPace.ONE_PAGE_DAILY.resolveSalahs(emptyList())).containsExactly(PrayerSlot.FAJR)
+    // Latest picks win, shown in prayer order.
+    assertThat(KhatmahPace.TWO_PAGES_DAILY.resolveSalahs(listOf(PrayerSlot.ISHA, PrayerSlot.FAJR, PrayerSlot.ASR)))
+      .containsExactly(PrayerSlot.FAJR, PrayerSlot.ASR).inOrder()
+    assertThat(KhatmahPace.ONE_PAGE_DAILY.resolveSalahs(listOf(PrayerSlot.FAJR, PrayerSlot.ISHA)))
+      .containsExactly(PrayerSlot.ISHA)
+    assertThat(KhatmahPace.MONTHLY_30.resolveSalahs(listOf(PrayerSlot.ISHA))).hasSize(5)
+  }
+
+  @Test
+  fun gentlePlan_blocksFollowChosenSalahs_andSurviveReload() {
+    ReelsKhatmahStore.createAndActivatePlan(
+      context, KhatmahPace.TWO_PAGES_DAILY, KhatmahScheduleStyle.FIVE_SALAH, startPage = 1,
+      salahs = listOf(PrayerSlot.FAJR, PrayerSlot.ISHA)
+    )
+    var snapshot = ReelsKhatmahStore.buildSnapshot(context, { "Surah" }, Calendar.getInstance())
+    assertThat(snapshot.blocks.map { it.prayerSlot }).containsExactly(PrayerSlot.FAJR, PrayerSlot.ISHA).inOrder()
+
+    ReelsKhatmahStore.updateSalahs(context, listOf(PrayerSlot.DHUHR, PrayerSlot.MAGHRIB))
+    ReelsKhatmahStore.reloadFromPrefs(context)
+    snapshot = ReelsKhatmahStore.buildSnapshot(context, { "Surah" }, Calendar.getInstance())
+    assertThat(snapshot.blocks.map { it.prayerSlot }).containsExactly(PrayerSlot.DHUHR, PrayerSlot.MAGHRIB).inOrder()
+  }
+
+  @Test
+  fun gentlePlanSavedBefore_keepsFajrAndDhuhr() {
+    val legacy = KhatmahPlanState(pace = KhatmahPace.TWO_PAGES_DAILY, salahs = null)
+    assertThat(legacy.readingSalahs).containsExactly(PrayerSlot.FAJR, PrayerSlot.DHUHR).inOrder()
   }
 }
