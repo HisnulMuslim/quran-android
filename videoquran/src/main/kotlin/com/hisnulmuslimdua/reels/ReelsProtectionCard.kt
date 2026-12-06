@@ -282,9 +282,8 @@ internal fun SunnahPendingRow(
 /** On/off, the Fajr & Asr reminder, and what to recite. iOS: VQProtectionCustomizeSheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProtectionCustomizeSheet(palette: ReelsUiPalette, onDismiss: () -> Unit) {
+internal fun ProtectionCustomizeSheet(palette: ReelsUiPalette, onDismiss: () -> Unit, asPage: Boolean = false) {
   val context = LocalContext.current
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var enabled by remember { mutableStateOf(ReelsProtection.isEnabled(context)) }
   var reminderOn by remember { mutableStateOf(ReelsProtection.isReminderEnabled(context)) }
   var selected by remember { mutableStateOf(ReelsProtection.getSelectedItems(context).toSet()) }
@@ -299,12 +298,7 @@ internal fun ProtectionCustomizeSheet(palette: ReelsUiPalette, onDismiss: () -> 
     }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.cardSurface,
-    contentColor = palette.textPrimary
-  ) {
+  RecitationSheetOrPage(asPage = asPage, palette = palette, onDismiss = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()

@@ -71,10 +71,11 @@ internal fun CustomRoutineSheet(
   routineId: String?,
   onRecite: (String) -> Unit,
   onPracticeHifz: (ReelsHifzRequest.Range) -> Unit,
-  onDismiss: () -> Unit
+  onDismiss: () -> Unit,
+  /** A full page (Recitations, Today) rather than a sheet (over Video Mode). */
+  asPage: Boolean = false
 ) {
   val context = LocalContext.current
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val surahs = remember { ReelsQuranRepository.loadSurahList(context) }
   val existing = remember(routineId) { routineId?.let { ReelsCustomRoutines.get(context, it) } }
   val isNew = existing == null
@@ -94,12 +95,7 @@ internal fun CustomRoutineSheet(
   fun update(item: CustomItem, transform: (CustomItem) -> CustomItem) =
     setItems(draft.items.map { if (it.id == item.id) transform(it) else it })
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.cardSurface,
-    contentColor = palette.textPrimary
-  ) {
+  RecitationSheetOrPage(asPage = asPage, palette = palette, onDismiss = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -141,6 +137,13 @@ internal fun CustomRoutineSheet(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
       )
+      NightSwitchRow(
+        title = stringResource(R.string.reels_routine_show_in_card),
+        subtitle = stringResource(R.string.reels_routine_show_in_card_desc),
+        checked = draft.showInCard,
+        palette = palette,
+        onCheckedChange = { draft = draft.copy(showInCard = it) }
+      )
 
       if (isNew && draft.items.isEmpty()) {
         SectionLabel(stringResource(R.string.reels_routine_start_from), palette)
@@ -154,7 +157,9 @@ internal fun CustomRoutineSheet(
           ) {
             draft = draft.copy(
               name = draft.name.ifBlank { "$prefix $title" },
-              items = template.items(context)
+              items = template.items(context),
+              overWater = if (template == RoutineTemplate.RUQYAH) ReelsRuqyah.overWater(context) else draft.overWater,
+              blowSeconds = if (template == RoutineTemplate.RUQYAH) ReelsRuqyah.blowSeconds(context) else draft.blowSeconds
             )
           }
         }
@@ -185,8 +190,8 @@ internal fun CustomRoutineSheet(
                     text = stringResource(
                       if (item.pause == RuqyahPause.NONE) R.string.reels_ruqyah_summary_straight else R.string.reels_ruqyah_summary_after,
                       item.repeats,
-                      stringResource(item.pause.labelRes).lowercase(),
-                      item.minutes
+                      stringResource(item.pause.labelRes(draft.overWater)).lowercase(),
+                      draft.minutes(item)
                     ),
                     fontSize = 12.sp,
                     color = palette.textSecondary
@@ -217,7 +222,7 @@ internal fun CustomRoutineSheet(
                   SectionLabel(stringResource(R.string.reels_ruqyah_after_each), palette)
                   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RuqyahPause.entries.forEach { pause ->
-                      RoutineChip(stringResource(pause.labelRes), item.pause == pause, palette) { update(item) { it.copy(pause = pause) } }
+                      RoutineChip(stringResource(pause.labelRes(draft.overWater)), item.pause == pause, palette) { update(item) { it.copy(pause = pause) } }
                     }
                   }
                   Text(stringResource(R.string.reels_ruqyah_odd_note), fontSize = 11.sp, lineHeight = 14.sp, color = palette.textSecondary)
@@ -249,6 +254,22 @@ internal fun CustomRoutineSheet(
             }
           }
         }
+      }
+
+      if (draft.hasBlow) {
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+        BlowSettings(
+          overWater = draft.overWater,
+          blowSeconds = draft.blowSeconds,
+          palette = palette,
+          onOverWater = { water ->
+            draft = draft.copy(
+              overWater = water,
+              blowSeconds = ReelsRuqyah.blowSeconds(draft.blowSeconds, switchingFrom = draft.overWater, to = water)
+            )
+          },
+          onBlowSeconds = { draft = draft.copy(blowSeconds = it) }
+        )
       }
 
       HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)

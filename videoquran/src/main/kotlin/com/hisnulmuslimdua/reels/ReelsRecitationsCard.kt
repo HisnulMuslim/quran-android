@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MenuBook
@@ -55,33 +57,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The Recitations card on Today: every recitation routine in one place, to play any time (Ruqyah
- * and My routines only live here). Tapping a row opens its settings; Play starts it. iOS: VQRecitationsCard.
+ * The Recitations card on Today: the active routines (Before Sleep and Morning & Evening while on,
+ * and My routines), each with Play; tapping one opens its settings page. "All recitations" opens the
+ * full page (Ruqyah, presets turned off, a new routine). iOS: VQRecitationsCard.
  */
 @Composable
 internal fun RecitationsHomeCard(
   palette: ReelsUiPalette,
   nightRevision: Int,
-  onPlayNight: () -> Unit,
-  onOpenNight: () -> Unit,
-  onPlayProtection: () -> Unit,
-  onOpenProtection: () -> Unit,
-  onPlayRuqyah: () -> Unit,
-  onOpenRuqyah: () -> Unit,
-  onPlayCustom: (String) -> Unit,
-  /** null: a new routine. */
-  onOpenCustom: (String?) -> Unit
+  onPlay: (RecitationEntry) -> Unit,
+  onOpen: (RecitationEntry) -> Unit,
+  onOpenAll: () -> Unit
 ) {
-  val context = LocalContext.current
-  val protectionRevision by ReelsProtection.revision.collectAsState()
-  val ruqyahRevision by ReelsRuqyah.revision.collectAsState()
-  val nightItems = remember(nightRevision) { ReelsNightRecitation.getSelectedItems(context) }
-  val protectionItems = remember(protectionRevision) { ReelsProtection.getSelectedItems(context) }
-  val ruqyahEntries = remember(ruqyahRevision) { ReelsRuqyah.getEntries(context) }
-  val customRevision by ReelsCustomRoutines.revision.collectAsState()
-  val customRoutines = remember(customRevision) { ReelsCustomRoutines.getAll(context) }
-
-  fun count(n: Int) = context.resources.getQuantityString(R.plurals.reels_recitation_count, n, n)
+  val (sunnah, mine) = rememberRecitationEntries(nightRevision)
+  val active = (sunnah + mine).filter { it.isActive }
 
   Box(
     modifier = Modifier
@@ -110,142 +99,69 @@ internal fun RecitationsHomeCard(
             letterSpacing = 0.8.sp
           )
         }
-        RecitationsRow(
-          icon = Icons.Filled.Bedtime,
-          title = stringResource(R.string.reels_night_card_label),
-          subtitle = "${count(nightItems.size)} · ~${ReelsNightRecitation.totalApproxMinutes(nightItems)} min",
-          palette = palette,
-          onOpen = onOpenNight,
-          onPlay = onPlayNight
-        )
-        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
-        RecitationsRow(
-          icon = ProtectionPeriod.MORNING.icon,
-          title = stringResource(R.string.reels_protection_sheet_title),
+        active.forEach { entry ->
+          RecitationsRow(entry.icon, entry.title, entry.subtitle, palette, { onOpen(entry) }, { onPlay(entry) })
+          RowDivider(palette)
+        }
+        LinkRow(
+          icon = Icons.Filled.GridView,
+          title = stringResource(R.string.reels_recitations_all),
           subtitle = stringResource(
-            R.string.reels_recitations_protection_subtitle,
-            protectionItems.joinToString(" & ") {
-              context.getString(if (it == ProtectionItem.AYAT_AL_KURSI) R.string.reels_night_item_kursi else R.string.reels_ruqyah_the_quls)
-            },
-            ReelsProtection.totalApproxMinutes(protectionItems)
+            if (active.isEmpty()) R.string.reels_recitations_all_subtitle_empty else R.string.reels_recitations_all_subtitle
           ),
           palette = palette,
-          onOpen = onOpenProtection,
-          onPlay = onPlayProtection
+          onClick = onOpenAll
         )
-        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
-        RecitationsRow(
-          icon = ReelsRuqyah.routine(context, ruqyahEntries).icon,
-          title = stringResource(R.string.reels_ruqyah_title),
-          subtitle = stringResource(
-            R.string.reels_recitations_ruqyah_subtitle,
-            count(ruqyahEntries.size),
-            ReelsRuqyah.totalMinutes(ruqyahEntries)
-          ),
-          palette = palette,
-          onOpen = onOpenRuqyah,
-          onPlay = onPlayRuqyah
-        )
-        customRoutines.forEach { routine ->
-          HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
-          RecitationsRow(
-            icon = Icons.AutoMirrored.Filled.ListAlt,
-            title = routine.name,
-            subtitle = stringResource(R.string.reels_recitations_custom_subtitle, count(routine.items.size), routine.minutes),
-            palette = palette,
-            onOpen = { onOpenCustom(routine.id) },
-            onPlay = { onPlayCustom(routine.id) }
-          )
-        }
-        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onOpenCustom(null) }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          Box(
-            modifier = Modifier
-              .size(32.dp)
-              .background(palette.goldAccent.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(18.dp))
-          }
-          Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.reels_routine_new_row), color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.reels_routine_new_row_subtitle), color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-        }
       }
     }
   }
 }
 
+/** Blow over yourself or water, and the countdown after each "Blow". Ruqyah and My routines. iOS: VQBlowSettingsSection. */
 @Composable
-private fun RecitationsRow(
-  icon: ImageVector,
-  title: String,
-  subtitle: String,
+internal fun BlowSettings(
+  overWater: Boolean,
+  blowSeconds: Int,
   palette: ReelsUiPalette,
-  onOpen: () -> Unit,
-  onPlay: () -> Unit
+  onOverWater: (Boolean) -> Unit,
+  onBlowSeconds: (Int) -> Unit
 ) {
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 14.dp, vertical = 6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp)
-  ) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(stringResource(R.string.reels_ruqyah_blow_over), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      RuqyahChip(stringResource(R.string.reels_ruqyah_blow_over_self), !overWater, palette) { onOverWater(false) }
+      RuqyahChip(stringResource(R.string.reels_ruqyah_blow_over_water), overWater, palette) { onOverWater(true) }
+    }
+    Text(stringResource(R.string.reels_ruqyah_blow_time), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
     Row(
-      modifier = Modifier
-        .weight(1f)
-        .clip(RoundedCornerShape(10.dp))
-        .clickable(onClick = onOpen)
-        .padding(vertical = 2.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp)
+      modifier = Modifier.horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      Box(
-        modifier = Modifier
-          .size(32.dp)
-          .background(palette.goldAccent.copy(alpha = 0.12f), CircleShape),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(icon, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(17.dp))
-      }
-      Column(modifier = Modifier.weight(1f)) {
-        Text(title, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      ReelsRuqyah.BLOW_SECONDS_OPTIONS.forEach { seconds ->
+        RuqyahChip(stringResource(R.string.reels_ruqyah_seconds_fmt, seconds), blowSeconds == seconds, palette) { onBlowSeconds(seconds) }
       }
     }
-    IconButton(
-      onClick = onPlay,
-      modifier = Modifier
-        .size(34.dp)
-        .background(palette.accentFill, CircleShape)
-    ) {
-      Icon(
-        Icons.Filled.PlayArrow,
-        contentDescription = stringResource(R.string.reels_recitations_play_cd, title),
-        tint = palette.onAccentFill,
-        modifier = Modifier.size(18.dp)
-      )
-    }
+    Text(
+      text = stringResource(if (overWater) R.string.reels_ruqyah_blow_note_water else R.string.reels_ruqyah_blow_note_self),
+      fontSize = 11.sp,
+      lineHeight = 14.sp,
+      color = palette.textSecondary
+    )
   }
 }
 
 /** Choose ayat, how many times, what follows each, and the order. iOS: VQRuqyahSheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismiss: () -> Unit) {
+internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismiss: () -> Unit, asPage: Boolean = false) {
   val context = LocalContext.current
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var entries by remember { mutableStateOf(ReelsRuqyah.getEntries(context)) }
   var expandedKey by remember { mutableStateOf<String?>(null) }
+  // Read through the revision, so minutes and labels follow Blow over / Time to blow at once.
+  val revision by ReelsRuqyah.revision.collectAsState()
+  val overWater = remember(revision) { ReelsRuqyah.overWater(context) }
+  val blowSeconds = remember(revision) { ReelsRuqyah.blowSeconds(context) }
+  val showOnToday = remember(revision) { ReelsRuqyah.showOnToday(context) }
 
   fun save(next: List<RuqyahEntry>) {
     entries = next
@@ -255,12 +171,7 @@ internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismis
   fun update(entry: RuqyahEntry, transform: (RuqyahEntry) -> RuqyahEntry) =
     save(entries.map { if (it.ayat == entry.ayat) transform(it) else it })
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.cardSurface,
-    contentColor = palette.textPrimary
-  ) {
+  RecitationSheetOrPage(asPage = asPage, palette = palette, onDismiss = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -285,17 +196,33 @@ internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismis
         ) {
           Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
           Text(
-            text = stringResource(R.string.reels_ruqyah_recite_fmt, ReelsRuqyah.totalMinutes(entries)),
+            text = stringResource(R.string.reels_ruqyah_recite_fmt, remember(entries, revision) { ReelsRuqyah.totalMinutes(context, entries) }),
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 4.dp)
           )
         }
       }
       Text(
-        text = stringResource(R.string.reels_ruqyah_intro),
+        text = stringResource(if (overWater) R.string.reels_ruqyah_intro_water else R.string.reels_ruqyah_intro),
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = palette.textSecondary
+      )
+
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+      BlowSettings(
+        overWater = overWater,
+        blowSeconds = blowSeconds,
+        palette = palette,
+        onOverWater = { ReelsRuqyah.setOverWater(context, it) },
+        onBlowSeconds = { ReelsRuqyah.setBlowSeconds(context, it) }
+      )
+      NightSwitchRow(
+        title = stringResource(R.string.reels_ruqyah_on_today),
+        subtitle = stringResource(R.string.reels_ruqyah_on_today_subtitle),
+        checked = showOnToday,
+        palette = palette,
+        onCheckedChange = { ReelsRuqyah.setShowOnToday(context, it) }
       )
 
       HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
@@ -326,8 +253,8 @@ internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismis
                   text = stringResource(
                     if (entry.pause == RuqyahPause.NONE) R.string.reels_ruqyah_summary_straight else R.string.reels_ruqyah_summary_after,
                     entry.repeats,
-                    stringResource(entry.pause.labelRes).lowercase(),
-                    ReelsRuqyah.minutes(entry)
+                    stringResource(entry.pause.labelRes(overWater)).lowercase(),
+                    ReelsRuqyah.minutes(context, entry)
                   ),
                   fontSize = 12.sp,
                   color = palette.textSecondary
@@ -359,7 +286,7 @@ internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismis
                 Text(stringResource(R.string.reels_ruqyah_after_each), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   RuqyahPause.entries.forEach { pause ->
-                    RuqyahChip(stringResource(pause.labelRes), entry.pause == pause, palette) { update(entry) { it.copy(pause = pause) } }
+                    RuqyahChip(stringResource(pause.labelRes(overWater)), entry.pause == pause, palette) { update(entry) { it.copy(pause = pause) } }
                   }
                 }
                 Text(stringResource(R.string.reels_ruqyah_odd_note), fontSize = 11.sp, lineHeight = 14.sp, color = palette.textSecondary)

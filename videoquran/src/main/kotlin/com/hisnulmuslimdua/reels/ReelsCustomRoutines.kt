@@ -25,8 +25,8 @@ data class CustomItem(
   val repeats: Int = 1,
   val pause: RuqyahPause = RuqyahPause.NONE
 ) {
-  val minutes: Int
-    get() = ReelsRecitationEngine.estimateMinutes(segments, repeats, pause.recitationPause.seconds)
+  fun minutes(blowSeconds: Int): Int =
+    ReelsRecitationEngine.estimateMinutes(segments, repeats, pause.recitationPause(blowSeconds, overWater = false).seconds)
 
   companion object {
     /** "Al-Mulk 1–30" / "Al-Baqarah 255". */
@@ -38,8 +38,21 @@ data class CustomItem(
   }
 }
 
-data class CustomRoutine(val id: String, val name: String, val items: List<CustomItem>) {
-  val minutes: Int get() = items.sumOf { it.minutes }
+data class CustomRoutine(
+  val id: String,
+  val name: String,
+  val items: List<CustomItem>,
+  /** "Blow" blows lightly into water instead of into the hands to wipe (as in Ruqyah). */
+  val overWater: Boolean = false,
+  /** The countdown after each "Blow". */
+  val blowSeconds: Int = RecitationPause.BLOW_SECONDS,
+  /** In the Recitations card on Today. Off for a new routine. */
+  val showInCard: Boolean = false
+) {
+  val hasBlow: Boolean get() = items.any { it.pause == RuqyahPause.BLOW }
+  val minutes: Int get() = items.sumOf { minutes(it) }
+  fun minutes(item: CustomItem): Int = item.minutes(blowSeconds)
+  fun recitationPause(item: CustomItem): RecitationPause = item.pause.recitationPause(blowSeconds, overWater)
 }
 
 /** Presets a new routine can start from. */
@@ -56,7 +69,7 @@ enum class RoutineTemplate(@StringRes val titleRes: Int) {
     }
     return routine.items.map { item ->
       val pause = when (item.pause) {
-        is RecitationPause.Blow -> RuqyahPause.BLOW
+        is RecitationPause.Blow, is RecitationPause.BlowWater -> RuqyahPause.BLOW
         is RecitationPause.Breather -> RuqyahPause.BREATHER
         RecitationPause.None -> RuqyahPause.NONE
       }
@@ -123,10 +136,10 @@ object ReelsCustomRoutines {
       RecitationItem(
         key = it.id,
         title = it.title,
-        approxMinutes = it.minutes,
+        approxMinutes = routine.minutes(it),
         segments = it.segments,
         repeats = it.repeats,
-        pause = it.pause.recitationPause,
+        pause = routine.recitationPause(it),
         pauseAfterLast = true
       )
     },
@@ -148,6 +161,9 @@ object ReelsCustomRoutines {
       put(JSONObject().apply {
         put("id", routine.id)
         put("name", routine.name)
+        put("overWater", routine.overWater)
+        put("blowSeconds", routine.blowSeconds)
+        put("showInCard", routine.showInCard)
         put("items", JSONArray().apply {
           routine.items.forEach { item ->
             put(JSONObject().apply {
@@ -187,7 +203,14 @@ object ReelsCustomRoutines {
       )
     }
     val name = obj.optString("name")
-    if (items.isEmpty() || name.isBlank()) null else CustomRoutine(obj.optString("id").ifEmpty { newId() }, name, items)
+    // Routines saved before the water option have no overWater / blowSeconds.
+    val blowSeconds = obj.optInt("blowSeconds", RecitationPause.BLOW_SECONDS)
+      .takeIf { it in ReelsRuqyah.BLOW_SECONDS_OPTIONS } ?: RecitationPause.BLOW_SECONDS
+    if (items.isEmpty() || name.isBlank()) null else CustomRoutine(
+      obj.optString("id").ifEmpty { newId() }, name, items, obj.optBoolean("overWater", false), blowSeconds,
+      // Routines saved before this switch were always in the card: keep them there.
+      showInCard = obj.optBoolean("showInCard", true)
+    )
   }
 }
 
