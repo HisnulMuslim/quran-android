@@ -137,6 +137,12 @@ object ReelsQuranDays {
     return allDays(context).count { it.startsWith(prefix) }
   }
 
+  /** Counted days in the rolling last [lastDays] days (inclusive of today). */
+  fun daysInLast(context: Context, lastDays: Int): Int {
+    val cutoff = daysAgoKey((lastDays - 1).coerceAtLeast(0))
+    return allDays(context).count { it >= cutoff }
+  }
+
   /** The month with the most days, e.g. ("Ramadan 1447", 29): Hijri months, as worship is counted. */
   fun bestMonth(context: Context): Pair<String, Int>? =
     allDays(context).groupingBy { hijriMonthLabel(it) }.eachCount().maxByOrNull { it.value }?.toPair()
@@ -206,6 +212,12 @@ object ReelsQuranDays {
 
   fun surahsEver(context: Context): Set<Int> =
     (prefs(context).getString(KEY_SURAHS_EVER, "") ?: "").split(",").mapNotNull { it.toIntOrNull() }.toSet()
+
+  /** Surahs logged on a specific date key ("yyyy-MM-dd"). */
+  fun surahsOnDate(context: Context, dateKey: String): List<Int> {
+    val arr = readMap(context, KEY_SURAH_LOG).optJSONArray(dateKey) ?: return emptyList()
+    return (0 until arr.length()).mapNotNull { i -> arr.optInt(i).takeIf { it in 1..114 } }
+  }
 
   /** Surahs touched in the last [days] days, most recent first. */
   fun surahs(context: Context, lastDays: Int): List<Int> {

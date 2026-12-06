@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,6 +134,7 @@ internal fun RecitationSheetOrPage(
   palette: ReelsUiPalette,
   onDismiss: () -> Unit,
   title: String? = null,
+  actions: @Composable RowScope.() -> Unit = {},
   content: @Composable () -> Unit
 ) {
   if (asPage) {
@@ -154,8 +156,11 @@ internal fun RecitationSheetOrPage(
             }
             if (title != null) {
               Spacer(modifier = Modifier.width(4.dp))
-              Text(text = title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+              Text(text = title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f))
+            } else {
+              Spacer(modifier = Modifier.weight(1f))
             }
+            actions()
           }
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) { content() }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
@@ -38,14 +39,14 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,19 +101,21 @@ internal fun JourneyFooter(text: String, palette: ReelsUiPalette) {
   Text(text = text, fontSize = 11.5.sp, lineHeight = 15.sp, color = palette.textSecondary)
 }
 
-/** "This week you spent 42m with the Qur'an on 5 days, with Al-Mulk, Al-Kahf and 3 more." */
+/** "In the last 7 days you spent 42m with the Qur'an on 5 days, with Al-Mulk, Al-Kahf and 3 more." */
 internal fun journeyWeekStory(
   context: Context,
   snapshot: ReadingJournalSnapshot,
   surahNames: Map<Int, String>,
-  formatDuration: (Int) -> String
+  formatDuration: (Int) -> String,
+  showHasanat: Boolean = ReelsHasanat.isShown(context)
 ): String {
-  val dayCount = ReelsQuranDays.week(context).count { it.counts }
+  val dayCount = ReelsQuranDays.daysInLast(context, 7)
   val seconds = snapshot.last7Days.sumOf { it.activeSeconds }
   if (dayCount == 0 && seconds == 0) {
     return "Your journey starts with a single ayah. Open the Qur’an today, even for a minute."
   }
-  val sb = StringBuilder("This week you spent ${formatDuration(seconds)} with the Qur’an on $dayCount day${if (dayCount == 1) "" else "s"}")
+  val effectiveDays = if (dayCount == 0 && seconds > 0) 1 else dayCount
+  val sb = StringBuilder("In the last 7 days you spent ${formatDuration(seconds)} with the Qur’an on $effectiveDays day${if (effectiveDays == 1) "" else "s"}")
   val names = ReelsQuranDays.surahs(context, 7).map { surahNames[it] ?: "Surah $it" }
   if (names.isNotEmpty()) {
     val shown = names.take(3).joinToString(", ")
@@ -120,7 +123,7 @@ internal fun journeyWeekStory(
   }
   sb.append(".")
   val hasanat = ReelsQuranDays.hasanat(context, 7)
-  if (ReelsHasanat.isShown(context) && hasanat > 0) {
+  if (showHasanat && hasanat > 0) {
     sb.append(" About ${ReelsHasanat.format(hasanat)} hasanat from your plan pages, in sha Allah.")
   }
   return sb.toString()
@@ -128,30 +131,77 @@ internal fun journeyWeekStory(
 
 // region Month calendar
 
-/** This month, Monday first; gold days are days with the Qur'an. */
+/** Browseable month calendar, Monday first; gold days are days with the Qur'an and tap to inspect. */
 @Composable
-internal fun JourneyMonthCalendar(palette: ReelsUiPalette) {
+internal fun JourneyMonthCalendar(
+  palette: ReelsUiPalette,
+  surahNames: Map<Int, String> = emptyMap()
+) {
   val context = LocalContext.current
   val revision by ReelsQuranDays.revision.collectAsState()
   val now = remember { Calendar.getInstance() }
   val counted = remember(revision) { ReelsQuranDays.allDays(context) }
   val todayKey = ReelsKhatmahPlanEngine.formatDateKey(now)
-  val first = remember { (now.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) } }
-  val dayCount = now.getActualMaximum(Calendar.DAY_OF_MONTH)
-  val lead = (first.get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7
+  var monthOffset by remember { mutableIntStateOf(0) }
+  var selectedDateKey by remember { mutableStateOf<String?>(null) }
+
+  val displayed = remember(monthOffset) {
+    (now.clone() as Calendar).apply {
+      set(Calendar.DAY_OF_MONTH, 1)
+      add(Calendar.MONTH, monthOffset)
+    }
+  }
+  val displayedKeyPrefix = remember(monthOffset) { ReelsKhatmahPlanEngine.formatDateKey(displayed).take(8) }
+  val displayedMidKey = remember(monthOffset) {
+    val mid = (displayed.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 15.coerceAtMost(getActualMaximum(Calendar.DAY_OF_MONTH))) }
+    ReelsKhatmahPlanEngine.formatDateKey(mid)
+  }
+  val dayCount = displayed.getActualMaximum(Calendar.DAY_OF_MONTH)
+  val lead = (displayed.get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7
   val cells: List<Int?> = List(lead) { null } + (1..dayCount).toList()
   val weeks = cells.chunked(7).map { it + List(7 - it.size) { null } }
 
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      IconButton(
+        onClick = {
+          monthOffset--
+          selectedDateKey = null
+        },
+        modifier = Modifier.size(28.dp)
+      ) {
+        Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+      }
       Text(
-        text = "${now.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.ENGLISH)} ${now.get(Calendar.YEAR)}",
+        text = "${displayed.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.ENGLISH)} ${displayed.get(Calendar.YEAR)}",
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         color = palette.textPrimary,
-        modifier = Modifier.weight(1f)
+        modifier = Modifier.padding(horizontal = 4.dp)
       )
-      Text(ReelsQuranDays.hijriMonthLabel(todayKey), fontSize = 12.sp, color = palette.textSecondary)
+      IconButton(
+        onClick = {
+          if (monthOffset < 0) {
+            monthOffset++
+            selectedDateKey = null
+          }
+        },
+        enabled = monthOffset < 0,
+        modifier = Modifier.size(28.dp)
+      ) {
+        Icon(
+          Icons.Filled.ChevronRight,
+          contentDescription = "Next month",
+          tint = if (monthOffset < 0) palette.textSecondary else palette.textSecondary.copy(alpha = 0.25f),
+          modifier = Modifier.size(18.dp)
+        )
+      }
+      Box(modifier = Modifier.weight(1f))
+      Text(
+        ReelsQuranDays.hijriMonthLabel(if (monthOffset == 0) todayKey else displayedMidKey),
+        fontSize = 12.sp,
+        color = palette.textSecondary
+      )
     }
     Row(modifier = Modifier.fillMaxWidth()) {
       listOf("M", "T", "W", "T", "F", "S", "S").forEach {
@@ -163,16 +213,28 @@ internal fun JourneyMonthCalendar(palette: ReelsUiPalette) {
         week.forEach { day ->
           Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (day != null) {
-              val key = todayKey.take(8) + String.format(Locale.US, "%02d", day)
+              val key = displayedKeyPrefix + String.format(Locale.US, "%02d", day)
               val isCounted = key in counted
               val isToday = key == todayKey
+              val isSelected = key == selectedDateKey
               Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                   .size(30.dp)
                   .clip(CircleShape)
                   .background(if (isCounted) ReelsGold else Color.Transparent)
-                  .border(1.5.dp, if (isToday) palette.activeBorder else Color.Transparent, CircleShape)
+                  .border(
+                    width = if (isSelected) 2.dp else 1.5.dp,
+                    color = when {
+                      isSelected -> palette.emeraldAccent
+                      isToday -> palette.activeBorder
+                      else -> Color.Transparent
+                    },
+                    shape = CircleShape
+                  )
+                  .clickable(enabled = isCounted) {
+                    selectedDateKey = if (selectedDateKey == key) null else key
+                  }
               ) {
                 Text(
                   text = "$day",
@@ -189,6 +251,37 @@ internal fun JourneyMonthCalendar(palette: ReelsUiPalette) {
               Box(Modifier.size(30.dp))
             }
           }
+        }
+      }
+    }
+    selectedDateKey?.let { key ->
+      val daySurahs = remember(key, revision) { ReelsQuranDays.surahsOnDate(context, key) }
+      val surahLine = if (daySurahs.isEmpty()) {
+        "Day with the Qur’an"
+      } else {
+        daySurahs.take(4).joinToString(", ") { surahNames[it] ?: "Surah $it" } +
+          if (daySurahs.size > 4) " +${daySurahs.size - 4} more" else ""
+      }
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (palette.isDark) palette.background else palette.cardSurface,
+        border = BorderStroke(0.6.dp, palette.cardStroke),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Text(key, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldAccent)
+          Text(
+            surahLine,
+            fontSize = 12.sp,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+          )
         }
       }
     }
@@ -251,17 +344,24 @@ internal fun JourneyKhatmahPath(snapshot: KhatmahDaySnapshot?, palette: ReelsUiP
   )
 }
 
-/** 114 tiles that light up when a surah is read or listened to. */
+/** 114 tiles that light up when a surah is read or listened to; tap any tile to inspect or open. */
 @Composable
-internal fun JourneySurahMap(palette: ReelsUiPalette) {
+internal fun JourneySurahMap(
+  palette: ReelsUiPalette,
+  surahs: List<ReelsSurahInfo> = emptyList(),
+  onOpenSurah: ((ReelsSurahInfo) -> Unit)? = null
+) {
   val context = LocalContext.current
   val revision by ReelsQuranDays.revision.collectAsState()
   val lit = remember(revision) { ReelsQuranDays.surahsEver(context) }
+  val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
+  var selectedSura by remember { mutableStateOf<Int?>(null) }
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     (0 until 12).forEach { row ->
       Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
         (1..10).forEach { column ->
           val sura = row * 10 + column
+          val isSelected = sura == selectedSura
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -275,6 +375,16 @@ internal fun JourneySurahMap(palette: ReelsUiPalette) {
                   else -> if (palette.isDark) palette.background else palette.cardSurface
                 }
               )
+              .then(
+                if (isSelected && sura <= 114) {
+                  Modifier.border(1.5.dp, palette.emeraldAccent, RoundedCornerShape(5.dp))
+                } else Modifier
+              )
+              .then(
+                if (sura <= 114) {
+                  Modifier.clickable { selectedSura = if (selectedSura == sura) null else sura }
+                } else Modifier
+              )
           ) {
             if (sura <= 114) {
               Text(
@@ -282,6 +392,43 @@ internal fun JourneySurahMap(palette: ReelsUiPalette) {
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (sura in lit) Color(0xFF07221C) else palette.textSecondary
+              )
+            }
+          }
+        }
+      }
+    }
+    selectedSura?.let { num ->
+      val info = surahsByNumber[num]
+      val name = info?.name ?: "Surah $num"
+      val status = if (num in lit) "Read" else "Not yet"
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (palette.isDark) palette.background else palette.cardSurface,
+        border = BorderStroke(0.6.dp, palette.cardStroke),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("$num · $name", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+            Text(status, fontSize = 11.5.sp, color = palette.textSecondary)
+          }
+          if (info != null && onOpenSurah != null) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = palette.accentFill,
+              modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { onOpenSurah(info) }
+            ) {
+              Text(
+                "Open",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.onAccentFill,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
               )
             }
           }
@@ -299,27 +446,21 @@ internal fun JourneySurahMap(palette: ReelsUiPalette) {
 internal fun JourneyHasanat(palette: ReelsUiPalette, stat: @Composable (label: String, value: String, modifier: Modifier) -> Unit) {
   val context = LocalContext.current
   val revision by ReelsQuranDays.revision.collectAsState()
-  var shown by remember { mutableStateOf(ReelsHasanat.isShown(context)) }
-  if (shown) {
+  val today = remember(revision) { ReelsQuranDays.hasanat(context, 1) }
+  val week = remember(revision) { ReelsQuranDays.hasanat(context, 7) }
+  val all = remember(revision) { ReelsQuranDays.hasanat(context, null) }
+  if (all <= 0) {
+    Text(
+      "Complete a Reading Plan block to see your letter-based estimate.",
+      fontSize = 13.sp,
+      color = palette.textSecondary
+    )
+  } else {
     Row(modifier = Modifier.fillMaxWidth()) {
-      val today = remember(revision) { ReelsQuranDays.hasanat(context, 1) }
-      val week = remember(revision) { ReelsQuranDays.hasanat(context, 7) }
-      val all = remember(revision) { ReelsQuranDays.hasanat(context, null) }
       stat("Today", "≈ ${ReelsHasanat.format(today)}", Modifier.weight(1f))
       stat("7 Days", "≈ ${ReelsHasanat.format(week)}", Modifier.weight(1f))
       stat("All", "≈ ${ReelsHasanat.format(all)}", Modifier.weight(1f))
     }
-  }
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Text("Show Hasanat Estimate", fontSize = 14.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
-    Switch(
-      checked = shown,
-      onCheckedChange = {
-        shown = it
-        ReelsHasanat.setShown(context, it)
-      },
-      colors = SwitchDefaults.colors(checkedTrackColor = palette.accentFill, checkedThumbColor = palette.onAccentFill)
-    )
   }
 }
 
@@ -362,7 +503,14 @@ internal fun ColumnScope.JourneyMonthlyRecap(palette: ReelsUiPalette) {
       )
       val month = "${now.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.ENGLISH)} ${now.get(Calendar.YEAR)} · ${ReelsQuranDays.hijriMonthLabel(ReelsKhatmahPlanEngine.formatDateKey(now))}"
       val surahCount = ReelsQuranDays.surahs(context, now.get(Calendar.DAY_OF_MONTH)).size
-      item to renderRecapBitmap(context, item, ReelsQuranDays.daysThisMonth(context), surahCount, month)
+      item to renderRecapBitmap(
+        context = context,
+        ayah = item,
+        days = ReelsQuranDays.daysThisMonth(context),
+        surahs = surahCount,
+        month = month,
+        isKeptAyah = kept.isNotEmpty()
+      )
     }
     ayah = result?.first
     bitmap = result?.second
@@ -372,7 +520,7 @@ internal fun ColumnScope.JourneyMonthlyRecap(palette: ReelsUiPalette) {
     Image(
       bitmap = it.asImageBitmap(),
       contentDescription = "Monthly recap card",
-      modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).align(Alignment.CenterHorizontally)
+      modifier = Modifier.widthIn(max = 220.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).align(Alignment.CenterHorizontally)
     )
   }
   if (kept.size > 1) {
@@ -391,33 +539,61 @@ internal fun ColumnScope.JourneyMonthlyRecap(palette: ReelsUiPalette) {
       }
     }
   }
-  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = bitmap != null) {
-        bitmap?.let { shareRecapBitmap(context, it) }
-      }.padding(vertical = 6.dp)
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = if (palette.isDark) palette.background else palette.cardSurface,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .weight(1f)
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(enabled = bitmap != null) { bitmap?.let { shareRecapBitmap(context, it) } }
     ) {
-      Icon(Icons.Filled.Image, contentDescription = null, tint = palette.emeraldAccent, modifier = Modifier.size(18.dp))
-      Text("Share as Image", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldAccent)
+      Row(
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+      ) {
+        Icon(Icons.Filled.Image, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+        Text("Share as Image", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, maxLines = 1)
+      }
     }
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = ayah != null) {
-        val item = ayah ?: return@clickable
-        scope.launch(Dispatchers.IO) { launchAyahShareStudio(context, item.sura, item.ayah, asVideo = true) }
-      }.padding(vertical = 6.dp)
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = palette.accentFill,
+      modifier = Modifier
+        .weight(1f)
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(enabled = ayah != null) {
+          val item = ayah ?: return@clickable
+          scope.launch(Dispatchers.IO) { launchAyahShareStudio(context, item.sura, item.ayah, asVideo = true) }
+        }
     ) {
-      Icon(Icons.Filled.Videocam, contentDescription = null, tint = palette.emeraldAccent, modifier = Modifier.size(18.dp))
-      Text("Share as Video", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldAccent)
+      Row(
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+      ) {
+        Icon(Icons.Filled.Videocam, contentDescription = null, tint = palette.onAccentFill, modifier = Modifier.size(16.dp))
+        Text("Share as Video", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.onAccentFill, maxLines = 1)
+      }
     }
   }
 }
 
 /** The image people share: one ayah, the month, the days and the surahs (4:5, 1080×1350). */
-private fun renderRecapBitmap(context: Context, ayah: RecapAyah, days: Int, surahs: Int, month: String): Bitmap {
+private fun renderRecapBitmap(
+  context: Context,
+  ayah: RecapAyah,
+  days: Int,
+  surahs: Int,
+  month: String,
+  isKeptAyah: Boolean
+): Bitmap {
   val width = 1080
   val height = 1350
   val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -457,7 +633,9 @@ private fun renderRecapBitmap(context: Context, ayah: RecapAyah, days: Int, sura
   translation?.let { draw(it, y); y += it.height + 30 }
   draw(reference, y)
 
-  draw(layout("The ayah that stayed with me", paint(32f, 0xB3FFFFFF.toInt())), height - 300f)
+  if (isKeptAyah) {
+    draw(layout("The ayah that stayed with me", paint(32f, 0xB3FFFFFF.toInt())), height - 300f)
+  }
   draw(
     layout("$days day${if (days == 1) "" else "s"} with the Qur’an   ·   $surahs surah${if (surahs == 1) "" else "s"}", paint(32f, 0xD9FFFFFF.toInt(), bold = true)),
     height - 236f

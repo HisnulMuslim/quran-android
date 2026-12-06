@@ -1257,6 +1257,10 @@ private fun ReelsAppRoot(
       QuranReadingJournalSheet(
         surahs = surahs,
         onOpenKhatmahPlan = { showKhatmahSheet = true },
+        onOpenSurah = { surah ->
+          showReadingJournalSheet = false
+          openReaderAt(surah.number, 1)
+        },
         onDismiss = { showReadingJournalSheet = false }
       )
     }

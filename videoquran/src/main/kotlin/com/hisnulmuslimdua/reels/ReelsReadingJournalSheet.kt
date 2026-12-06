@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,14 +26,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -135,82 +137,119 @@ fun ReadingJournalEntryCard(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuranReadingJournalSheet(
   surahs: List<ReelsSurahInfo> = emptyList(),
   onOpenKhatmahPlan: (() -> Unit)? = null,
+  onOpenSurah: ((ReelsSurahInfo) -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
   val palette = LocalReelsPalette.current
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val snapshot by RecitationMilestoneTracker.journalState.collectAsState()
   val khatmahState by ReelsKhatmahStore.observe(context).collectAsState()
+  val journeyRevision by ReelsQuranDays.revision.collectAsState()
+  var showHasanat by remember { mutableStateOf(ReelsHasanat.isShown(context)) }
+  var showMenu by remember { mutableStateOf(false) }
+  var showGoalDialog by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
 
   LaunchedEffect(Unit) {
     RecitationMilestoneTracker.currentJournalSnapshot(context)
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = if (palette.isDark) palette.background else palette.cardSurface
+  val surahsEver = remember(journeyRevision) { ReelsQuranDays.surahsEver(context).size }
+  val hasJourney = snapshot.totalActiveSeconds > 0 || ReelsQuranDays.totalDays(context) > 0 || surahsEver > 0
+
+  RecitationSheetOrPage(
+    asPage = true,
+    palette = palette,
+    onDismiss = onDismiss,
+    title = stringResource(R.string.reels_journal_title),
+    actions = {
+      Box {
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+          Icon(Icons.Filled.MoreVert, contentDescription = "Journey options", tint = palette.textPrimary)
+        }
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+          DropdownMenuItem(
+            text = { Text("Daily Goal (${snapshot.dailyGoalMinutes}m)") },
+            onClick = {
+              showMenu = false
+              showGoalDialog = true
+            }
+          )
+          DropdownMenuItem(
+            text = { Text(if (showHasanat) "Hide Hasanat Estimate" else "Show Hasanat Estimate") },
+            onClick = {
+              showMenu = false
+              val next = !showHasanat
+              showHasanat = next
+              ReelsHasanat.setShown(context, next)
+            }
+          )
+          DropdownMenuItem(
+            text = {
+              Text(
+                stringResource(R.string.reels_journal_clear_action),
+                color = if (hasJourney) palette.textPrimary else palette.textSecondary.copy(alpha = 0.45f)
+              )
+            },
+            enabled = hasJourney,
+            onClick = {
+              showMenu = false
+              showClearConfirm = true
+            }
+          )
+        }
+      }
+    }
   ) {
     Column(
       modifier = Modifier
-        .fillMaxWidth()
+        .fillMaxSize()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)
+        .padding(top = 6.dp, bottom = 16.dp)
         .navigationBarsPadding(),
       verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = stringResource(R.string.reels_journal_title),
-          fontSize = 20.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = if (palette.isDark) palette.cardSurface else palette.badgeBg
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (palette.isDark) palette.cardSurface else palette.badgeBg
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Lock,
-              contentDescription = null,
-              tint = palette.iconNeutral,
-              modifier = Modifier.size(12.dp)
-            )
-            Text(
-              text = stringResource(R.string.reels_journal_privacy_badge),
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.Medium,
-              color = palette.textSecondary
-            )
-          }
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            contentDescription = null,
+            tint = palette.iconNeutral,
+            modifier = Modifier.size(12.dp)
+          )
+          Text(
+            text = stringResource(R.string.reels_journal_privacy_badge),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textSecondary
+          )
         }
       }
 
       JournalTodayHeroCard(snapshot = snapshot, palette = palette)
 
       val surahNames = remember(surahs) { surahs.associate { it.number to it.name } }
-      val journeyRevision by ReelsQuranDays.revision.collectAsState()
-      val weekStory = remember(snapshot, journeyRevision, surahNames) {
-        journeyWeekStory(context, snapshot, surahNames, ::formatJournalDuration)
+      val weekStory = remember(snapshot, journeyRevision, surahNames, showHasanat) {
+        journeyWeekStory(context, snapshot, surahNames, ::formatJournalDuration, showHasanat = showHasanat)
       }
       Text(text = weekStory, fontSize = 14.sp, lineHeight = 20.sp, color = palette.textPrimary)
 
       // Days with the Qur'an
       JourneyHeader("Days with the Qur’an", palette)
       JourneyCard(palette) {
-        JourneyMonthCalendar(palette)
+        JourneyMonthCalendar(palette, surahNames = surahNames)
         val best = remember(journeyRevision) { ReelsQuranDays.bestMonth(context) }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           JournalStatColumn("This Month", "${ReelsQuranDays.daysThisMonth(context)}", palette, Modifier.weight(1f))
@@ -250,26 +289,28 @@ fun QuranReadingJournalSheet(
       JourneyHeader("Khatmah Path", palette)
       JourneyCard(palette) {
         JourneyKhatmahPath(daySnap, palette) {
-          onDismiss()
           onOpenKhatmahPlan?.invoke()
         }
       }
 
       // Surah map
-      val surahsEver = remember(journeyRevision) { ReelsQuranDays.surahsEver(context).size }
       JourneyHeader("Surah Map · $surahsEver of 114", palette)
-      JourneyCard(palette) { JourneySurahMap(palette) }
-      JourneyFooter("A surah lights up when you read or listen to it.", palette)
-
-      // Hasanat
-      JourneyHeader("Hasanat · Reading Plan pages", palette)
       JourneyCard(palette) {
-        JourneyHasanat(palette) { label, value, modifier -> JournalStatColumn(label, value, palette, modifier) }
+        JourneySurahMap(palette, surahs = surahs, onOpenSurah = onOpenSurah)
       }
-      JourneyFooter(
-        "${ReelsHasanat.HADITH_TEXT} · ${ReelsHasanat.HADITH_REFERENCE}. An estimate (≈) from the letters you read; the reward is Allah’s, and He multiplies it for whom He wills.",
-        palette
-      )
+      JourneyFooter("A surah lights up when you read or listen to it. Tap any surah to open it.", palette)
+
+      // Hasanat (controlled from the top-bar menu)
+      if (showHasanat) {
+        JourneyHeader("Hasanat · Reading Plan pages", palette)
+        JourneyCard(palette) {
+          JourneyHasanat(palette) { label, value, modifier -> JournalStatColumn(label, value, palette, modifier) }
+        }
+        JourneyFooter(
+          "${ReelsHasanat.HADITH_TEXT} · ${ReelsHasanat.HADITH_REFERENCE}. An estimate (≈) from the letters you read; the reward is Allah’s, and He multiplies it for whom He wills.",
+          palette
+        )
+      }
 
       // Time
       JournalWeekStripCard(snapshot = snapshot, palette = palette)
@@ -307,38 +348,33 @@ fun QuranReadingJournalSheet(
         }
       }
 
-      JournalDailyGoalRow(
-        selectedGoalMinutes = snapshot.dailyGoalMinutes,
-        palette = palette,
-        onSelectGoal = { minutes ->
-          RecitationMilestoneTracker.setDailyGoalMinutes(context, minutes)
-        }
-      )
-
-      val hasJourney = snapshot.totalActiveSeconds > 0 || ReelsQuranDays.totalDays(context) > 0 || surahsEver > 0
-      Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-      ) {
-        TextButton(
-          enabled = hasJourney,
-          onClick = { showClearConfirm = true }
-        ) {
-          Text(
-            text = stringResource(R.string.reels_journal_clear_action),
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (hasJourney) {
-              palette.textSecondary
-            } else {
-              palette.textSecondary.copy(alpha = 0.45f)
-            }
-          )
-        }
-      }
-
       Spacer(modifier = Modifier.height(6.dp))
     }
+  }
+
+  if (showGoalDialog) {
+    AlertDialog(
+      onDismissRequest = { showGoalDialog = false },
+      containerColor = palette.surfaceElevated,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textSecondary,
+      title = { Text("Gentle Daily Goal", fontWeight = FontWeight.Bold) },
+      text = {
+        JournalDailyGoalRow(
+          selectedGoalMinutes = snapshot.dailyGoalMinutes,
+          palette = palette,
+          onSelectGoal = { minutes ->
+            RecitationMilestoneTracker.setDailyGoalMinutes(context, minutes)
+            showGoalDialog = false
+          }
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { showGoalDialog = false }) {
+          Text(stringResource(R.string.reels_about_close), color = palette.emeraldAccent, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    )
   }
 
   if (showClearConfirm) {
@@ -394,10 +430,10 @@ private fun JournalTodayHeroCard(
   palette: ReelsUiPalette
 ) {
   val todayFormatted = formatJournalDuration(snapshot.todaySeconds)
-  val goalText = if (snapshot.isTodayGoalMet) {
-    stringResource(R.string.reels_journal_goal_reached)
-  } else {
-    stringResource(
+  val goalText = when {
+    snapshot.isTodayGoalMet -> stringResource(R.string.reels_journal_goal_reached)
+    snapshot.todaySeconds <= 0 -> "Ready when you are · ${snapshot.dailyGoalMinutes}m daily goal"
+    else -> stringResource(
       R.string.reels_journal_goal_progress,
       todayFormatted,
       snapshot.dailyGoalMinutes
