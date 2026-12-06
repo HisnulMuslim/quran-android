@@ -57,6 +57,7 @@ class ReelsApplication : Application(), ShareStudioHost, TranslationViewHost {
     ReelsPreferences.syncAppCompatNightMode(this)
     RecitationMilestoneTracker.initialize(this)
     ReelsAnalytics.initialize(this)
+    ReelsPush.initialize(this)
     playbackScope.launch {
       VideoExportCoordinator.events.collect { event ->
         ReelsAnalytics.logVideoExportEvent(this@ReelsApplication, event)

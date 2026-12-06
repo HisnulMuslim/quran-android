@@ -144,6 +144,8 @@
   <string name="reels_daily_notif_title">Daily Verse Reminder</string>
   <string name="reels_daily_notif_subtitle">Receive one daily ayah notification with quick Share as Video</string>
   <string name="reels_daily_notif_channel_name">Daily Verse</string>
+  <string name="reels_push_channel_name">Updates &amp; Reminders</string>
+  <string name="reels_push_channel_desc">Occasional news and seasonal reminders, such as Ramadan</string>
   <string name="reels_daily_notif_channel_desc">Daily Quran verse reminders with quick Read and Share as Video actions</string>
   <string name="reels_daily_notif_time_label">Reminder Time</string>
   <string name="reels_daily_notif_test_action">Preview Reminder</string>

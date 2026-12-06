@@ -203,10 +203,16 @@ private data class PendingNotificationRequest(
   val endAyah: Int,
   val qariId: Int? = null,
   val tag: String? = null,
-  val backgroundId: String? = null
+  val backgroundId: String? = null,
+  /** Firebase push: an in-app message, or a link to open. */
+  val pushTitle: String? = null,
+  val pushMessage: String? = null,
+  val pushUrl: String? = null
 )
 
 private fun extractNotificationRequest(intent: Intent?): PendingNotificationRequest? {
+  // A Firebase push tap carries raw custom data (`target`, …): turn it into the extras below.
+  ReelsPush.translate(intent)
   val action = intent?.getStringExtra(ReelsDailyNotificationManager.EXTRA_NOTIFICATION_ACTION)
     ?.takeIf { it.isNotBlank() } ?: return null
   val sura = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_SURA, -1)
@@ -216,7 +222,12 @@ private fun extractNotificationRequest(intent: Intent?): PendingNotificationRequ
   val qariId = intent.getIntExtra(ReelsDailyNotificationManager.EXTRA_QARI_ID, -1).takeIf { it >= 0 }
   val tag = intent.getStringExtra(ReelsDailyNotificationManager.EXTRA_TAG)?.takeIf { it.isNotBlank() }
   val backgroundId = intent.getStringExtra(ReelsDailyNotificationManager.EXTRA_BACKGROUND_ID)?.takeIf { it.isNotBlank() }
-  return PendingNotificationRequest(action, sura, startAyah, endAyah, qariId, tag, backgroundId)
+  return PendingNotificationRequest(
+    action, sura, startAyah, endAyah, qariId, tag, backgroundId,
+    pushTitle = intent.getStringExtra(ReelsPush.EXTRA_TITLE),
+    pushMessage = intent.getStringExtra(ReelsPush.EXTRA_MESSAGE),
+    pushUrl = intent.getStringExtra(ReelsPush.EXTRA_URL)
+  )
 }
 
 private fun clearNotificationExtras(target: Intent?) {
@@ -228,6 +239,7 @@ private fun clearNotificationExtras(target: Intent?) {
   target.removeExtra(ReelsDailyNotificationManager.EXTRA_QARI_ID)
   target.removeExtra(ReelsDailyNotificationManager.EXTRA_TAG)
   target.removeExtra(ReelsDailyNotificationManager.EXTRA_BACKGROUND_ID)
+  ReelsPush.clearPushExtras(target)
 }
 
 class ReelsMainActivity : AppCompatActivity() {
@@ -380,6 +392,8 @@ private fun ReelsAppRoot(
   var showReadingJournalSheet by rememberSaveable { mutableStateOf(false) }
   var showKhatmahSheet by rememberSaveable { mutableStateOf(false) }
   var showPrayerTimesSheet by rememberSaveable { mutableStateOf(false) }
+  // A Firebase "message" push: title (optional) and text, shown over the app with Share.
+  var pushMessage by remember { mutableStateOf<Pair<String?, String>?>(null) }
   var showSavedTagsScreen by rememberSaveable { mutableStateOf(false) }
   var tagPickerFromHomeItem by remember { mutableStateOf<ReelsSavedAyah?>(null) }
   val bookmarksSnapshot by ReelsBookmarksStore.observe(context).collectAsState()
@@ -746,6 +760,23 @@ private fun ReelsAppRoot(
         selectedHomeTab = ReelsHomeTab.HOME
         showPrayerTimesSheet = true
       }
+      ReelsPush.ACTION_HOME -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+      }
+      ReelsPush.ACTION_QURAN -> {
+        selectedHomeTab = ReelsHomeTab.QURAN
+      }
+      ReelsPush.ACTION_MESSAGE -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        req.pushMessage?.let { pushMessage = req.pushTitle to it }
+      }
+      ReelsPush.ACTION_URL -> {
+        req.pushUrl?.let { url ->
+          runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+          }
+        }
+      }
       else -> {
         openReaderAt(req.sura, req.startAyah)
       }
@@ -758,6 +789,30 @@ private fun ReelsAppRoot(
     // "Alhamdulillah": a block read in the reader or the day's plan done, from anywhere.
     val readingCompletion by ReelsQuranDays.completion.collectAsState()
     readingCompletion?.let { ReelsReadingCompleteSheet(completion = it, palette = palette) }
+
+    pushMessage?.let { (title, text) ->
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = { pushMessage = null },
+        containerColor = palette.cardSurface,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
+        title = title?.let { { Text(it) } },
+        text = { Text(text) },
+        confirmButton = {
+          androidx.compose.material3.TextButton(onClick = { pushMessage = null }) { Text("OK") }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(onClick = {
+            val share = Intent(Intent.ACTION_SEND).apply {
+              type = "text/plain"
+              putExtra(Intent.EXTRA_TEXT, listOfNotNull(title, text).joinToString("\n\n"))
+            }
+            runCatching { context.startActivity(Intent.createChooser(share, null)) }
+            pushMessage = null
+          }) { Text("Share") }
+        }
+      )
+    }
 
     if (activeReaderPage in 1..604) {
       val readerChrome = remember(styleRevision, dataRevision) {

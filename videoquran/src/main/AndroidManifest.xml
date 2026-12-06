@@ -89,6 +89,24 @@
         android:exported="false"
         android:foregroundServiceType="mediaPlayback" />
 
+    <service
+        android:name=".ReelsFirebaseMessagingService"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_notif_daily_verse" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_color"
+        android:resource="@color/reels_push_accent" />
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="reels_general_updates" />
+
     <provider
         android:name="androidx.core.content.FileProvider"
         android:authorities="@string/file_authority"
