@@ -97,7 +97,9 @@ internal data class PlanSurveyResult(
   val note: String?,
   val minutesPerPage: Double = 3.0,
   val anchor: PrayerSlot? = null,
-  val customTimeMinutes: Int? = null
+  val customTimeMinutes: Int? = null,
+  /** Gentle paces after each Salah: the Salahs to read 1 page after. */
+  val salahs: List<PrayerSlot> = emptyList()
 )
 
 internal object ReelsPlanSurvey {
@@ -115,8 +117,11 @@ internal object ReelsPlanSurvey {
   fun recommend(
     answers: PlanSurveyAnswers,
     ladderOverride: Int? = null,
+    salahPicks: List<PrayerSlot> = emptyList(),
     now: Calendar = Calendar.getInstance()
-  ): PlanSurveyResult = recommendPace(answers, ladderOverride, now).copy(
+  ): PlanSurveyResult = recommendPace(answers, ladderOverride, now).let { base ->
+    base.copy(salahs = if (base.style == KhatmahScheduleStyle.FIVE_SALAH && base.pace.isGentle) base.pace.resolveSalahs(salahPicks) else emptyList())
+  }.copy(
     minutesPerPage = (answers.reading ?: SurveyReading.SLOW).minutesPerPage,
     anchor = answers.anchor.takeIf { answers.style == KhatmahScheduleStyle.SINGLE_DAILY },
     customTimeMinutes = answers.customTimeMinutes.takeIf { answers.style == KhatmahScheduleStyle.SINGLE_DAILY }
@@ -205,8 +210,8 @@ internal object ReelsPlanSurvey {
       KhatmahPace.MONTHLY_30 -> "4 pages after each Salah"
       KhatmahPace.STEADY_60 -> "2 pages after each Salah"
       KhatmahPace.YEAR_ROUND_120 -> "1 page after each Salah"
-      KhatmahPace.TWO_PAGES_DAILY -> "1 page after Fajr & Dhuhr"
-      KhatmahPace.ONE_PAGE_DAILY -> "1 page after Fajr"
+      KhatmahPace.TWO_PAGES_DAILY, KhatmahPace.ONE_PAGE_DAILY ->
+        "1 page after " + result.pace.resolveSalahs(result.salahs).joinToString(" & ") { slotName(it) }
       KhatmahPace.TARGET_DATE -> "~${result.pagesPerDay} pages a day, across the five Salah"
     }
   }
@@ -239,8 +244,8 @@ internal object ReelsPlanSurvey {
         lines += "${pages(perSalah)} after each Salah"
         lines += "× 5 Salah = ${pages(perDay)} a day"
       }
-      fiveSalah && result.pace == KhatmahPace.TWO_PAGES_DAILY -> lines += "1 page after Fajr + 1 after Dhuhr = 2 pages a day"
-      fiveSalah && result.pace == KhatmahPace.ONE_PAGE_DAILY -> lines += "1 page after Fajr = 1 page a day"
+      fiveSalah && result.pace.isGentle -> lines += "1 page after " +
+        result.pace.resolveSalahs(result.salahs).joinToString(" + 1 after ") { slotName(it) } + " = ${pages(perDay)} a day"
       else -> lines += "${if (result.pace == KhatmahPace.TARGET_DATE) "~" else ""}${pages(perDay)} a day, in one sitting"
     }
     lines += when {
@@ -336,6 +341,8 @@ internal fun ReelsPlanSurveyFlow(
   var step by remember { mutableStateOf(0) }
   var answers by remember { mutableStateOf(PlanSurveyAnswers()) }
   var ladderOverride by remember { mutableStateOf<Int?>(null) }
+  // Gentle paces: the Salahs picked on the result, in tap order.
+  var salahPicks by remember { mutableStateOf<List<PrayerSlot>>(emptyList()) }
   var intention by rememberSaveable { mutableStateOf("") }
   var showTimePicker by remember { mutableStateOf(false) }
   val gold = reelsGoldText(palette)
@@ -428,7 +435,7 @@ internal fun ReelsPlanSurveyFlow(
         }
       }
       else -> {
-        val result = remember(answers, ladderOverride) { ReelsPlanSurvey.recommend(answers, ladderOverride) }
+        val result = remember(answers, ladderOverride, salahPicks) { ReelsPlanSurvey.recommend(answers, ladderOverride, salahPicks) }
         Text("Your plan", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
         Surface(
           shape = RoundedCornerShape(14.dp),
@@ -444,6 +451,11 @@ internal fun ReelsPlanSurveyFlow(
               color = palette.textSecondary
             )
             result.note?.let { Text(it, fontSize = 12.sp, color = gold) }
+            if (result.style == KhatmahScheduleStyle.FIVE_SALAH && result.pace.isGentle) {
+              Box(modifier = Modifier.padding(top = 6.dp)) {
+                GentleSalahSection(pace = result.pace, selected = result.salahs, palette = palette, onChange = { salahPicks = it })
+              }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
               SurveyChip(palette, "Lighter", enabled = result.lighterIndex != null) {
                 result.lighterIndex?.let { ladderOverride = it }

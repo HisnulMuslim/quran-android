@@ -707,4 +707,38 @@ class ReelsKhatmahPlanTest {
     assertThat(roundTripHijri.day).isEqualTo(29)
     assertThat(ReelsHijriCalendar.hijriMonthLength(1448, 9)).isIn(listOf(29, 30))
   }
+
+  @Test
+  fun gentleSalahs_defaultPicksAndSwapRules() {
+    assertThat(KhatmahPace.TWO_PAGES_DAILY.resolveSalahs(emptyList()))
+      .containsExactly(PrayerSlot.FAJR, PrayerSlot.MAGHRIB).inOrder()
+    assertThat(KhatmahPace.ONE_PAGE_DAILY.resolveSalahs(emptyList())).containsExactly(PrayerSlot.FAJR)
+    // Latest picks win, shown in prayer order.
+    assertThat(KhatmahPace.TWO_PAGES_DAILY.resolveSalahs(listOf(PrayerSlot.ISHA, PrayerSlot.FAJR, PrayerSlot.ASR)))
+      .containsExactly(PrayerSlot.FAJR, PrayerSlot.ASR).inOrder()
+    assertThat(KhatmahPace.ONE_PAGE_DAILY.resolveSalahs(listOf(PrayerSlot.FAJR, PrayerSlot.ISHA)))
+      .containsExactly(PrayerSlot.ISHA)
+    assertThat(KhatmahPace.MONTHLY_30.resolveSalahs(listOf(PrayerSlot.ISHA))).hasSize(5)
+  }
+
+  @Test
+  fun gentlePlan_blocksFollowChosenSalahs_andSurviveReload() {
+    ReelsKhatmahStore.createAndActivatePlan(
+      context, KhatmahPace.TWO_PAGES_DAILY, KhatmahScheduleStyle.FIVE_SALAH, startPage = 1,
+      salahs = listOf(PrayerSlot.FAJR, PrayerSlot.ISHA)
+    )
+    var snapshot = ReelsKhatmahStore.buildSnapshot(context, { "Surah" }, Calendar.getInstance())
+    assertThat(snapshot.blocks.map { it.prayerSlot }).containsExactly(PrayerSlot.FAJR, PrayerSlot.ISHA).inOrder()
+
+    ReelsKhatmahStore.updateSalahs(context, listOf(PrayerSlot.DHUHR, PrayerSlot.MAGHRIB))
+    ReelsKhatmahStore.reloadFromPrefs(context)
+    snapshot = ReelsKhatmahStore.buildSnapshot(context, { "Surah" }, Calendar.getInstance())
+    assertThat(snapshot.blocks.map { it.prayerSlot }).containsExactly(PrayerSlot.DHUHR, PrayerSlot.MAGHRIB).inOrder()
+  }
+
+  @Test
+  fun gentlePlanSavedBefore_keepsFajrAndDhuhr() {
+    val legacy = KhatmahPlanState(pace = KhatmahPace.TWO_PAGES_DAILY, salahs = null)
+    assertThat(legacy.readingSalahs).containsExactly(PrayerSlot.FAJR, PrayerSlot.DHUHR).inOrder()
+  }
 }

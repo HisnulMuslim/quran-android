@@ -90,7 +90,7 @@ import java.util.Calendar
 import kotlin.math.ceil
 import kotlinx.coroutines.launch
 
-private fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when (slot) {
+internal fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when (slot) {
   PrayerSlot.FAJR -> context.getString(R.string.reels_khatmah_slot_fajr)
   PrayerSlot.DHUHR -> context.getString(R.string.reels_khatmah_slot_dhuhr)
   PrayerSlot.ASR -> context.getString(R.string.reels_khatmah_slot_asr)
@@ -98,6 +98,10 @@ private fun khatmahSlotLabel(context: Context, slot: PrayerSlot?): String = when
   PrayerSlot.ISHA -> context.getString(R.string.reels_khatmah_slot_isha)
   null -> context.getString(R.string.reels_khatmah_daily_block)
 }
+
+/** "Fajr", "Fajr & Maghrib". */
+internal fun khatmahSalahNames(context: Context, salahs: List<PrayerSlot>): String =
+  salahs.joinToString(" & ") { khatmahSlotLabel(context, it) }
 
 /** "Fajr", "Daily Block": the block's short name in toasts, confirmations and the reader. */
 internal fun khatmahBlockName(context: Context, block: KhatmahBlock): String =
@@ -141,7 +145,7 @@ internal fun khatmahOfferSwipeUndo(
   val text = when {
     completedAll -> context.getString(R.string.reels_khatmah_completed_toast)
     finishedSlot != null -> {
-      val slot = if (after.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) PrayerSlot.entries.getOrNull(finishedSlot) else null
+      val slot = if (after.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) after.salahForBlock(finishedSlot) else null
       context.getString(R.string.reels_khatmah_marked_read_fmt, khatmahSlotLabel(context, slot))
     }
     else -> return
@@ -343,11 +347,18 @@ fun KhatmahHomeCard(
           snapshot.isAllTodayDone -> {
             val fajrMin = snapshot.tomorrowFajrReminderMinutes
             if (fajrMin != null) {
+              val nextSalah = if (snapshot.state.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) {
+                snapshot.state.readingSalahs.firstOrNull() ?: PrayerSlot.FAJR
+              } else {
+                snapshot.state.dailyAnchor
+              }
+              val time = ReelsPrayerTimeCalculator.formatMinutes12h(fajrMin)
               "${stringResource(R.string.reels_khatmah_today_complete)} · ${
-                stringResource(
-                  R.string.reels_khatmah_next_after_fajr,
-                  ReelsPrayerTimeCalculator.formatMinutes12h(fajrMin)
-                )
+                if (nextSalah != null) {
+                  stringResource(R.string.reels_khatmah_next_after_fajr, khatmahSlotLabel(LocalContext.current, nextSalah), time)
+                } else {
+                  stringResource(R.string.reels_khatmah_next_daily_block, time)
+                }
               }"
             } else {
               stringResource(R.string.reels_khatmah_today_complete)
@@ -744,6 +755,8 @@ fun ReelsKhatmahSheet(
   var draftStyle by remember(planState.planId, effectiveScreen) {
     mutableStateOf(if (effectiveScreen == KhatmahPageScreen.CREATE_PLAN) KhatmahScheduleStyle.FIVE_SALAH else planState.scheduleStyle)
   }
+  /** Gentle paces: the Salahs picked, in tap order (KhatmahPace.resolveSalahs keeps the latest). */
+  var draftSalahs by remember(planState.planId, effectiveScreen) { mutableStateOf<List<PrayerSlot>>(emptyList()) }
   var draftStartPage by remember(planState.planId, effectiveScreen) {
     mutableIntStateOf(if (effectiveScreen == KhatmahPageScreen.CREATE_PLAN) 1 else planState.currentPage)
   }
@@ -979,7 +992,8 @@ fun ReelsKhatmahSheet(
                   pace = result.pace,
                   scheduleStyle = result.style,
                   startPage = 1,
-                  targetEndDateKey = result.targetEndDateKey
+                  targetEndDateKey = result.targetEndDateKey,
+                  salahs = result.salahs
                 )
                 ReelsPlanIntention.set(context, created.planId, intention)
                 applySurveyReadAfter(context, result)
@@ -993,6 +1007,7 @@ fun ReelsKhatmahSheet(
                   applySurveyReadAfter(context, result)
                   draftPace = result.pace
                   draftStyle = result.style
+                  draftSalahs = result.salahs
                   if (result.pace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey = result.targetEndDateKey
                 }
                 draftIntention = intention
@@ -1042,6 +1057,7 @@ fun ReelsKhatmahSheet(
             PaceSelectorSection(
               selectedPace = draftPace,
               scheduleStyle = draftStyle,
+              salahs = draftSalahs,
               palette = palette,
               onSelectPace = { next ->
                 draftPace = next
@@ -1082,6 +1098,13 @@ fun ReelsKhatmahSheet(
 
             if (draftStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
               DailyAnchorSection(state = planState, palette = palette, onChanged = { revision++ })
+            } else if (draftPace.isGentle) {
+              GentleSalahSection(
+                pace = draftPace,
+                selected = draftPace.resolveSalahs(draftSalahs),
+                palette = palette,
+                onChange = { draftSalahs = it }
+              )
             }
 
             val draftPaceLine = remember(draftPace, draftStyle, draftStartPage, draftTargetEndDateKey) {
@@ -1164,7 +1187,8 @@ fun ReelsKhatmahSheet(
                     scheduleStyle = draftStyle,
                     startPage = draftStartPage,
                     name = draftPlanName,
-                    targetEndDateKey = if (draftPace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey else ""
+                    targetEndDateKey = if (draftPace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey else "",
+                    salahs = draftSalahs
                   )
                   ReelsPlanIntention.set(context, created.planId, draftIntention)
                   ReelsTodayWidget.offerAfterPlanCreated(context)
@@ -1751,6 +1775,7 @@ fun ReelsKhatmahSheet(
         PaceSelectorSection(
           selectedPace = planState.pace,
           scheduleStyle = planState.scheduleStyle,
+          salahs = planState.salahs,
           palette = palette,
           onSelectPace = { nextPace ->
             val targetKey = if (nextPace == KhatmahPace.TARGET_DATE && planState.targetEndDateKey.isBlank()) {
@@ -1795,6 +1820,16 @@ fun ReelsKhatmahSheet(
 
         if (planState.scheduleStyle == KhatmahScheduleStyle.SINGLE_DAILY) {
           DailyAnchorSection(state = planState, palette = palette, onChanged = { revision++ })
+        } else if (planState.pace.isGentle) {
+          GentleSalahSection(
+            pace = planState.pace,
+            selected = planState.readingSalahs,
+            palette = palette,
+            onChange = {
+              ReelsKhatmahStore.updateSalahs(context, it)
+              revision++
+            }
+          )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2063,8 +2098,10 @@ private fun PaceSelectorSection(
   selectedPace: KhatmahPace,
   scheduleStyle: KhatmahScheduleStyle,
   palette: ReelsUiPalette,
+  salahs: List<PrayerSlot>? = null,
   onSelectPace: (KhatmahPace) -> Unit
 ) {
+  val context = LocalContext.current
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
       text = stringResource(R.string.reels_khatmah_pace_label),
@@ -2147,7 +2184,11 @@ private fun PaceSelectorSection(
                     maxLines = 1
                   )
                   Text(
-                    text = stringResource(subRes),
+                    text = if (pace.isGentle && scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) {
+                      stringResource(subRes, khatmahSalahNames(context, pace.resolveSalahs(salahs ?: pace.defaultSalahs)))
+                    } else {
+                      stringResource(subRes)
+                    },
                     color = if (selected) palette.onAccentFill.copy(alpha = 0.8f) else palette.textSecondary,
                     fontSize = 10.5.sp,
                     maxLines = 1,
@@ -3442,6 +3483,85 @@ private fun KhatmahPlansTabContent(
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(vertical = 12.dp)
       )
+    }
+  }
+}
+
+/**
+ * Gentle paces after each Salah: pick which Salah(s) to read 1 page after. Tap a Salah to add or
+ * remove it; the choice is saved once the count matches pages a day. Tapping another Salah when the
+ * count is full swaps out the one picked longest ago (a plain choice for 1 page a day).
+ */
+@Composable
+internal fun GentleSalahSection(
+  pace: KhatmahPace,
+  selected: List<PrayerSlot>,
+  palette: ReelsUiPalette,
+  onChange: (List<PrayerSlot>) -> Unit
+) {
+  val context = LocalContext.current
+  // Picks in tap order while choosing; null shows [selected].
+  var picks by remember(pace, selected) { mutableStateOf<List<PrayerSlot>?>(null) }
+  val current = picks ?: selected
+  val needed = pace.pagesPerDay
+  val missing = needed - current.size
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = when {
+        missing > 0 -> stringResource(R.string.reels_khatmah_gentle_salah_pick_more, missing)
+        needed == 1 -> stringResource(R.string.reels_khatmah_gentle_salah_one)
+        else -> stringResource(R.string.reels_khatmah_gentle_salah_many, needed)
+      },
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = if (palette.isDark) palette.cardSurface else palette.surfaceElevated,
+      border = BorderStroke(0.8.dp, palette.cardStroke)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        PrayerSlot.entries.forEach { slot ->
+          val on = slot in current
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (on) palette.accentFill else Color.Transparent,
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(10.dp))
+              .clickable {
+                val next = current.toMutableList()
+                if (on) {
+                  if (needed == 1) return@clickable // 1 page: always one Salah; tap another to switch
+                  next.remove(slot)
+                } else {
+                  if (next.size >= needed) next.removeAt(0)
+                  next += slot
+                }
+                if (next.size == needed) {
+                  picks = null
+                  onChange(next)
+                } else {
+                  picks = next
+                }
+              }
+          ) {
+            Text(
+              text = khatmahSlotLabel(context, slot),
+              color = if (on) palette.onAccentFill else palette.textPrimary,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              modifier = Modifier.padding(vertical = 9.dp)
+            )
+          }
+        }
+      }
     }
   }
 }
