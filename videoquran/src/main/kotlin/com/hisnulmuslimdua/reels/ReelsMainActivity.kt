@@ -75,6 +75,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandMore
@@ -392,7 +393,7 @@ private fun ReelsAppRoot(
   var pendingAutoPlayVideoSura by rememberSaveable { mutableStateOf<Int?>(null) }
   var pendingAutoPlayVideoAyah by rememberSaveable { mutableStateOf<Int?>(null) }
   var pendingAutoPlayVideoEndAyah by rememberSaveable { mutableStateOf<Int?>(null) }
-  var selectedHomeTab by rememberSaveable { mutableStateOf(ReelsHomeTab.QURAN) }
+  var selectedHomeTab by rememberSaveable { mutableStateOf(ReelsHomeTab.HOME) }
   LaunchedEffect(selectedHomeTab) {
     ReelsAnalytics.logTabSelected(context, selectedHomeTab.name.lowercase())
   }
@@ -419,7 +420,7 @@ private fun ReelsAppRoot(
     val endPage = block.endPage.coerceIn(startPage, quranInfo.numberOfPages)
     val startSura = quranInfo.getSuraOnPage(startPage).coerceIn(1, 114)
     val startAyah = quranInfo.getFirstAyahOnPage(startPage).coerceAtLeast(1)
-    selectedHomeTab = ReelsHomeTab.QURAN
+    selectedHomeTab = ReelsHomeTab.HOME
     openReaderAt(startSura, startAyah)
     if (listenInVideoMode) {
       val endBounds = quranInfo.getVerseRangeForPage(endPage)
@@ -464,7 +465,7 @@ private fun ReelsAppRoot(
     val step = nightPlaylist.getOrNull(index)
     if (step != null) {
       nightPlaylistIndex = index
-      selectedHomeTab = ReelsHomeTab.QURAN
+      selectedHomeTab = ReelsHomeTab.HOME
       openReaderAt(step.segment.sura, step.segment.startAyah)
       isReaderVideoMode = true
       pendingAutoPlayVideoSura = step.segment.sura
@@ -492,7 +493,7 @@ private fun ReelsAppRoot(
     endNightPlaylist(false)
     app.reelsAudioPlayer.stop(notify = false)
     fridayKahfRange = range
-    selectedHomeTab = ReelsHomeTab.QURAN
+    selectedHomeTab = ReelsHomeTab.HOME
     openReaderAt(ReelsFriday.KAHF, range.first)
     isReaderVideoMode = true
     pendingAutoPlayVideoSura = ReelsFriday.KAHF
@@ -610,7 +611,7 @@ private fun ReelsAppRoot(
       val s = st.activeSura
       if (st.isActive && s != null && s in 1..114) {
         openReaderAt(s, st.activeAyah ?: 1)
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
       }
     }
   }
@@ -716,7 +717,7 @@ private fun ReelsAppRoot(
         )
       }
       ReelsKhatmahReminderManager.ACTION_KHATMAH_LISTEN -> {
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
         openReaderAt(req.sura, req.startAyah)
         isReaderVideoMode = true
         pendingAutoPlayVideoSura = req.sura
@@ -724,23 +725,23 @@ private fun ReelsAppRoot(
         pendingAutoPlayVideoEndAyah = -1
       }
       ReelsKhatmahReminderManager.ACTION_KHATMAH_READ -> {
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
         isReaderVideoMode = false
         openReaderAt(req.sura, req.startAyah)
       }
       ReelsNightReminder.ACTION_NIGHT_RECITE -> {
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
         startNightRecitation()
       }
       ReelsFriday.ACTION_FRIDAY_KAHF -> {
         startFridayKahf()
       }
       ReelsTodayWidget.ACTION_OPEN_PLAN -> {
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
         showKhatmahSheet = true
       }
       ReelsTodayWidget.ACTION_OPEN_PRAYER_TIMES -> {
-        selectedHomeTab = ReelsHomeTab.QURAN
+        selectedHomeTab = ReelsHomeTab.HOME
         showPrayerTimesSheet = true
       }
       else -> {
@@ -930,8 +931,8 @@ private fun ReelsAppRoot(
       val isVideoExportRunning = exportCoordinatorState is VideoExportJobState.Running
       var isMyVideosPreviewOpen by remember { mutableStateOf(false) }
       val hideHomeBottomBar = selectedHomeTab == ReelsHomeTab.MY_VIDEOS && isMyVideosPreviewOpen
-      BackHandler(enabled = selectedHomeTab != ReelsHomeTab.QURAN && !hideHomeBottomBar) {
-        selectedHomeTab = ReelsHomeTab.QURAN
+      BackHandler(enabled = selectedHomeTab != ReelsHomeTab.HOME && !hideHomeBottomBar) {
+        selectedHomeTab = ReelsHomeTab.HOME
       }
       val useImmersivePreviewChrome = selectedHomeTab == ReelsHomeTab.PREVIEW || hideHomeBottomBar
       // Index toolbar uses :app's warm ivory surface (#FFFDF9) in Light or #0A1A14 in Dark;
@@ -957,8 +958,10 @@ private fun ReelsAppRoot(
         ) {
           homeTabStateHolder.SaveableStateProvider(selectedHomeTab) {
             when (selectedHomeTab) {
-              ReelsHomeTab.QURAN -> {
+              ReelsHomeTab.HOME, ReelsHomeTab.QURAN -> {
                 ReelsIndexShell(
+                  section = selectedHomeTab,
+                  onOpenQuranTab = { selectedHomeTab = ReelsHomeTab.QURAN },
                   surahs = surahs,
                   catalog = catalog,
                   dailyVerseFeed = dailyVerseFeed,
@@ -981,7 +984,7 @@ private fun ReelsAppRoot(
                   onOpenNightCustomize = { showNightCustomizeSheet = true },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
-                    selectedHomeTab = ReelsHomeTab.QURAN
+                    selectedHomeTab = ReelsHomeTab.HOME
                     isReaderVideoMode = false
                     openReaderAt(ReelsFriday.KAHF, 1)
                   },
@@ -1214,6 +1217,8 @@ private fun ReelsAppRoot(
 
 @Composable
 private fun ReelsIndexShell(
+  section: ReelsHomeTab,
+  onOpenQuranTab: () -> Unit,
   surahs: List<ReelsSurahInfo>,
   catalog: List<ReelsTranslationItem>,
   dailyVerseFeed: ReelsDailyVerseFeed?,
@@ -1364,7 +1369,11 @@ private fun ReelsIndexShell(
             }
             Spacer(modifier = Modifier.width(9.dp))
             Text(
-              text = stringResource(R.string.app_name),
+              text = if (section == ReelsHomeTab.QURAN) {
+                stringResource(R.string.reels_tab_quran)
+              } else {
+                stringResource(R.string.app_name)
+              },
               color = palette.textPrimary,
               fontSize = 18.5.sp,
               fontWeight = FontWeight.Bold,
@@ -1620,6 +1629,10 @@ private fun ReelsIndexShell(
           bookmarksSnapshot = bookmarksSnapshot,
           khatmahState = khatmahState,
           searchQuery = "",
+          showCards = section == ReelsHomeTab.HOME,
+          showSurahs = section == ReelsHomeTab.QURAN,
+          onOpenQuranTab = onOpenQuranTab,
+          onOpenJumpDialog = onOpenJumpDialog,
           dataRevision = dataRevision,
           notifRevision = notifRevision,
           onOpenSavedTags = onOpenSavedTags,
@@ -1661,11 +1674,26 @@ private fun ReelsHomeBottomBar(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(44.dp)
-        .padding(horizontal = 12.dp),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+        .height(58.dp)
+        .padding(horizontal = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
+      ReelsHomeTabItem(
+        selected = selectedTab == ReelsHomeTab.HOME,
+        label = stringResource(R.string.reels_tab_home),
+        immersiveDark = immersiveDark,
+        modifier = Modifier.weight(1f),
+        onClick = { onSelectTab(ReelsHomeTab.HOME) },
+        icon = { tint ->
+          Icon(
+            imageVector = Icons.Filled.Home,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+      )
       ReelsHomeTabItem(
         selected = selectedTab == ReelsHomeTab.QURAN,
         label = stringResource(R.string.reels_tab_quran),
@@ -1677,7 +1705,7 @@ private fun ReelsHomeBottomBar(
             imageVector = Icons.AutoMirrored.Filled.MenuBook,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(20.dp)
           )
         }
       )
@@ -1691,7 +1719,7 @@ private fun ReelsHomeBottomBar(
           PreviewStudioCardIcon(
             tint = tint,
             selected = selectedTab == ReelsHomeTab.PREVIEW,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(20.dp)
           )
         }
       )
@@ -1707,7 +1735,7 @@ private fun ReelsHomeBottomBar(
               imageVector = Icons.Filled.VideoLibrary,
               contentDescription = null,
               tint = tint,
-              modifier = Modifier.size(17.dp)
+              modifier = Modifier.size(20.dp)
             )
             if (isVideoExportRunning) {
               Box(
@@ -1749,30 +1777,33 @@ private fun ReelsHomeTabItem(
     selected -> palette.badgeBg
     else -> Color.Transparent
   }
-  Box(
+  Column(
     modifier = modifier
-      .clip(RoundedCornerShape(999.dp))
-      .clickable(onClick = onClick),
-    contentAlignment = Alignment.Center
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick)
+      .padding(vertical = 4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
   ) {
-    Row(
+    Box(
       modifier = Modifier
         .clip(RoundedCornerShape(999.dp))
         .background(activePillBg)
-        .padding(horizontal = 10.dp, vertical = 5.dp),
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically
+        .padding(horizontal = 16.dp, vertical = 3.dp),
+      contentAlignment = Alignment.Center
     ) {
       icon(contentTint)
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = label,
-        color = contentTint,
-        fontSize = 12.sp,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1
-      )
     }
+    Spacer(modifier = Modifier.height(3.dp))
+    Text(
+      text = label,
+      // The label sits below the pill, so a selected tab in Dark uses text colour, not on-pill colour.
+      color = if (selected && palette.isDark && !immersiveDark) palette.textPrimary else contentTint,
+      fontSize = 11.sp,
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
   }
 }
 
@@ -2292,6 +2323,10 @@ private fun ReelsSurahsIndexContent(
   bookmarksSnapshot: ReelsBookmarksSnapshot,
   khatmahState: KhatmahPlanState,
   searchQuery: String,
+  showCards: Boolean = true,
+  showSurahs: Boolean = true,
+  onOpenQuranTab: () -> Unit = {},
+  onOpenJumpDialog: () -> Unit = {},
   dataRevision: Int,
   notifRevision: Int,
   onOpenSavedTags: () -> Unit,
@@ -2416,6 +2451,7 @@ private fun ReelsSurahsIndexContent(
     }
   }
 
+  val cardsVisible = showCards && searchQuery.isBlank()
   LazyColumn(
     state = homeListState,
     modifier = Modifier
@@ -2425,7 +2461,7 @@ private fun ReelsSurahsIndexContent(
   ) {
     // Before Sleep is time-bound, so while it is pending it comes first.
     val pendingNight = nightCardState
-    if (searchQuery.isBlank() && pendingNight != null && nightCardPending) {
+    if (cardsVisible && pendingNight != null && nightCardPending) {
       item(key = "night_recitation_card") {
         NightRecitationHomeCard(
           selectedItems = nightSelectedItems,
@@ -2438,13 +2474,13 @@ private fun ReelsSurahsIndexContent(
       }
     }
     val friday = fridayCardState
-    if (searchQuery.isBlank() && friday != null && !friday.second) {
+    if (cardsVisible && friday != null && !friday.second) {
       item(key = "friday_kahf_card") {
         FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
       }
     }
 
-    if (khatmahSnapshot != null && searchQuery.isBlank()) {
+    if (khatmahSnapshot != null && cardsVisible) {
       item(key = "khatmah_home_card") {
         KhatmahHomeCard(
           snapshot = khatmahSnapshot,
@@ -2466,25 +2502,31 @@ private fun ReelsSurahsIndexContent(
           ContinueReadingRow(lastReadInfo = elsewhere, palette = palette, onOpenSurah = onOpenSurah)
         }
       }
-    } else if (lastReadInfo != null && searchQuery.isBlank()) {
+    } else if (lastReadInfo != null && cardsVisible) {
       item(key = "continue_reading") {
         ContinueReadingRow(lastReadInfo = lastReadInfo, palette = palette, onOpenSurah = onOpenSurah)
       }
     }
 
-    if (searchQuery.isBlank()) {
+    if (cardsVisible) {
+      item(key = "read_quran_card") {
+        ReadQuranHomeCard(palette = palette, onBrowse = onOpenQuranTab, onJump = onOpenJumpDialog)
+      }
+    }
+
+    if (cardsVisible) {
       item(key = "prayer_times_row") {
         PrayerTimesHomeRow(palette = palette, onClick = onOpenPrayerTimes)
       }
     }
 
-    if (searchQuery.isBlank()) {
+    if (cardsVisible) {
       item(key = "journey_row") {
         JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
       }
     }
 
-    if (bookmarksSnapshot.items.isNotEmpty() && searchQuery.isBlank()) {
+    if (bookmarksSnapshot.items.isNotEmpty() && cardsVisible) {
       item(key = "saved_tags_summary") {
         Box(
           modifier = Modifier
@@ -2545,7 +2587,7 @@ private fun ReelsSurahsIndexContent(
     }
 
     // Done tonight: a single line below the reading cards.
-    if (searchQuery.isBlank() && nightCardDone) {
+    if (cardsVisible && nightCardDone) {
       item(key = "night_recitation_done") {
         NightRecitationHomeCard(
           selectedItems = nightSelectedItems,
@@ -2557,13 +2599,13 @@ private fun ReelsSurahsIndexContent(
         )
       }
     }
-    if (searchQuery.isBlank() && friday != null && friday.second) {
+    if (cardsVisible && friday != null && friday.second) {
       item(key = "friday_kahf_done") {
         FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
       }
     }
     // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
-    if (searchQuery.isBlank() && !nightCardPending) {
+    if (cardsVisible && !nightCardPending) {
       item(key = "daily_verse_section") {
         DailyVerseCard(
           surahs = surahs,
@@ -2579,7 +2621,7 @@ private fun ReelsSurahsIndexContent(
       }
     }
 
-    itemsIndexed(
+    if (showSurahs) itemsIndexed(
       items = indexEntries,
       key = { _, entry -> entry.key },
       contentType = { _, entry ->
@@ -5516,6 +5558,103 @@ private fun android.content.Context.findHostActivity(): Activity? {
 }
 
 /** "CONTINUE READING · Al-Kahf • 18:1 · Juz' 15", opening the reader where the user left off. */
+/** Today tab: the way into the full Qur'an index (Quran tab) and Jump to Ayah. */
+@Composable
+private fun ReadQuranHomeCard(
+  palette: ReelsUiPalette,
+  onBrowse: () -> Unit,
+  onJump: () -> Unit
+) {
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(palette.background)
+      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.cardSurface,
+      border = BorderStroke(0.75.dp, palette.cardStroke),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(modifier = Modifier.padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = palette.emeraldDeep,
+            modifier = Modifier.size(40.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                tint = palette.goldAccent,
+                modifier = Modifier.size(22.dp)
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.reels_read_quran_title),
+              color = palette.textPrimary,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = stringResource(R.string.reels_read_quran_subtitle),
+              color = palette.textSecondary,
+              fontSize = 12.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentFill,
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(12.dp))
+              .clickable(onClick = onBrowse)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_read_quran_browse),
+              color = palette.onAccentFill,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              modifier = Modifier.padding(vertical = 11.dp)
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, palette.cardStroke),
+            modifier = Modifier
+              .clip(RoundedCornerShape(12.dp))
+              .clickable(onClick = onJump)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_jump_title),
+              color = palette.textPrimary,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun ContinueReadingRow(
   lastReadInfo: Triple<ReelsSurahInfo, Int, Int>,

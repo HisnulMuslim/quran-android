@@ -74,7 +74,11 @@
   <string name="reels_makki">Makki</string>
   <string name="reels_madani">Madani</string>
   <string name="reels_listen_action">Listen</string>
+  <string name="reels_tab_home">Today</string>
   <string name="reels_tab_quran">Quran</string>
+  <string name="reels_read_quran_title">Read the Qur\'an</string>
+  <string name="reels_read_quran_subtitle">114 surahs · 30 juz\' · 604 pages</string>
+  <string name="reels_read_quran_browse">Browse Surahs</string>
   <string name="reels_tab_preview">For You</string>
   <string name="reels_tab_my_videos">My Videos</string>
   <string name="reels_preview_title">Studio Preview</string>
