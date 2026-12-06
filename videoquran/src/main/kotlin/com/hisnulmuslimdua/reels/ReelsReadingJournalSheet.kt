@@ -200,6 +200,78 @@ fun QuranReadingJournalSheet(
 
       JournalTodayHeroCard(snapshot = snapshot, palette = palette)
 
+      val surahNames = remember(surahs) { surahs.associate { it.number to it.name } }
+      val journeyRevision by ReelsQuranDays.revision.collectAsState()
+      val weekStory = remember(snapshot, journeyRevision, surahNames) {
+        journeyWeekStory(context, snapshot, surahNames, ::formatJournalDuration)
+      }
+      Text(text = weekStory, fontSize = 14.sp, lineHeight = 20.sp, color = palette.textPrimary)
+
+      // Days with the Qur'an
+      JourneyHeader("Days with the Qur’an", palette)
+      JourneyCard(palette) {
+        JourneyMonthCalendar(palette)
+        val best = remember(journeyRevision) { ReelsQuranDays.bestMonth(context) }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          JournalStatColumn("This Month", "${ReelsQuranDays.daysThisMonth(context)}", palette, Modifier.weight(1f))
+          JournalStatColumn("All Time", "${ReelsQuranDays.totalDays(context)}", palette, Modifier.weight(1f))
+          best?.let { JournalStatColumn("Best · ${it.first}", "${it.second}", palette, Modifier.weight(1f)) }
+        }
+      }
+      JourneyFooter(ReelsMotivation.CONSISTENCY_HADITH, palette)
+
+      // This month's recap
+      JourneyHeader("This Month’s Recap", palette)
+      JourneyCard(palette) { JourneyMonthlyRecap(palette) }
+      val monthPrefix = remember { ReelsKhatmahPlanEngine.formatDateKey(java.util.Calendar.getInstance()).take(7) }
+      val keptThisMonth = remember(journeyRevision) { ReelsQuranDays.keptAyahs(context, monthPrefix) }
+      JourneyFooter(
+        if (keptThisMonth.isEmpty()) {
+          "The ayah you pick in “Which ayah stayed with you?” after a reading block appears here."
+        } else {
+          "“Whoever guides to good gets a reward like the one who does it” · Muslim 1893"
+        },
+        palette
+      )
+
+      // Khatmah path
+      val surahsByNum = remember(surahs) { surahs.associateBy { it.number } }
+      val daySnap = remember(khatmahState, surahsByNum) {
+        ReelsKhatmahStore.buildSnapshot(
+          context = context,
+          surahNameForPage = { pg ->
+            val sNum = ReelsQuranRepository.quranInfo.getSuraOnPage(
+              pg.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
+            )
+            surahsByNum[sNum]?.name ?: "Surah $sNum"
+          }
+        )
+      }
+      JourneyHeader("Khatmah Path", palette)
+      JourneyCard(palette) {
+        JourneyKhatmahPath(daySnap, palette) {
+          onDismiss()
+          onOpenKhatmahPlan?.invoke()
+        }
+      }
+
+      // Surah map
+      val surahsEver = remember(journeyRevision) { ReelsQuranDays.surahsEver(context).size }
+      JourneyHeader("Surah Map · $surahsEver of 114", palette)
+      JourneyCard(palette) { JourneySurahMap(palette) }
+      JourneyFooter("A surah lights up when you read or listen to it.", palette)
+
+      // Hasanat
+      JourneyHeader("Hasanat · Reading Plan pages", palette)
+      JourneyCard(palette) {
+        JourneyHasanat(palette) { label, value, modifier -> JournalStatColumn(label, value, palette, modifier) }
+      }
+      JourneyFooter(
+        "${ReelsHasanat.HADITH_TEXT} · ${ReelsHasanat.HADITH_REFERENCE}. An estimate (≈) from the letters you read; the reward is Allah’s, and He multiplies it for whom He wills.",
+        palette
+      )
+
+      // Time
       JournalWeekStripCard(snapshot = snapshot, palette = palette)
 
       Surface(
@@ -227,18 +299,6 @@ fun QuranReadingJournalSheet(
               .background(palette.rowDivider)
           )
           JournalStatColumn(
-            label = stringResource(R.string.reels_journal_active_days),
-            value = "${snapshot.totalActiveDays}",
-            palette = palette,
-            modifier = Modifier.weight(1f)
-          )
-          Box(
-            modifier = Modifier
-              .width(0.8.dp)
-              .height(28.dp)
-              .background(palette.rowDivider)
-          )
-          JournalStatColumn(
             label = stringResource(R.string.reels_journal_friday_time),
             value = formatJournalDuration(snapshot.fridayActiveSeconds),
             palette = palette,
@@ -255,44 +315,20 @@ fun QuranReadingJournalSheet(
         }
       )
 
-      if (onOpenKhatmahPlan != null) {
-        val surahsByNum = remember(surahs) { surahs.associateBy { it.number } }
-        val daySnap = remember(khatmahState, surahsByNum) {
-          ReelsKhatmahStore.buildSnapshot(
-            context = context,
-            surahNameForPage = { pg ->
-              val sNum = ReelsQuranRepository.quranInfo.getSuraOnPage(
-                pg.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)
-              )
-              surahsByNum[sNum]?.name ?: "Surah $sNum"
-            }
-          )
-        }
-        KhatmahJournalEntryCard(
-          state = khatmahState,
-          blocksCompletedToday = daySnap.completedBlocksToday,
-          totalBlocksToday = daySnap.blocks.size,
-          palette = palette,
-          onClick = {
-            onDismiss()
-            onOpenKhatmahPlan()
-          }
-        )
-      }
-
+      val hasJourney = snapshot.totalActiveSeconds > 0 || ReelsQuranDays.totalDays(context) > 0 || surahsEver > 0
       Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
       ) {
         TextButton(
-          enabled = snapshot.totalActiveSeconds > 0,
+          enabled = hasJourney,
           onClick = { showClearConfirm = true }
         ) {
           Text(
             text = stringResource(R.string.reels_journal_clear_action),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
-            color = if (snapshot.totalActiveSeconds > 0) {
+            color = if (hasJourney) {
               palette.textSecondary
             } else {
               palette.textSecondary.copy(alpha = 0.45f)
@@ -329,6 +365,7 @@ fun QuranReadingJournalSheet(
           onClick = {
             showClearConfirm = false
             RecitationMilestoneTracker.clearReadingJournal(context)
+            ReelsQuranDays.clearJourney(context)
             Toast.makeText(context, R.string.reels_journal_cleared_toast, Toast.LENGTH_SHORT).show()
           }
         ) {
