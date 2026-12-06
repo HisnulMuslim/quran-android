@@ -698,9 +698,16 @@
 
   <!-- Today widget (Home Screen) -->
   <string name="reels_widget_today_name">Today</string>
-  <string name="reels_widget_today_desc">Next prayer with a countdown, and what to read now</string>
+  <string name="reels_widget_today_desc">Next prayer with a countdown, and what to read or recite now</string>
   <string name="reels_widget_label_plan">READING PLAN</string>
   <string name="reels_widget_label_night">BEFORE SLEEP</string>
+  <string name="reels_widget_label_morning">MORNING</string>
+  <string name="reels_widget_label_evening">EVENING</string>
+  <string name="reels_widget_short_kursi">Kursi</string>
+  <string name="reels_widget_short_quls">3 Quls</string>
+  <string name="reels_widget_minutes_fmt">~%1$d min</string>
+  <string name="reels_widget_short_morning">Morning Protection · Recite</string>
+  <string name="reels_widget_short_evening">Evening Protection · Recite</string>
   <string name="reels_widget_label_continue">CONTINUE</string>
   <string name="reels_widget_night_title">Recite before you sleep</string>
   <plurals name="reels_widget_night_detail">

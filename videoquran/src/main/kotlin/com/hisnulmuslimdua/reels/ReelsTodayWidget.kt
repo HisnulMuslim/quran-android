@@ -22,6 +22,8 @@ import java.util.concurrent.Executors
 /** What the Today widget leads with (iOS VQWidgetState.Focus). */
 internal sealed class TodayWidgetFocus {
   data class Night(val count: Int, val minutes: Int) : TodayWidgetFocus()
+  /** Morning (Fajr–Dhuhr) or Evening (Asr–Isha) Protection, open and not yet recited or hidden. */
+  data class Protection(val period: ProtectionPeriod, val summary: String, val minutes: Int) : TodayWidgetFocus()
   /** `readyAtMinutes` is null when the block is due now. */
   data class Block(val block: KhatmahBlock, val readyAtMinutes: Int?) : TodayWidgetFocus()
   data class PlanDone(val pagesToday: Int) : TodayWidgetFocus()
@@ -42,7 +44,7 @@ internal data class TodayWidgetState(
 
 /**
  * Home Screen "Today" widget: next prayer with a live countdown, and what to read now (the plan's
- * next block, Before Sleep while it is open, or Continue Reading). Nothing to configure: it follows
+ * next block, Before Sleep or Morning & Evening while it is open, or Continue Reading). Nothing to configure: it follows
  * the app's city, plan and Before Sleep settings. Updates itself at each change (prayer, block due,
  * Before Sleep opening, midnight) and whenever the app's state changes. iOS: VideoQuranWidgets.
  */
@@ -59,6 +61,7 @@ object ReelsTodayWidget {
   private const val REQUEST_PLAN = 4603
   private const val REQUEST_CONTINUE = 4604
   private const val REQUEST_PRAYERS = 4605
+  private const val REQUEST_PROTECTION = 4606
   private const val PLAN_TIP_PREFS = "reels_today_widget_prefs"
   private const val KEY_PLAN_TIP_SHOWN = "plan_tip_shown"
 
@@ -97,6 +100,9 @@ object ReelsTodayWidget {
     val focus: TodayWidgetFocus = if (nightKey != null && !ReelsNightRecitation.isCompleted(context, nightKey)) {
       val items = ReelsNightRecitation.getSelectedItems(context)
       TodayWidgetFocus.Night(items.size, ReelsNightRecitation.totalApproxMinutes(items))
+    } else if (protectionFocus(context, now) != null) {
+      // Then Morning & Evening while its window is open (it never overlaps Before Sleep).
+      protectionFocus(context, now)!!
     } else if (snapshot != null) {
       val block = snapshot.nextPendingBlock
       if (snapshot.isAllTodayDone || block == null) {
@@ -115,6 +121,17 @@ object ReelsTodayWidget {
       }
     }
     return TodayWidgetState(nowMillis, plan.cityName, today, next, focus, snapshot?.currentJuz)
+  }
+
+  private fun protectionFocus(context: Context, now: Calendar): TodayWidgetFocus.Protection? {
+    val window = ReelsProtection.visibleWindow(context, now) ?: return null
+    if (ReelsProtection.isCompleted(context, window.key)) return null
+    val items = ReelsProtection.getSelectedItems(context)
+    // Short, for the narrow card: "Kursi & 3 Quls".
+    val summary = items.joinToString(" & ") {
+      context.getString(if (it == ProtectionItem.AYAT_AL_KURSI) R.string.reels_widget_short_kursi else R.string.reels_widget_short_quls)
+    }
+    return TodayWidgetFocus.Protection(window.period, summary, ReelsProtection.totalApproxMinutes(items))
   }
 
   /** The next moment what the widget shows changes. */
@@ -290,12 +307,14 @@ object ReelsTodayWidget {
 
   private fun bindFocusCard(context: Context, views: RemoteViews, state: TodayWidgetState) {
     val focus = state.focus
-    val isNight = focus is TodayWidgetFocus.Night
+    val isNight = focus is TodayWidgetFocus.Night || focus is TodayWidgetFocus.Protection
     views.setTextViewText(
       R.id.widget_focus_label,
       context.getString(
         when (focus) {
           is TodayWidgetFocus.Night -> R.string.reels_widget_label_night
+          is TodayWidgetFocus.Protection ->
+            if (focus.period == ProtectionPeriod.MORNING) R.string.reels_widget_label_morning else R.string.reels_widget_label_evening
           is TodayWidgetFocus.ContinueReading -> R.string.reels_widget_label_continue
           else -> R.string.reels_widget_label_plan
         }
@@ -307,6 +326,7 @@ object ReelsTodayWidget {
     val sub = when (focus) {
       is TodayWidgetFocus.Block -> focus.block.surahSpanLabel.ifBlank { null }
       is TodayWidgetFocus.PlanDone -> state.juz?.let { context.getString(R.string.reels_widget_juz_fmt, it) }
+      is TodayWidgetFocus.Protection -> context.getString(R.string.reels_widget_minutes_fmt, focus.minutes)
       else -> null
     }
     views.setTextViewText(R.id.widget_focus_sub, sub ?: "")
@@ -317,16 +337,17 @@ object ReelsTodayWidget {
         context.getString(R.string.reels_widget_from_fmt, ReelsPrayerTimeCalculator.formatMinutes12h(it))
       } ?: context.getString(R.string.reels_widget_ready_now)
       is TodayWidgetFocus.PlanDone -> context.getString(R.string.reels_widget_done)
+      is TodayWidgetFocus.Protection -> context.getString(focus.period.untilRes).replaceFirstChar { it.uppercase() }
       else -> ""
     }
     views.setTextViewText(R.id.widget_focus_status, status)
     views.setTextColor(
       R.id.widget_focus_status,
-      if (focus is TodayWidgetFocus.Block && focus.readyAtMinutes != null) WHITE_DIM else MINT
+      if ((focus is TodayWidgetFocus.Block && focus.readyAtMinutes != null) || focus is TodayWidgetFocus.Protection) WHITE_DIM else MINT
     )
 
     val action = when (focus) {
-      is TodayWidgetFocus.Night -> R.string.reels_widget_action_recite
+      is TodayWidgetFocus.Night, is TodayWidgetFocus.Protection -> R.string.reels_widget_action_recite
       is TodayWidgetFocus.Block, is TodayWidgetFocus.ContinueReading -> R.string.reels_widget_action_read
       is TodayWidgetFocus.StartPlan -> R.string.reels_widget_action_start
       is TodayWidgetFocus.PlanDone -> null
@@ -346,6 +367,7 @@ object ReelsTodayWidget {
 
   private fun focusTitle(context: Context, focus: TodayWidgetFocus): String = when (focus) {
     is TodayWidgetFocus.Night -> context.getString(R.string.reels_widget_night_title)
+    is TodayWidgetFocus.Protection -> context.getString(focus.period.titleRes)
     is TodayWidgetFocus.Block -> focus.block.prayerSlot
       ?.let { context.getString(R.string.reels_widget_after_fmt, slotName(context, it)) }
       ?: context.getString(R.string.reels_widget_daily_block)
@@ -358,6 +380,7 @@ object ReelsTodayWidget {
     is TodayWidgetFocus.Night -> context.resources.getQuantityString(
       R.plurals.reels_widget_night_detail, focus.count, focus.count, focus.minutes
     )
+    is TodayWidgetFocus.Protection -> focus.summary
     is TodayWidgetFocus.Block -> pagesLabel(context, focus.block)
     is TodayWidgetFocus.PlanDone -> context.getString(R.string.reels_widget_done_detail_fmt, focus.pagesToday)
     is TodayWidgetFocus.ContinueReading -> context.getString(R.string.reels_widget_page_fmt, focus.page)
@@ -366,6 +389,9 @@ object ReelsTodayWidget {
 
   private fun focusShort(context: Context, focus: TodayWidgetFocus): String = when (focus) {
     is TodayWidgetFocus.Night -> context.getString(R.string.reels_widget_short_night)
+    is TodayWidgetFocus.Protection -> context.getString(
+      if (focus.period == ProtectionPeriod.MORNING) R.string.reels_widget_short_morning else R.string.reels_widget_short_evening
+    )
     is TodayWidgetFocus.Block -> context.getString(
       R.string.reels_widget_short_block_fmt,
       focus.block.prayerSlot?.let { slotName(context, it) } ?: context.getString(R.string.reels_widget_daily_block),
@@ -382,6 +408,8 @@ object ReelsTodayWidget {
 
   private fun focusIntent(context: Context, focus: TodayWidgetFocus): PendingIntent = when (focus) {
     is TodayWidgetFocus.Night -> mainIntent(context, REQUEST_NIGHT, ReelsNightReminder.ACTION_NIGHT_RECITE, 67, 1)
+    is TodayWidgetFocus.Protection ->
+      mainIntent(context, REQUEST_PROTECTION, ReelsProtectionReminder.ACTION_PROTECTION_RECITE, 2, 255, tag = focus.period.key)
     is TodayWidgetFocus.Block -> {
       val info = ReelsQuranRepository.quranInfo
       val page = focus.block.resumePage.coerceIn(focus.block.startPage, focus.block.endPage)
@@ -395,13 +423,14 @@ object ReelsTodayWidget {
     is TodayWidgetFocus.PlanDone, TodayWidgetFocus.StartPlan -> mainIntent(context, REQUEST_PLAN, ACTION_OPEN_PLAN, 1, 1)
   }
 
-  private fun mainIntent(context: Context, requestCode: Int, action: String, sura: Int, ayah: Int): PendingIntent {
+  private fun mainIntent(context: Context, requestCode: Int, action: String, sura: Int, ayah: Int, tag: String? = null): PendingIntent {
     val intent = Intent(context, ReelsMainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra(ReelsDailyNotificationManager.EXTRA_NOTIFICATION_ACTION, action)
       putExtra(ReelsDailyNotificationManager.EXTRA_SURA, sura)
       putExtra(ReelsDailyNotificationManager.EXTRA_START_AYAH, ayah)
       putExtra(ReelsDailyNotificationManager.EXTRA_END_AYAH, ayah)
+      tag?.let { putExtra(ReelsDailyNotificationManager.EXTRA_TAG, it) }
     }
     return PendingIntent.getActivity(
       context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
