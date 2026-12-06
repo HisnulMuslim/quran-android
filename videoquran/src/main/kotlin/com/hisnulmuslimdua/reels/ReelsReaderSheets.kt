@@ -1615,6 +1615,9 @@ private fun TodayWidgetSettingsRow(palette: ReelsUiPalette) {
         WidgetPinChip(stringResource(R.string.reels_widget_add_prayer), palette, Modifier.weight(1f)) {
           pin { ReelsPrayerTimesWidget.requestPin(context) }
         }
+        WidgetPinChip(stringResource(R.string.reels_widget_add_recitations), palette, Modifier.weight(1f)) {
+          pin { ReelsRecitationsWidget.requestPin(context) }
+        }
       }
       HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = palette.cardStroke)
       Row(verticalAlignment = Alignment.CenterVertically) {

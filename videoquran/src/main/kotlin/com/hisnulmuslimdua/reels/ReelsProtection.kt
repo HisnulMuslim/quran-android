@@ -119,6 +119,7 @@ object ReelsProtection {
   private fun changed(context: Context) {
     _revision.value++
     ReelsProtectionReminder.ensureScheduled(context)
+    ReelsRecitationsWidget.requestUpdate(context)
   }
 
   fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)

@@ -143,6 +143,7 @@ object ReelsTodayWidget {
   fun requestUpdate(context: Context) {
     // Every caller (plan, city, Before Sleep, app backgrounded) also matters to Prayer Times.
     ReelsPrayerTimesWidget.requestUpdate(context)
+    ReelsRecitationsWidget.requestUpdate(context)
     val appContext = context.applicationContext ?: context
     val manager = AppWidgetManager.getInstance(appContext) ?: return
     val ids = runCatching { manager.getAppWidgetIds(ComponentName(appContext, ReelsTodayWidgetProvider::class.java)) }

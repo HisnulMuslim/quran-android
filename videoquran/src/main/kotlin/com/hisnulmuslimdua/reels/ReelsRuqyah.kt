@@ -113,11 +113,13 @@ object ReelsRuqyah {
     entries.forEach { array.put(JSONObject().put("key", it.ayat.key).put("repeats", it.repeats).put("pause", it.pause.key)) }
     prefs(context).edit().putString(KEY_ENTRIES, array.toString()).apply()
     _revision.value++
+    ReelsRecitationsWidget.requestUpdate(context)
   }
 
   fun reset(context: Context) {
     prefs(context).edit().remove(KEY_ENTRIES).apply()
     _revision.value++
+    ReelsRecitationsWidget.requestUpdate(context)
   }
 
   /** About 6 seconds an ayah (at least 25 a range, for long ayat like Al-Kursi), plus the pauses. */

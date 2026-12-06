@@ -140,6 +140,7 @@ object ReelsCustomRoutines {
   private fun write(context: Context, routines: List<CustomRoutine>) {
     prefs(context).edit().putString(KEY_ROUTINES, encode(routines).toString()).apply()
     _revision.value++
+    ReelsRecitationsWidget.requestUpdate(context)
   }
 
   internal fun encode(routines: List<CustomRoutine>): JSONArray = JSONArray().apply {

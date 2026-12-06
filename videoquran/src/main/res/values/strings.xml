@@ -741,6 +741,13 @@
   <string name="reels_prayer_widget_tomorrow_fmt">Tomorrow · %1$s</string>
   <string name="reels_widget_add_today">Today</string>
   <string name="reels_widget_add_prayer">Prayer Times</string>
+  <string name="reels_widget_add_recitations">Recitations</string>
+  <string name="reels_recitations_widget_name">Recitations</string>
+  <string name="reels_recitations_widget_desc">Your routines, Before Sleep, Morning &amp; Evening and Ruqyah: one tap to recite along</string>
+  <string name="reels_recitations_widget_label">RECITATIONS</string>
+  <string name="reels_recitations_widget_recite">▶ Recite</string>
+  <string name="reels_recitations_widget_more">+%1$d more in the app</string>
+  <string name="reels_routine_deleted">That routine was deleted</string>
   <string name="reels_hijri_adjust_title">Hijri date</string>
   <string name="reels_hijri_adjust_desc">Shift by a day to match the moon sighting where you live</string>
   <string name="reels_hijri_adjust_earlier">One day earlier</string>

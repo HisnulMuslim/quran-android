@@ -796,6 +796,19 @@ private fun ReelsAppRoot(
       ReelsFriday.ACTION_FRIDAY_KAHF -> {
         startFridayKahf()
       }
+      ReelsRecitationsWidget.ACTION_RECITE -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        when (val id = req.tag) {
+          ReelsRecitationsWidget.ID_NIGHT, null -> startNightRecitation()
+          ReelsRecitationsWidget.ID_PROTECTION -> startProtection(null)
+          ReelsRecitationsWidget.ID_RUQYAH -> startRuqyah()
+          else -> if (ReelsCustomRoutines.get(context, id) != null) {
+            startCustomRoutine(id)
+          } else {
+            Toast.makeText(context, R.string.reels_routine_deleted, Toast.LENGTH_SHORT).show()
+          }
+        }
+      }
       ReelsTodayWidget.ACTION_OPEN_PLAN -> {
         selectedHomeTab = ReelsHomeTab.HOME
         showKhatmahSheet = true
