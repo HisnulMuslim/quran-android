@@ -499,7 +499,8 @@ internal fun JourneyHomeRow(palette: ReelsUiPalette, showWeek: Boolean, onClick:
   val subtitle = if (days == 0 && surahs == 0) {
     "Your journey starts with a single ayah"
   } else {
-    "$days day${if (days == 1) "" else "s"} with the Qur’an this month · $surahs of 114 surahs"
+    val daysText = "$days day${if (days == 1) "" else "s"} this month"
+    if (surahs > 0) "$daysText · $surahs of 114 surahs" else daysText
   }
   val gold = reelsGoldText(palette).takeIf { !palette.isDark } ?: ReelsGold
   Surface(
@@ -526,7 +527,7 @@ internal fun JourneyHomeRow(palette: ReelsUiPalette, showWeek: Boolean, onClick:
             color = palette.textPrimary,
             maxLines = 1
           )
-          Text(text = subtitle, fontSize = 12.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(text = subtitle, fontSize = 12.sp, color = palette.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
       }
