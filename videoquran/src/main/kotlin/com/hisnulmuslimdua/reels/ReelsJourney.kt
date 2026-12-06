@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Videocam
@@ -53,12 +55,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.quran.mobile.feature.sharestudio.ReadingJournalSnapshot
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -472,6 +477,63 @@ private fun shareRecapBitmap(context: Context, bitmap: Bitmap) {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "My month with the Qur’an").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+}
+
+// endregion
+
+// region Home row
+
+/**
+ * The quick way into My Qur'an Journey from Home: days this month and surahs so far, with this
+ * week's dots when no Reading Plan card is already showing them.
+ */
+@Composable
+internal fun JourneyHomeRow(palette: ReelsUiPalette, showWeek: Boolean, onClick: () -> Unit) {
+  val context = LocalContext.current
+  val revision by ReelsQuranDays.revision.collectAsState()
+  val journal by RecitationMilestoneTracker.journalState.collectAsState()
+  val countsToday = journal.todaySeconds >= ReelsQuranDays.JOURNAL_THRESHOLD_SECONDS
+  val days = remember(revision, countsToday) { ReelsQuranDays.daysThisMonth(context) }
+  val surahs = remember(revision) { ReelsQuranDays.surahsEver(context).size }
+  val subtitle = if (days == 0 && surahs == 0) {
+    "Your journey starts with a single ayah"
+  } else {
+    "$days day${if (days == 1) "" else "s"} with the Qur’an this month · $surahs of 114 surahs"
+  }
+  val gold = reelsGoldText(palette).takeIf { !palette.isDark } ?: ReelsGold
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = palette.cardSurface,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = gold, modifier = Modifier.size(20.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_journal_title),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+            maxLines = 1
+          )
+          Text(text = subtitle, fontSize = 12.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+      }
+      if (showWeek) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ReelsWeekDots(palette, compact = true) }
+      }
+    }
   }
 }
 

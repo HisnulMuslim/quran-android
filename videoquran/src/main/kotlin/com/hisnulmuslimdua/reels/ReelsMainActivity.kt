@@ -1623,6 +1623,7 @@ private fun ReelsIndexShell(
           dataRevision = dataRevision,
           notifRevision = notifRevision,
           onOpenSavedTags = onOpenSavedTags,
+          onOpenReadingJournal = onOpenReadingJournal,
           onOpenKhatmahPlan = onOpenKhatmahPlan,
           onOpenPrayerTimes = onOpenPrayerTimes,
           onOpenKhatmahBlock = onOpenKhatmahBlock,
@@ -2294,6 +2295,7 @@ private fun ReelsSurahsIndexContent(
   dataRevision: Int,
   notifRevision: Int,
   onOpenSavedTags: () -> Unit,
+  onOpenReadingJournal: () -> Unit = {},
   onOpenKhatmahPlan: () -> Unit,
   onOpenPrayerTimes: () -> Unit = {},
   onOpenKhatmahBlock: (KhatmahBlock, Boolean) -> Unit,
@@ -2473,6 +2475,12 @@ private fun ReelsSurahsIndexContent(
     if (searchQuery.isBlank()) {
       item(key = "prayer_times_row") {
         PrayerTimesHomeRow(palette = palette, onClick = onOpenPrayerTimes)
+      }
+    }
+
+    if (searchQuery.isBlank()) {
+      item(key = "journey_row") {
+        JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
       }
     }
 
