@@ -1744,20 +1744,6 @@ private fun ReelsIndexShell(
                 }
               )
               DropdownMenuItem(
-                text = { Text(stringResource(R.string.reels_journal_title), color = palette.textPrimary) },
-                leadingIcon = {
-                  Icon(
-                    Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = null,
-                    tint = palette.goldAccent
-                  )
-                },
-                onClick = {
-                  showMoreMenu = false
-                  onOpenReadingJournal()
-                }
-              )
-              DropdownMenuItem(
                 text = { Text(stringResource(R.string.reels_khatmah_title), color = palette.textPrimary) },
                 leadingIcon = {
                   Icon(
@@ -1769,6 +1755,20 @@ private fun ReelsIndexShell(
                 onClick = {
                   showMoreMenu = false
                   onOpenKhatmahPlan()
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_journal_title), color = palette.textPrimary) },
+                leadingIcon = {
+                  Icon(
+                    Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = palette.goldAccent
+                  )
+                },
+                onClick = {
+                  showMoreMenu = false
+                  onOpenReadingJournal()
                 }
               )
               HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
