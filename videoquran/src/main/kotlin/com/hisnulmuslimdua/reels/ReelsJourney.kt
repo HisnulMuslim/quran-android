@@ -538,4 +538,45 @@ internal fun JourneyHomeRow(palette: ReelsUiPalette, showWeek: Boolean, onClick:
   }
 }
 
+/** Half-width Journey tile, used on Today when Saved & Tags sits beside it. */
+@Composable
+internal fun JourneyHomeTile(palette: ReelsUiPalette, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val revision by ReelsQuranDays.revision.collectAsState()
+  val journal by RecitationMilestoneTracker.journalState.collectAsState()
+  val countsToday = journal.todaySeconds >= ReelsQuranDays.JOURNAL_THRESHOLD_SECONDS
+  val days = remember(revision, countsToday) { ReelsQuranDays.daysThisMonth(context) }
+  val gold = reelsGoldText(palette).takeIf { !palette.isDark } ?: ReelsGold
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = palette.cardSurface,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = modifier
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = gold, modifier = Modifier.size(20.dp))
+      Text(
+        text = stringResource(R.string.reels_journal_title),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = if (days == 0) "Starts with a single ayah" else "$days day${if (days == 1) "" else "s"} this month",
+        fontSize = 12.sp,
+        color = palette.textSecondary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+
 // endregion

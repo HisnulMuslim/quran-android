@@ -40,11 +40,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -2459,6 +2461,12 @@ private fun ReelsSurahsIndexContent(
       .background(palette.background),
     contentPadding = PaddingValues(bottom = 12.dp)
   ) {
+    // Today's header: the day, the Hijri date and the next prayer (opens Prayer Times).
+    if (cardsVisible) {
+      item(key = "today_header") {
+        TodayHeaderLine(palette = palette, onClick = onOpenPrayerTimes)
+      }
+    }
     // Before Sleep is time-bound, so while it is pending it comes first.
     val pendingNight = nightCardState
     if (cardsVisible && pendingNight != null && nightCardPending) {
@@ -2490,98 +2498,51 @@ private fun ReelsSurahsIndexContent(
           onListenBlock = { block -> onOpenKhatmahBlock(block, true) }
         )
       }
-      // With a plan active, the page last read outside it (Al-Kahf on Friday, say) gets its own
-      // Continue row; reading inside the plan resumes from the plan card.
-      val elsewhere = lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
+    }
+    // The Read card carries Continue Reading: always without a plan; with one, only for a page
+    // read outside it (Al-Kahf on Friday, say), since the plan card resumes the plan itself.
+    val continueInfo = if (khatmahSnapshot != null) {
+      lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
         val plan = khatmahSnapshot.state
         val lastPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(lastSurah.number, lastAyah)
         !plan.justCompletedKhatmah && kotlin.math.abs(lastPage - plan.currentPage) > 1
       }
-      if (elsewhere != null) {
-        item(key = "continue_reading_elsewhere") {
-          ContinueReadingRow(lastReadInfo = elsewhere, palette = palette, onOpenSurah = onOpenSurah)
-        }
-      }
-    } else if (lastReadInfo != null && cardsVisible) {
-      item(key = "continue_reading") {
-        ContinueReadingRow(lastReadInfo = lastReadInfo, palette = palette, onOpenSurah = onOpenSurah)
-      }
+    } else {
+      lastReadInfo
     }
-
     if (cardsVisible) {
       item(key = "read_quran_card") {
-        ReadQuranHomeCard(palette = palette, onBrowse = onOpenQuranTab, onJump = onOpenJumpDialog)
+        ReadQuranHomeCard(
+          palette = palette,
+          continueInfo = continueInfo,
+          onContinue = { (surah, ayah, _) -> onOpenSurah(surah, ayah) },
+          onBrowse = onOpenQuranTab,
+          onJump = onOpenJumpDialog
+        )
       }
     }
 
-    if (cardsVisible) {
-      item(key = "prayer_times_row") {
-        PrayerTimesHomeRow(palette = palette, onClick = onOpenPrayerTimes)
-      }
-    }
-
+    // Journey, with Saved & Tags beside it once anything is saved.
     if (cardsVisible) {
       item(key = "journey_row") {
-        JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
-      }
-    }
-
-    if (bookmarksSnapshot.items.isNotEmpty() && cardsVisible) {
-      item(key = "saved_tags_summary") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.background)
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = palette.cardSurface,
-            border = BorderStroke(0.75.dp, palette.goldAccent.copy(alpha = 0.28f)),
+        if (bookmarksSnapshot.items.isNotEmpty()) {
+          Row(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
-              .clickable(onClick = onOpenSavedTags)
+              .height(IntrinsicSize.Min)
+              .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              Icon(
-                Icons.Filled.Bookmarks,
-                contentDescription = stringResource(R.string.reels_saved_tags_title),
-                tint = palette.goldAccent,
-                modifier = Modifier.size(20.dp)
-              )
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = stringResource(R.string.reels_saved_tags_title),
-                  color = palette.textPrimary,
-                  fontSize = 13.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                  text = stringResource(
-                    R.string.reels_saved_tags_summary_count,
-                    bookmarksSnapshot.items.size
-                  ),
-                  color = palette.textSecondary,
-                  fontSize = 11.5.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = palette.textSecondary,
-                modifier = Modifier.size(18.dp)
-              )
-            }
+            JourneyHomeTile(palette = palette, onClick = onOpenReadingJournal, modifier = Modifier.weight(1f).fillMaxHeight())
+            SavedTagsHomeTile(
+              palette = palette,
+              count = bookmarksSnapshot.items.size,
+              onClick = onOpenSavedTags,
+              modifier = Modifier.weight(1f).fillMaxHeight()
+            )
           }
+        } else {
+          JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
         }
       }
     }
@@ -5558,13 +5519,41 @@ private fun android.content.Context.findHostActivity(): Activity? {
 }
 
 /** "CONTINUE READING · Al-Kahf • 18:1 · Juz' 15", opening the reader where the user left off. */
-/** Today tab: the way into the full Qur'an index (Quran tab) and Jump to Ayah. */
+/**
+ * Today tab: the way into the Qur'an. With a last-read spot it leads with Continue Reading;
+ * Browse Surahs opens the Quran tab, Jump to Ayah the jump dialog.
+ */
 @Composable
 private fun ReadQuranHomeCard(
   palette: ReelsUiPalette,
+  continueInfo: Triple<ReelsSurahInfo, Int, Int>?,
+  onContinue: (Triple<ReelsSurahInfo, Int, Int>) -> Unit,
   onBrowse: () -> Unit,
   onJump: () -> Unit
 ) {
+  @Composable
+  fun ActionButton(text: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = if (filled) palette.accentFill else Color.Transparent,
+      border = if (filled) null else BorderStroke(1.dp, palette.cardStroke),
+      modifier = modifier
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick)
+    ) {
+      Text(
+        text = text,
+        color = if (filled) palette.onAccentFill else palette.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+      )
+    }
+  }
+
   Box(
     modifier = Modifier
       .fillMaxWidth()
@@ -5595,59 +5584,59 @@ private fun ReadQuranHomeCard(
           }
           Spacer(modifier = Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.reels_read_quran_title),
-              color = palette.textPrimary,
-              fontSize = 16.sp,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-            Text(
-              text = stringResource(R.string.reels_read_quran_subtitle),
-              color = palette.textSecondary,
-              fontSize = 12.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
+            if (continueInfo != null) {
+              val (surah, ayah, juz) = continueInfo
+              Text(
+                text = stringResource(R.string.reels_continue_reading).uppercase(),
+                color = palette.goldAccent,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+              )
+              Text(
+                text = "${surah.name} • ${surah.number}:$ayah · ${stringResource(R.string.reels_juz_title, juz)}",
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            } else {
+              Text(
+                text = stringResource(R.string.reels_read_quran_title),
+                color = palette.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = stringResource(R.string.reels_read_quran_subtitle),
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
           }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = palette.accentFill,
-            modifier = Modifier
-              .weight(1f)
-              .clip(RoundedCornerShape(12.dp))
-              .clickable(onClick = onBrowse)
-          ) {
-            Text(
-              text = stringResource(R.string.reels_read_quran_browse),
-              color = palette.onAccentFill,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-              maxLines = 1,
-              modifier = Modifier.padding(vertical = 11.dp)
-            )
+        if (continueInfo != null) {
+          ActionButton(
+            text = stringResource(R.string.reels_resume_action),
+            filled = true,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onContinue(continueInfo) }
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(stringResource(R.string.reels_read_quran_browse), false, Modifier.weight(1f), onBrowse)
+            ActionButton(stringResource(R.string.reels_jump_title), false, Modifier.weight(1f), onJump)
           }
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, palette.cardStroke),
-            modifier = Modifier
-              .clip(RoundedCornerShape(12.dp))
-              .clickable(onClick = onJump)
-          ) {
-            Text(
-              text = stringResource(R.string.reels_jump_title),
-              color = palette.textPrimary,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
-            )
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(stringResource(R.string.reels_read_quran_browse), true, Modifier.weight(1f), onBrowse)
+            ActionButton(stringResource(R.string.reels_jump_title), false, Modifier, onJump)
           }
         }
       }
@@ -5655,56 +5644,37 @@ private fun ReadQuranHomeCard(
   }
 }
 
+/** Saved & Tags as a half-width tile beside the Journey tile on Today. */
 @Composable
-private fun ContinueReadingRow(
-  lastReadInfo: Triple<ReelsSurahInfo, Int, Int>,
-  palette: ReelsUiPalette,
-  onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
-) {
-  val (lastSurah, lastAyah, lastJuz) = lastReadInfo
-  Box(
-    modifier = Modifier
-      .fillMaxWidth()
-      .background(palette.background)
-      .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+private fun SavedTagsHomeTile(palette: ReelsUiPalette, count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = palette.cardSurface,
+    border = BorderStroke(0.8.dp, palette.cardStroke),
+    modifier = modifier
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
   ) {
-    Surface(
-      shape = RoundedCornerShape(14.dp),
-      color = palette.continueBg,
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(14.dp))
-        .clickable { onOpenSurah(lastSurah, lastAyah) }
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-      Row(
-        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.reels_continue_reading).uppercase(),
-            color = palette.goldAccent,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = "${lastSurah.name} • ${lastSurah.number}:$lastAyah · ${stringResource(R.string.reels_juz_title, lastJuz)}",
-            color = palette.textPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        }
-        Icon(
-          Icons.Filled.NorthEast,
-          contentDescription = stringResource(R.string.reels_continue_reading),
-          tint = palette.goldAccent,
-          modifier = Modifier.size(20.dp)
-        )
-      }
+      Icon(Icons.Filled.Bookmarks, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(20.dp))
+      Text(
+        text = stringResource(R.string.reels_saved_tags_title),
+        color = palette.textPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = stringResource(R.string.reels_saved_tags_summary_count, count),
+        color = palette.textSecondary,
+        fontSize = 12.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+      )
     }
   }
 }

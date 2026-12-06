@@ -425,6 +425,17 @@ fun ReelsReadingCompleteSheet(completion: ReelsQuranDays.Completion, palette: Re
           )
           ReelsWeekDots(palette = palette)
           Text(ReelsQuranDays.CONSISTENCY_HADITH, fontSize = 12.sp, color = palette.textSecondary, textAlign = TextAlign.Center)
+          // The intention written before the plan, shown back on the day's finish.
+          val intention = remember { ReelsPlanIntention.active(context) }
+          intention?.let {
+            Text(
+              text = "You started this: “$it”",
+              fontSize = 13.sp,
+              fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+              color = gold,
+              textAlign = TextAlign.Center
+            )
+          }
           completion.nextPage?.let { page ->
             Surface(
               shape = RoundedCornerShape(12.dp),

@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -495,6 +496,65 @@ private fun rowName(context: android.content.Context, kind: PrayerTimesRowKind):
     PrayerTimesRowKind.ISHA -> R.string.reels_khatmah_slot_isha
   }
 )
+
+/**
+ * Today's header: the weekday with the Hijri date and city, and the next prayer with its countdown.
+ * Plain text, no card; tapping opens the Prayer Times page. Recomputed each minute.
+ */
+@Composable
+internal fun TodayHeaderLine(palette: ReelsUiPalette, onClick: () -> Unit) {
+  val context = LocalContext.current
+  val planState by ReelsKhatmahStore.observe(context).collectAsState()
+  var minute by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(60_000L - System.currentTimeMillis() % 60_000L)
+      minute = System.currentTimeMillis() / 60_000L
+    }
+  }
+  val state = remember(minute, planState) { ReelsPrayerTimesWidget.computeState(context) }
+  val mint = palette.mint()
+  val nowRow = state.rows.firstOrNull { it.status == PrayerRowStatus.NOW }
+  val shown = nowRow ?: state.next
+  val name = ReelsPrayerTimesWidget.rowName(context, shown.kind)
+  val time = DateFormat.getTimeFormat(context).format(Date(shown.atMillis))
+  val mins = ((shown.atMillis - state.nowMillis) / 60_000L).coerceAtLeast(0L)
+  val whenText = when {
+    nowRow != null -> stringResource(R.string.reels_prayer_widget_now)
+    mins < 60 -> stringResource(R.string.reels_prayer_home_in_min, mins.toInt().coerceAtLeast(1))
+    else -> stringResource(R.string.reels_prayer_home_in_hm, (mins / 60).toInt(), (mins % 60).toInt())
+  }
+  val weekday = remember(minute) {
+    java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(Date(state.nowMillis))
+  }
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = "$weekday · " + ReelsHijriAdjustment.label(state.hijri) + " · " + planState.cityName,
+        fontSize = 12.sp,
+        color = palette.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = "$name · $time · $whenText",
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+    Icon(Icons.Filled.Schedule, contentDescription = stringResource(R.string.reels_prayer_sheet_title), tint = mint, modifier = Modifier.size(20.dp))
+    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = mint, modifier = Modifier.size(18.dp))
+  }
+}
 
 /**
  * Home's way in: the next prayer and today's Hijri date on one line. Tapping opens the Prayer Times

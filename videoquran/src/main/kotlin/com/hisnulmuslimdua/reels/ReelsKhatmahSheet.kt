@@ -571,7 +571,18 @@ private fun KhatmahMotivationLines(snapshot: KhatmahDaySnapshot, palette: ReelsU
   val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
   val milestone = remember(snapshot) { ReelsMilestones.line(snapshot) }
   val line = remember(snapshot, hour) { ReelsMotivation.line(snapshot, ReelsHasanat.isShown(context)) }
+  val intention = remember(snapshot.state.planId) { ReelsPlanIntention.get(context, snapshot.state.planId) }
   Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    if (intention != null) {
+      Text(
+        text = "“$intention” · your intention",
+        color = palette.textSecondary,
+        fontSize = 11.5.sp,
+        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
     if (milestone != null) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(
@@ -733,6 +744,9 @@ fun ReelsKhatmahSheet(
     )
   }
   var draftPlanName by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) { mutableStateOf("") }
+  // A new plan starts with the short survey; "Set it up myself" / "Adjust details" open the form.
+  var showSurvey by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) { mutableStateOf(true) }
+  var draftIntention by remember(effectiveScreen == KhatmahPageScreen.CREATE_PLAN) { mutableStateOf("") }
   var editPlanName by remember(planState.planId, planState.planName) { mutableStateOf(planState.planName) }
   var showCityPicker by remember { mutableStateOf(false) }
   var pendingToggle by remember { mutableStateOf<KhatmahToggleRequest?>(null) }
@@ -944,6 +958,35 @@ fun ReelsKhatmahSheet(
         verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
         when {
+          effectiveScreen == KhatmahPageScreen.CREATE_PLAN && showSurvey -> {
+            ReelsPlanSurveyFlow(
+              palette = palette,
+              onStart = { result, intention ->
+                val created = ReelsKhatmahStore.createAndActivatePlan(
+                  context = context,
+                  pace = result.pace,
+                  scheduleStyle = result.style,
+                  startPage = 1,
+                  targetEndDateKey = result.targetEndDateKey
+                )
+                ReelsPlanIntention.set(context, created.planId, intention)
+                ReelsTodayWidget.offerAfterPlanCreated(context)
+                currentScreen = KhatmahPageScreen.MAIN
+                selectedTab = KhatmahMainTab.TODAY
+                revision++
+              },
+              onAdjust = { result, intention ->
+                if (result != null) {
+                  draftPace = result.pace
+                  draftStyle = result.style
+                  if (result.pace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey = result.targetEndDateKey
+                }
+                draftIntention = intention
+                showSurvey = false
+              }
+            )
+          }
+
           effectiveScreen == KhatmahPageScreen.CREATE_PLAN -> {
             Text(
               text = stringResource(R.string.reels_khatmah_setup_subtitle),
@@ -1101,7 +1144,7 @@ fun ReelsKhatmahSheet(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .clickable {
-                  ReelsKhatmahStore.createAndActivatePlan(
+                  val created = ReelsKhatmahStore.createAndActivatePlan(
                     context = context,
                     pace = draftPace,
                     scheduleStyle = draftStyle,
@@ -1109,6 +1152,7 @@ fun ReelsKhatmahSheet(
                     name = draftPlanName,
                     targetEndDateKey = if (draftPace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey else ""
                   )
+                  ReelsPlanIntention.set(context, created.planId, draftIntention)
                   ReelsTodayWidget.offerAfterPlanCreated(context)
                   currentScreen = KhatmahPageScreen.MAIN
                   selectedTab = KhatmahMainTab.TODAY
