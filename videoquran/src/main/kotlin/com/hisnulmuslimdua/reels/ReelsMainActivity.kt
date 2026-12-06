@@ -508,6 +508,24 @@ private fun ReelsAppRoot(
     selectedHomeTab = ReelsHomeTab.HOME
     startRecitation(ReelsRuqyah.session(context))
   }
+  // My routines: the editor's routine id, NEW_ROUTINE for a new one, null when closed.
+  var customRoutineSheet by remember { mutableStateOf<String?>(null) }
+  val startCustomRoutine: (String) -> Unit = { id ->
+    ReelsCustomRoutines.session(context, id)?.let {
+      selectedHomeTab = ReelsHomeTab.HOME
+      startRecitation(it)
+    }
+  }
+  // Practice in Hifz mode: the reader on the range, with Learning & Hifz Repeat open on it.
+  val practiceHifz: (ReelsHifzRequest.Range) -> Unit = { range ->
+    customRoutineSheet = null
+    endRecitation(false)
+    app.reelsAudioPlayer.stop(notify = false)
+    isReaderVideoMode = false
+    selectedHomeTab = ReelsHomeTab.HOME
+    openReaderAt(range.sura, range.startAyah)
+    ReelsHifzRequest.pending.value = range
+  }
   // Morning & Evening Protection: the period in progress, or the one asked for.
   val startProtection: (ProtectionPeriod?) -> Unit = { period ->
     selectedHomeTab = ReelsHomeTab.HOME
@@ -871,7 +889,7 @@ private fun ReelsAppRoot(
         onClearPendingScroll = { pendingScrollTarget = null },
         isVideoMode = isReaderVideoMode,
         rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
-          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet || showRuqyahSheet ||
+          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet || showRuqyahSheet || customRoutineSheet != null ||
           showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
@@ -901,6 +919,7 @@ private fun ReelsAppRoot(
               RecitationSettings.BEFORE_SLEEP -> ({ showNightCustomizeSheet = true })
               RecitationSettings.PROTECTION -> ({ showProtectionSheet = true })
               RecitationSettings.RUQYAH -> ({ showRuqyahSheet = true })
+              RecitationSettings.CUSTOM -> session.customId?.let { id -> { customRoutineSheet = id } }
               null -> null
             }
           )
@@ -1082,6 +1101,8 @@ private fun ReelsAppRoot(
                   onOpenProtectionCustomize = { showProtectionSheet = true },
                   onStartRuqyah = startRuqyah,
                   onOpenRuqyah = { showRuqyahSheet = true },
+                  onStartCustomRoutine = startCustomRoutine,
+                  onOpenCustomRoutine = { customRoutineSheet = it ?: NEW_ROUTINE },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
                     selectedHomeTab = ReelsHomeTab.HOME
@@ -1235,6 +1256,19 @@ private fun ReelsAppRoot(
       )
     }
 
+    customRoutineSheet?.let { id ->
+      CustomRoutineSheet(
+        palette = palette,
+        routineId = id.takeUnless { it == NEW_ROUTINE },
+        onRecite = { routineId ->
+          customRoutineSheet = null
+          startCustomRoutine(routineId)
+        },
+        onPracticeHifz = practiceHifz,
+        onDismiss = { customRoutineSheet = null }
+      )
+    }
+
     if (showRuqyahSheet) {
       RuqyahSheet(
         palette = palette,
@@ -1362,6 +1396,8 @@ private fun ReelsIndexShell(
   onOpenProtectionCustomize: () -> Unit = {},
   onStartRuqyah: () -> Unit = {},
   onOpenRuqyah: () -> Unit = {},
+  onStartCustomRoutine: (String) -> Unit = {},
+  onOpenCustomRoutine: (String?) -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -1772,6 +1808,8 @@ private fun ReelsIndexShell(
           onOpenProtectionCustomize = onOpenProtectionCustomize,
           onStartRuqyah = onStartRuqyah,
           onOpenRuqyah = onOpenRuqyah,
+          onStartCustomRoutine = onStartCustomRoutine,
+          onOpenCustomRoutine = onOpenCustomRoutine,
           onStartFridayKahf = onStartFridayKahf,
           onReadKahf = onReadKahf,
           onOpenSurah = onOpenSurah
@@ -2470,6 +2508,8 @@ private fun ReelsSurahsIndexContent(
   onOpenProtectionCustomize: () -> Unit = {},
   onStartRuqyah: () -> Unit = {},
   onOpenRuqyah: () -> Unit = {},
+  onStartCustomRoutine: (String) -> Unit = {},
+  onOpenCustomRoutine: (String?) -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -2757,7 +2797,9 @@ private fun ReelsSurahsIndexContent(
           onPlayProtection = { onStartProtection(null) },
           onOpenProtection = onOpenProtectionCustomize,
           onPlayRuqyah = onStartRuqyah,
-          onOpenRuqyah = onOpenRuqyah
+          onOpenRuqyah = onOpenRuqyah,
+          onPlayCustom = onStartCustomRoutine,
+          onOpenCustom = onOpenCustomRoutine
         )
       }
     }
@@ -3711,6 +3753,17 @@ private fun MushafPageReaderScreen(
 
   var showReciterPicker by remember { mutableStateOf(false) }
   var showLearningRepeatSheet by remember { mutableStateOf(false) }
+  // Practice in Hifz mode (My routines): select the range, then open Learning & Hifz Repeat on it.
+  val hifzRequest by ReelsHifzRequest.pending.collectAsState()
+  LaunchedEffect(hifzRequest, isVideoMode) {
+    val range = hifzRequest ?: return@LaunchedEffect
+    if (isVideoMode) return@LaunchedEffect
+    delay(450)
+    selectionStart = SuraAyah(range.sura, range.startAyah)
+    selectionEnd = SuraAyah(range.sura, range.endAyah)
+    ReelsHifzRequest.pending.value = null
+    showLearningRepeatSheet = true
+  }
   var readerTagPickerTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
 
   val readerOverlayOpen = rootOverlayOpen || showReciterPicker || showLearningRepeatSheet || readerTagPickerTarget != null
@@ -5711,6 +5764,9 @@ private fun ReaderAudioTransportBar(
 }
 
 private const val KHATMAH_BLOCK_END_DWELL_MS = 20_000L
+
+/** customRoutineSheet value for a new routine. */
+private const val NEW_ROUTINE = "new"
 
 /** Time spent on a plan block's last page while it is visible and nothing covers it. */
 private class KhatmahBlockDwell {

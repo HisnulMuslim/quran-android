@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
@@ -54,7 +56,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * The Recitations card on Today: every recitation routine in one place, to play any time (Ruqyah
- * only lives here). Tapping a row opens its settings; Play starts it. iOS: VQRecitationsCard.
+ * and My routines only live here). Tapping a row opens its settings; Play starts it. iOS: VQRecitationsCard.
  */
 @Composable
 internal fun RecitationsHomeCard(
@@ -65,7 +67,10 @@ internal fun RecitationsHomeCard(
   onPlayProtection: () -> Unit,
   onOpenProtection: () -> Unit,
   onPlayRuqyah: () -> Unit,
-  onOpenRuqyah: () -> Unit
+  onOpenRuqyah: () -> Unit,
+  onPlayCustom: (String) -> Unit,
+  /** null: a new routine. */
+  onOpenCustom: (String?) -> Unit
 ) {
   val context = LocalContext.current
   val protectionRevision by ReelsProtection.revision.collectAsState()
@@ -73,6 +78,8 @@ internal fun RecitationsHomeCard(
   val nightItems = remember(nightRevision) { ReelsNightRecitation.getSelectedItems(context) }
   val protectionItems = remember(protectionRevision) { ReelsProtection.getSelectedItems(context) }
   val ruqyahEntries = remember(ruqyahRevision) { ReelsRuqyah.getEntries(context) }
+  val customRevision by ReelsCustomRoutines.revision.collectAsState()
+  val customRoutines = remember(customRevision) { ReelsCustomRoutines.getAll(context) }
 
   fun count(n: Int) = context.resources.getQuantityString(R.plurals.reels_recitation_count, n, n)
 
@@ -139,6 +146,39 @@ internal fun RecitationsHomeCard(
           onOpen = onOpenRuqyah,
           onPlay = onPlayRuqyah
         )
+        customRoutines.forEach { routine ->
+          HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
+          RecitationsRow(
+            icon = Icons.AutoMirrored.Filled.ListAlt,
+            title = routine.name,
+            subtitle = stringResource(R.string.reels_recitations_custom_subtitle, count(routine.items.size), routine.minutes),
+            palette = palette,
+            onOpen = { onOpenCustom(routine.id) },
+            onPlay = { onPlayCustom(routine.id) }
+          )
+        }
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp, modifier = Modifier.padding(start = 58.dp))
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenCustom(null) }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .size(32.dp)
+              .background(palette.goldAccent.copy(alpha = 0.12f), CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = null, tint = palette.goldAccent, modifier = Modifier.size(18.dp))
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.reels_routine_new_row), color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.reels_routine_new_row_subtitle), color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
       }
     }
   }

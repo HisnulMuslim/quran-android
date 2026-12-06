@@ -121,11 +121,8 @@ object ReelsRuqyah {
   }
 
   /** About 6 seconds an ayah (at least 25 a range, for long ayat like Al-Kursi), plus the pauses. */
-  fun minutes(entry: RuqyahEntry): Int {
-    val round = entry.ayat.segments.sumOf { maxOf(25, (it.endAyah - it.startAyah + 1) * 6) }
-    val seconds = entry.repeats * (round + entry.pause.recitationPause.seconds)
-    return maxOf(1, (seconds + 59) / 60)
-  }
+  fun minutes(entry: RuqyahEntry): Int =
+    ReelsRecitationEngine.estimateMinutes(entry.ayat.segments, entry.repeats, entry.pause.recitationPause.seconds)
 
   fun totalMinutes(entries: List<RuqyahEntry>): Int = entries.sumOf { minutes(it) }
 

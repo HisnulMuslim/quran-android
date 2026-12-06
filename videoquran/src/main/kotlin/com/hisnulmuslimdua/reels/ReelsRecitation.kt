@@ -168,6 +168,16 @@ data class RecitationStep(
 object ReelsRecitationEngine {
 
   /**
+   * About 6 seconds an ayah (at least 25 a range, for long ayat like Al-Kursi), plus the pauses, for
+   * every round. iOS: VQRecitationEngine.estimateMinutes.
+   */
+  fun estimateMinutes(segments: List<RecitationSegment>, repeats: Int, pauseSeconds: Int): Int {
+    val round = segments.sumOf { maxOf(25, (it.endAyah - it.startAyah + 1) * 6) }
+    val seconds = RecitationItem.oddRepeats(repeats) * (round + pauseSeconds)
+    return maxOf(1, (seconds + 59) / 60)
+  }
+
+  /**
    * Expands items into play steps in order, repeating each item's segments [RecitationItem.rounds]
    * times with its pause after every round but the last (or after every round with
    * [RecitationItem.pauseAfterLast]).
@@ -217,14 +227,16 @@ object ReelsRecitationEngine {
   }
 }
 
-/** Routine settings the reader can open from the step chip. */
-enum class RecitationSettings { BEFORE_SLEEP, PROTECTION, RUQYAH }
+/** Routine settings the reader can open from the step chip (CUSTOM: [RecitationSession.customId]). */
+enum class RecitationSettings { BEFORE_SLEEP, PROTECTION, RUQYAH, CUSTOM }
 
 /** The playlist Video Mode follows; ends when the user plays something else. */
 class RecitationSession(
   val routine: RecitationRoutine,
   /** Opens the routine's settings from the step chip, if it has any. */
   val settings: RecitationSettings? = null,
+  /** Which of My routines this is, with [RecitationSettings.CUSTOM]. */
+  val customId: String? = null,
   /** Called once when the last step ends (Before Sleep marks the night done). */
   val onComplete: () -> Unit = {}
 ) {
