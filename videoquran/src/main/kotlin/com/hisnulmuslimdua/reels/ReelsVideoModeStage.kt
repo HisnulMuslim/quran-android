@@ -470,9 +470,12 @@ fun ReelsVideoModeStage(
       isFullscreen = true
     }
   }
-  LaunchedEffect(isPlaying, holdControls) {
-    // Paused (or a sheet/card opened) while auto-hidden: bring the controls back.
-    if ((!isPlaying || holdControls) && autoHidden) {
+  // Loading the next ayah's audio (a skip past the range, a repeat loop, the next Before Sleep step)
+  // is not a pause: auto-hidden controls stay hidden through it.
+  val keepsControlsHidden = (isPlaying || playbackState.phase == ReelsPlaybackPhase.LOADING) && !holdControls
+  LaunchedEffect(keepsControlsHidden) {
+    // Paused, stopped (or a sheet/card opened) while auto-hidden: bring the controls back.
+    if (!keepsControlsHidden && autoHidden) {
       autoHidden = false
       isFullscreen = false
     }
