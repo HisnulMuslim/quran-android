@@ -2784,6 +2784,8 @@ private fun ReelsSurahsIndexContent(
       if (khatmahSnapshot == null) {
         item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
       }
+      // Once they've had a day with the Qur'an: one ask for notifications (Android 13+).
+      item(key = "notification_ask_row") { NotificationAskHomeRow(palette = palette) }
     }
 
     // Every recitation routine, to play any time (Ruqyah lives only here).
