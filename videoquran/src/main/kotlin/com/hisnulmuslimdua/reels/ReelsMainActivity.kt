@@ -2877,8 +2877,8 @@ private fun ReelsSurahsIndexContent(
         )
       }
     }
-    // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
-    if (cardsVisible && !nightCardPending) {
+    // The Daily Verse is always on Today, below the reading cards (iOS parity).
+    if (cardsVisible) {
       item(key = "daily_verse_section") {
         DailyVerseCard(
           surahs = surahs,
