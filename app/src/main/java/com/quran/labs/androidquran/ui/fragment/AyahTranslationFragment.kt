@@ -24,10 +24,8 @@ import com.quran.labs.androidquran.presenter.translation.InlineTranslationPresen
 import com.quran.labs.androidquran.presenter.translationlist.TranslationListPresenter
 import com.quran.labs.androidquran.ui.PagerActivity
 import com.quran.labs.androidquran.ui.helpers.SlidingPagerAdapter
-import com.quran.labs.androidquran.ui.util.TranslationsSpinnerAdapter
 import com.quran.labs.androidquran.util.QuranSettings
 import com.quran.labs.androidquran.view.InlineTranslationView
-import com.quran.labs.androidquran.view.QuranSpinner
 import com.quran.mobile.feature.translationview.R as TranslationViewR
 import com.quran.mobile.di.AyahActionFragmentProvider
 import com.quran.mobile.translation.model.LocalTranslation
@@ -44,11 +42,9 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
   private lateinit var translationView: InlineTranslationView
   private lateinit var emptyState: View
   private lateinit var translationControls: View
-  private lateinit var translator: QuranSpinner
   private lateinit var compareScroll: View
   private lateinit var compareBar: LinearLayout
 
-  private var translationAdapter: TranslationsSpinnerAdapter? = null
   private var selectedCompareFilterId: Int = -1
   private var availableTranslations: List<LocalTranslation> = emptyList()
 
@@ -86,19 +82,6 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
   ): View? {
     val view = inflater.inflate(
       R.layout.translation_panel, container, false
-    )
-    translator = view.findViewById(R.id.translator)
-    val density = resources.displayMetrics.density
-    translator.setPopupBackgroundDrawable(
-      GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = 10f * density
-        setColor(ContextCompat.getColor(view.context, R.color.secondary_dark_background))
-        setStroke(
-          (1f * density).toInt().coerceAtLeast(1),
-          ContextCompat.getColor(view.context, R.color.continue_reading_card_stroke)
-        )
-      }
     )
     compareScroll = view.findViewById(R.id.compare_scroll)
     compareBar = view.findViewById(R.id.compare_bar)
@@ -144,33 +127,9 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
       progressBar.visibility = View.GONE
       emptyState.visibility = View.VISIBLE
       translationControls.visibility = View.GONE
-      translator.visibility = View.GONE
       compareScroll.visibility = View.GONE
       translationView.visibility = View.GONE
     } else {
-      val activeTranslationsFilesNames = quranSettings.activeTranslations
-
-      val adapter = translationAdapter
-      if (adapter == null) {
-        translationAdapter = TranslationsSpinnerAdapter(
-          activity,
-          R.layout.translation_ab_spinner_item,
-          translations.map { it.resolveTranslatorName() }.toTypedArray(),
-          translations,
-          activeTranslationsFilesNames,
-        ) { selectedItems: Set<String?>? ->
-          quranSettings.activeTranslations = selectedItems
-          // this is the refresh for when a translation is selected from the spinner
-          refreshView()
-        }
-        translator.adapter = translationAdapter
-      } else {
-        adapter.updateItems(
-          translations.map { it.resolveTranslatorName() }.toTypedArray(),
-          translations,
-          activeTranslationsFilesNames
-        )
-      }
       updateCompareBar(translations)
       refreshView()
     }
@@ -250,10 +209,28 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
     }
 
     addFilterPill(-1, getString(R.string.compare_all))
+    val labels = translations.map { shortNameForTranslation(it) }
     translations.forEachIndexed { index, trans ->
-      addFilterPill(index, shortNameForTranslation(trans))
+      // two installs in the same language and kind would otherwise get identical pills
+      val label = if (labels.count { it == labels[index] } > 1) {
+        trans.resolveTranslatorName().trim()
+      } else {
+        labels[index]
+      }
+      addFilterPill(index, label)
     }
     applyCompareFilter(translations)
+  }
+
+  private fun isTafseer(translation: LocalTranslation): Boolean {
+    val markers = listOf("tafseer", "tafsir", "ತಫ್ಸೀರ್", "تفسير", "ibnkathir", "ibn kathir")
+    val fields = listOfNotNull(
+      translation.filename,
+      translation.name,
+      translation.translator,
+      translation.translatorForeign
+    )
+    return fields.any { field -> markers.any { field.contains(it, ignoreCase = true) } }
   }
 
   private fun applyCompareFilter(translations: List<LocalTranslation>) {
@@ -267,12 +244,10 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
   }
 
   private fun shortNameForTranslation(translation: LocalTranslation): String {
-    val isTafseer = translation.filename.contains("tafseer", ignoreCase = true) ||
-      translation.filename.contains("tafsir", ignoreCase = true)
-    if (isTafseer) {
+    if (isTafseer(translation)) {
       return when (translation.languageCode) {
-        "kn" -> "ತಫ್ಸೀರ್"
-        "en" -> "Tafseer"
+        "kn" -> "ಕನ್ನಡ ತಫ್ಸೀರ್"
+        "en" -> "English Tafseer"
         "ar" -> "التفسير"
         else -> translation.resolveTranslatorName()
       }
@@ -311,7 +286,6 @@ class AyahTranslationFragment : AyahActionFragment(), TranslationScreen {
     if (verses.isNotEmpty()) {
       emptyState.visibility = View.GONE
       translationControls.visibility = View.VISIBLE
-      translator.visibility = View.VISIBLE
       translationView.visibility = View.VISIBLE
       translationView.setAyahs(translations, verses)
       if (ayahHasBeenChanged) {

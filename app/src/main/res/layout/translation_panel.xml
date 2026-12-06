@@ -14,18 +14,6 @@
       android:orientation="vertical"
       android:textColor="@color/accent_color"
       >
-    <com.quran.labs.androidquran.view.QuranSpinner
-        android:id="@+id/translator"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="4dp"
-        android:layout_marginLeft="@dimen/translation_left_right_margin"
-        android:layout_marginRight="@dimen/translation_left_right_margin"
-        android:backgroundTint="@color/title_color"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        />
     <HorizontalScrollView
         android:id="@+id/compare_scroll"
         android:layout_width="match_parent"
@@ -34,7 +22,7 @@
         android:visibility="gone"
         android:paddingLeft="@dimen/translation_left_right_margin"
         android:paddingRight="@dimen/translation_left_right_margin"
-        android:paddingTop="4dp"
+        android:paddingTop="10dp"
         android:paddingBottom="10dp"
         >
       <LinearLayout
