@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * "Before your Reading Plan": four one-tap questions (why, current habit, how you read, when and
@@ -74,8 +75,13 @@ internal data class PlanSurveyAnswers(
   val habit: SurveyHabit? = null,
   val reading: SurveyReading? = null,
   val style: KhatmahScheduleStyle? = null,
-  val minutes: Int? = null
-)
+  val minutes: Int? = null,
+  /** Once a day: read after this Salah, or at [customTimeMinutes] (minutes of the day). */
+  val anchor: PrayerSlot? = null,
+  val customTimeMinutes: Int? = null
+) {
+  val readAfterChosen: Boolean get() = anchor != null || customTimeMinutes != null
+}
 
 internal data class PlanSurveyResult(
   val pace: KhatmahPace,
@@ -88,7 +94,10 @@ internal data class PlanSurveyResult(
   /** Ladder steps for "Lighter" / "A bit more"; null at either end. */
   val lighterIndex: Int?,
   val heavierIndex: Int?,
-  val note: String?
+  val note: String?,
+  val minutesPerPage: Double = 3.0,
+  val anchor: PrayerSlot? = null,
+  val customTimeMinutes: Int? = null
 )
 
 internal object ReelsPlanSurvey {
@@ -107,6 +116,16 @@ internal object ReelsPlanSurvey {
     answers: PlanSurveyAnswers,
     ladderOverride: Int? = null,
     now: Calendar = Calendar.getInstance()
+  ): PlanSurveyResult = recommendPace(answers, ladderOverride, now).copy(
+    minutesPerPage = (answers.reading ?: SurveyReading.SLOW).minutesPerPage,
+    anchor = answers.anchor.takeIf { answers.style == KhatmahScheduleStyle.SINGLE_DAILY },
+    customTimeMinutes = answers.customTimeMinutes.takeIf { answers.style == KhatmahScheduleStyle.SINGLE_DAILY }
+  )
+
+  private fun recommendPace(
+    answers: PlanSurveyAnswers,
+    ladderOverride: Int?,
+    now: Calendar
   ): PlanSurveyResult {
     val reading = answers.reading ?: SurveyReading.SLOW
     val style = answers.style ?: KhatmahScheduleStyle.FIVE_SALAH
@@ -178,8 +197,9 @@ internal object ReelsPlanSurvey {
   fun planLine(result: PlanSurveyResult): String {
     if (result.style == KhatmahScheduleStyle.SINGLE_DAILY) {
       val n = result.pagesPerDay
-      return if (result.pace == KhatmahPace.TARGET_DATE) "~$n pages a day, in one sitting"
-      else if (n == 1) "1 page a day, in one sitting" else "$n pages a day, in one sitting"
+      val base = if (result.pace == KhatmahPace.TARGET_DATE) "~$n pages a day"
+      else if (n == 1) "1 page a day" else "$n pages a day"
+      return base + " · " + readAfterLabel(result.anchor, result.customTimeMinutes)
     }
     return when (result.pace) {
       KhatmahPace.MONTHLY_30 -> "4 pages after each Salah"
@@ -190,6 +210,68 @@ internal object ReelsPlanSurvey {
       KhatmahPace.TARGET_DATE -> "~${result.pagesPerDay} pages a day, across the five Salah"
     }
   }
+
+  fun slotName(slot: PrayerSlot): String = when (slot) {
+    PrayerSlot.FAJR -> "Fajr"
+    PrayerSlot.DHUHR -> "Dhuhr"
+    PrayerSlot.ASR -> "Asr"
+    PrayerSlot.MAGHRIB -> "Maghrib"
+    PrayerSlot.ISHA -> "Isha"
+  }
+
+  fun readAfterLabel(anchor: PrayerSlot?, customTimeMinutes: Int?): String = when {
+    anchor != null -> "after ${slotName(anchor)}"
+    customTimeMinutes != null -> "at ${ReelsPrayerTimeCalculator.formatMinutes12h(customTimeMinutes)}"
+    else -> "in one sitting"
+  }
+
+  /**
+   * "How it adds up", step by step, in the spirit of the well-known message:
+   * 4 pages after each Salah × 5 = 20 pages = 1 Juz' a day = the whole Qur'an in a month.
+   */
+  fun breakdown(result: PlanSurveyResult): List<String> {
+    val perDay = result.pagesPerDay.coerceAtLeast(1)
+    val fiveSalah = result.style == KhatmahScheduleStyle.FIVE_SALAH
+    val lines = mutableListOf<String>()
+    val perSalah = result.pace.pagesPerSalah.takeIf { fiveSalah && result.pace != KhatmahPace.TARGET_DATE && it > 0 }
+    when {
+      perSalah != null -> {
+        lines += "${pages(perSalah)} after each Salah"
+        lines += "× 5 Salah = ${pages(perDay)} a day"
+      }
+      fiveSalah && result.pace == KhatmahPace.TWO_PAGES_DAILY -> lines += "1 page after Fajr + 1 after Dhuhr = 2 pages a day"
+      fiveSalah && result.pace == KhatmahPace.ONE_PAGE_DAILY -> lines += "1 page after Fajr = 1 page a day"
+      else -> lines += "${if (result.pace == KhatmahPace.TARGET_DATE) "~" else ""}${pages(perDay)} a day, in one sitting"
+    }
+    lines += when {
+      perDay == 20 -> "20 pages = 1 Juz’"
+      perDay > 20 -> "≈ ${"%.1f".format(perDay / 20.0).removeSuffix(".0")} Juz’ a day"
+      perDay == 10 -> "= half a Juz’ a day"
+      else -> "= 1 Juz’ every ${ceil(20.0 / perDay).toInt()} days"
+    }
+    val days = ceil(ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES / perDay.toDouble()).toInt()
+    lines += when {
+      result.pace == KhatmahPace.TARGET_DATE -> "= the whole Qur’an by ${finishLabel(result.targetEndDateKey)}"
+      days in 29..31 -> "30 days = the whole Qur’an"
+      days < 29 -> "$days days = the whole Qur’an"
+      days < 75 -> "$days days = the whole Qur’an · ${365 / days} Khatmahs a year"
+      days < 200 -> "~${(days / 30.4).roundToInt()} months = the whole Qur’an · ${365 / days} Khatmahs a year"
+      else -> "~${(days / 30.4).roundToInt()} months = the whole Qur’an"
+    }
+    val sittingPages = perSalah ?: if (fiveSalah && result.pace.isGentle) 1 else perDay
+    val minutes = ceil(sittingPages * result.minutesPerPage).toInt().coerceAtLeast(1)
+    lines += when {
+      fiveSalah && minutes <= 8 -> "Only ~$minutes min after each Salah"
+      fiveSalah -> "~$minutes min after each Salah"
+      else -> "~$minutes min a day"
+    }
+    return lines
+  }
+
+  private fun pages(n: Int) = if (n == 1) "1 page" else "$n pages"
+
+  /** The well-known way, offered gently when the suggestion is lighter: 4 pages after each Salah. */
+  fun popularWayMinutes(minutesPerPage: Double): Int = ceil(4 * minutesPerPage).toInt()
 
   fun finishLabel(dateKey: String): String {
     val (y, m, _) = ReelsHijriCalendar.parseDateKey(dateKey) ?: return ""
@@ -231,6 +313,7 @@ internal fun ReelsPlanSurveyFlow(
   var answers by remember { mutableStateOf(PlanSurveyAnswers()) }
   var ladderOverride by remember { mutableStateOf<Int?>(null) }
   var intention by rememberSaveable { mutableStateOf("") }
+  var showTimePicker by remember { mutableStateOf(false) }
   val gold = reelsGoldText(palette)
 
   Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -281,31 +364,40 @@ internal fun ReelsPlanSurveyFlow(
         SurveyOption(palette, "Once a day", answers.style == KhatmahScheduleStyle.SINGLE_DAILY) {
           answers = answers.copy(style = KhatmahScheduleStyle.SINGLE_DAILY)
         }
-        Text("Minutes a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          ReelsPlanSurvey.minuteChoices.forEach { m ->
-            val selected = answers.minutes == m
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = if (selected) palette.accentFill else palette.cardSurface,
-              border = BorderStroke(1.dp, if (selected) palette.activeBorder else palette.cardStroke),
-              modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { answers = answers.copy(minutes = m) }
-            ) {
-              Text(
-                text = if (m == 30) "30+" else "$m",
-                color = if (selected) palette.onAccentFill else palette.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(vertical = 12.dp)
-              )
+        if (answers.style == KhatmahScheduleStyle.SINGLE_DAILY) {
+          Text("Read after", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
+          // Fajr · Dhuhr · Asr / Maghrib · Isha · Set time
+          listOf(
+            listOf<PrayerSlot?>(PrayerSlot.FAJR, PrayerSlot.DHUHR, PrayerSlot.ASR),
+            listOf<PrayerSlot?>(PrayerSlot.MAGHRIB, PrayerSlot.ISHA, null)
+          ).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              row.forEach { slot ->
+                val selected = if (slot != null) answers.anchor == slot else answers.customTimeMinutes != null
+                val label = slot?.let { ReelsPlanSurvey.slotName(it) }
+                  ?: answers.customTimeMinutes?.let { ReelsPlanSurvey.readAfterLabel(null, it).removePrefix("at ") }
+                  ?: "Set time"
+                SurveyPill(palette, label, selected, Modifier.weight(1f)) {
+                  if (slot != null) {
+                    answers = answers.copy(anchor = slot, customTimeMinutes = null)
+                  } else {
+                    showTimePicker = true
+                  }
+                }
+              }
             }
           }
         }
-        val ready = answers.style != null && answers.minutes != null
+        Text("Minutes a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          ReelsPlanSurvey.minuteChoices.forEach { m ->
+            SurveyPill(palette, if (m == 30) "30+" else "$m", answers.minutes == m, Modifier.weight(1f)) {
+              answers = answers.copy(minutes = m)
+            }
+          }
+        }
+        val ready = answers.style != null && answers.minutes != null &&
+          (answers.style == KhatmahScheduleStyle.FIVE_SALAH || answers.readAfterChosen)
         SurveyPrimaryButton(palette, "See my plan", enabled = ready) {
           ladderOverride = null
           step = 4
@@ -335,6 +427,61 @@ internal fun ReelsPlanSurveyFlow(
               SurveyChip(palette, "A bit more", enabled = result.heavierIndex != null) {
                 result.heavierIndex?.let { ladderOverride = it }
               }
+            }
+          }
+        }
+        // How it adds up, step by step.
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = palette.cardSurface,
+          border = BorderStroke(0.8.dp, palette.cardStroke),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("HOW IT ADDS UP", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = gold)
+            val steps = ReelsPlanSurvey.breakdown(result)
+            steps.forEachIndexed { i, step ->
+              Text(
+                text = step,
+                fontSize = if (i == steps.lastIndex) 13.sp else 15.sp,
+                fontWeight = if (i == steps.lastIndex) FontWeight.Normal else FontWeight.SemiBold,
+                color = if (i == steps.lastIndex) palette.textSecondary else palette.textPrimary
+              )
+            }
+          }
+        }
+        // The well-known way, offered (never pushed) when the suggestion is lighter.
+        // Only for people already reading regularly: a gentle start stays gentle.
+        val isPopularWay = result.pace == KhatmahPace.MONTHLY_30 && result.style == KhatmahScheduleStyle.FIVE_SALAH
+        val readsRegularly = answers.habit == SurveyHabit.DAILY || answers.habit == SurveyHabit.FEW_A_WEEK
+        if (!isPopularWay && readsRegularly && answers.why != SurveyWhy.RECONNECT) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.Transparent,
+            border = BorderStroke(0.8.dp, gold.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text("The way many finish every month", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = gold)
+              Text(
+                "4 pages after each Salah × 5 = 20 pages = 1 Juz’ a day = the whole Qur’an in 30 days. " +
+                  "For you, ~${ReelsPlanSurvey.popularWayMinutes(result.minutesPerPage)} min after each Salah.",
+                fontSize = 12.5.sp,
+                color = palette.textSecondary
+              )
+              Text(
+                text = "Try it ›",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.emeraldAccent,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable {
+                    answers = answers.copy(style = KhatmahScheduleStyle.FIVE_SALAH)
+                    ladderOverride = ReelsPlanSurvey.ladder.lastIndex
+                  }
+                  .padding(vertical = 4.dp)
+              )
             }
           }
         }
@@ -380,6 +527,21 @@ internal fun ReelsPlanSurveyFlow(
             .padding(vertical = 8.dp)
         )
       }
+    }
+
+    if (showTimePicker) {
+      val initial = answers.customTimeMinutes ?: (20 * 60)
+      ReelsTimePickerDialog(
+        title = "Read at",
+        initialHour = initial / 60,
+        initialMinute = initial % 60,
+        palette = palette,
+        onDismiss = { showTimePicker = false },
+        onSet = { hour, minute ->
+          answers = answers.copy(anchor = null, customTimeMinutes = hour * 60 + minute)
+          showTimePicker = false
+        }
+      )
     }
 
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -434,6 +596,28 @@ private fun SurveyOption(palette: ReelsUiPalette, label: String, selected: Boole
       Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, modifier = Modifier.weight(1f))
       if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = palette.emeraldAccent, modifier = Modifier.size(18.dp))
     }
+  }
+}
+
+@Composable
+private fun SurveyPill(palette: ReelsUiPalette, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = if (selected) palette.accentFill else palette.cardSurface,
+    border = BorderStroke(1.dp, if (selected) palette.activeBorder else palette.cardStroke),
+    modifier = modifier
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Text(
+      text = label,
+      color = if (selected) palette.onAccentFill else palette.textPrimary,
+      fontSize = 14.sp,
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center,
+      maxLines = 1,
+      modifier = Modifier.padding(vertical = 11.dp)
+    )
   }
 }
 

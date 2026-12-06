@@ -692,6 +692,18 @@ fun KhatmahJournalEntryCard(
 
 private enum class KhatmahPageScreen { MAIN, CREATE_PLAN }
 
+/** "Once a day": the survey's Read After choice goes into the existing anchor / reminder time. */
+private fun applySurveyReadAfter(context: Context, result: PlanSurveyResult) {
+  if (result.style != KhatmahScheduleStyle.SINGLE_DAILY) return
+  val time = result.customTimeMinutes
+  if (result.anchor != null) {
+    ReelsKhatmahStore.updateDailyAnchor(context, result.anchor)
+  } else if (time != null) {
+    ReelsKhatmahStore.updateDailyAnchor(context, null)
+    ReelsKhatmahStore.updateDailyReminderTime(context, time / 60, time % 60)
+  }
+}
+
 private enum class KhatmahMainTab { TODAY, PLANS }
 
 @Composable
@@ -970,6 +982,7 @@ fun ReelsKhatmahSheet(
                   targetEndDateKey = result.targetEndDateKey
                 )
                 ReelsPlanIntention.set(context, created.planId, intention)
+                applySurveyReadAfter(context, result)
                 ReelsTodayWidget.offerAfterPlanCreated(context)
                 currentScreen = KhatmahPageScreen.MAIN
                 selectedTab = KhatmahMainTab.TODAY
@@ -977,6 +990,7 @@ fun ReelsKhatmahSheet(
               },
               onAdjust = { result, intention ->
                 if (result != null) {
+                  applySurveyReadAfter(context, result)
                   draftPace = result.pace
                   draftStyle = result.style
                   if (result.pace == KhatmahPace.TARGET_DATE) draftTargetEndDateKey = result.targetEndDateKey
