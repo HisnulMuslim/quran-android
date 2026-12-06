@@ -106,11 +106,13 @@ data class RecitationItem(
 }
 
 /** How a routine closes once its last step ends. */
-enum class RecitationCompletion {
+sealed class RecitationCompletion {
   /** The sleeping du'a (Before Sleep). */
-  SLEEP_DUA,
+  data object SleepDua : RecitationCompletion()
   /** "<Name> complete". */
-  PLAIN
+  data object Plain : RecitationCompletion()
+  /** "<Name> complete" with a closing line (a hadith and its source). */
+  data class Line(val text: String) : RecitationCompletion()
 }
 
 /** A routine as Video Mode plays it. */
@@ -173,7 +175,7 @@ object ReelsRecitationEngine {
 }
 
 /** Routine settings the reader can open from the step chip. */
-enum class RecitationSettings { BEFORE_SLEEP }
+enum class RecitationSettings { BEFORE_SLEEP, PROTECTION }
 
 /** The playlist Video Mode follows; ends when the user plays something else. */
 class RecitationSession(
@@ -289,7 +291,18 @@ internal fun RecitationCompletionCard(routine: RecitationRoutine, onDone: () -> 
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center
         )
-        if (routine.completion == RecitationCompletion.SLEEP_DUA) {
+        val completion = routine.completion
+        if (completion is RecitationCompletion.Line) {
+          Text(
+            text = completion.text,
+            color = Color.White.copy(alpha = 0.8f),
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 19.sp,
+            modifier = Modifier.padding(top = 12.dp)
+          )
+        }
+        if (completion == RecitationCompletion.SleepDua) {
           Spacer(Modifier.height(18.dp))
           Text(
             text = stringResource(R.string.reels_night_done_dua_arabic),

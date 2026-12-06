@@ -208,7 +208,7 @@ object ReelsNightRecitation {
       name = context.getString(R.string.reels_night_session_title),
       icon = BeforeSleepIcon,
       items = NightRecitationItem.entries.filter { it in selected }.map { it.toRecitationItem(context) },
-      completion = RecitationCompletion.SLEEP_DUA
+      completion = RecitationCompletion.SleepDua
     )
   }
 

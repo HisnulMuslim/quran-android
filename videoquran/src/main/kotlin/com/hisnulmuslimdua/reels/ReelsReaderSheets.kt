@@ -657,6 +657,7 @@ fun DisplaySettingsSheet(
   openedFromHome: Boolean = false,
   /** Opens the Before Sleep schedule & reminder sheet. */
   onOpenNightCustomize: () -> Unit = {},
+  onOpenProtectionCustomize: () -> Unit = {},
   /** Opens today's prayer times (with the reading after each Salah). */
   onOpenPrayerTimes: () -> Unit = {},
   onStyleChanged: () -> Unit,
@@ -1220,6 +1221,8 @@ fun DisplaySettingsSheet(
                 onOpenSchedule = onOpenNightCustomize
               )
 
+              ProtectionSettingsRow(palette = palette, onOpenSettings = onOpenProtectionCustomize)
+
               PrayerTimesSettingsRow(palette = palette, onClick = onOpenPrayerTimes)
 
               TodayWidgetSettingsRow(palette = palette)
@@ -1446,6 +1449,75 @@ private fun NightRecitationSettingsRow(
           enabled = next
           ReelsNightRecitation.setEnabled(context, next)
           onChanged()
+        },
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = palette.onAccentFill,
+          checkedTrackColor = palette.accentFill,
+          checkedBorderColor = palette.activeBorder,
+          uncheckedThumbColor = palette.textSecondary,
+          uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+          uncheckedBorderColor = palette.cardStroke
+        )
+      )
+    }
+  }
+}
+
+/** Morning & Evening card on/off, with a link to its recitations and reminder. */
+@Composable
+private fun ProtectionSettingsRow(palette: ReelsUiPalette, onOpenSettings: () -> Unit) {
+  val context = LocalContext.current
+  var enabled by remember { mutableStateOf(ReelsProtection.isEnabled(context)) }
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surfaceElevated,
+    border = BorderStroke(1.dp, if (enabled) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        ProtectionPeriod.MORNING.icon,
+        contentDescription = null,
+        tint = if (enabled) palette.iconNeutral else palette.textSecondary,
+        modifier = Modifier.size(20.dp)
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.reels_protection_settings_title),
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = stringResource(R.string.reels_protection_settings_subtitle),
+          fontSize = 11.5.sp,
+          lineHeight = 15.sp,
+          color = palette.textSecondary
+        )
+        if (enabled) {
+          Text(
+            text = stringResource(R.string.reels_protection_settings_link),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.emeraldAccent,
+            modifier = Modifier
+              .padding(top = 4.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .clickable(onClick = onOpenSettings)
+              .padding(vertical = 2.dp)
+          )
+        }
+      }
+      Switch(
+        checked = enabled,
+        onCheckedChange = { next ->
+          enabled = next
+          ReelsProtection.setEnabled(context, next)
         },
         colors = SwitchDefaults.colors(
           checkedThumbColor = palette.onAccentFill,

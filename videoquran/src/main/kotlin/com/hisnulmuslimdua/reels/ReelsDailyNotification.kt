@@ -377,6 +377,14 @@ class ReelsDailyNotificationReceiver : BroadcastReceiver() {
       ReelsFriday.onAlarm(appContext, action)
       return
     }
+    if (action == ReelsProtectionReminder.RECEIVER_ACTION) {
+      ReelsProtectionReminder.onAlarm(
+        appContext,
+        intent.getStringExtra(ReelsProtectionReminder.EXTRA_KEY),
+        ProtectionPeriod.fromKey(intent.getStringExtra(ReelsProtectionReminder.EXTRA_PERIOD))
+      )
+      return
+    }
     if (action == ReelsNightReminder.RECEIVER_ACTION) {
       ReelsNightReminder.onAlarm(appContext, intent.getStringExtra(ReelsNightReminder.EXTRA_NIGHT_KEY))
       return

@@ -587,7 +587,7 @@ private fun NightChip(
 }
 
 @Composable
-private fun NightSwitchRow(
+internal fun NightSwitchRow(
   title: String,
   subtitle: String,
   checked: Boolean,

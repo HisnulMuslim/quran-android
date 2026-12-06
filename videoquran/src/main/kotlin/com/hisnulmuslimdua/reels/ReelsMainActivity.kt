@@ -70,6 +70,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -501,6 +502,13 @@ private fun ReelsAppRoot(
     }
   }
 
+  var showProtectionSheet by remember { mutableStateOf(false) }
+  // Morning & Evening Protection: the period in progress, or the one asked for.
+  val startProtection: (ProtectionPeriod?) -> Unit = { period ->
+    selectedHomeTab = ReelsHomeTab.HOME
+    startRecitation(ReelsProtection.session(context, period))
+  }
+
   val startNightRecitation: () -> Unit = {
     val nightKey = ReelsNightRecitation.currentNightKey(context)
     startRecitation(
@@ -759,6 +767,9 @@ private fun ReelsAppRoot(
         selectedHomeTab = ReelsHomeTab.HOME
         startNightRecitation()
       }
+      ReelsProtectionReminder.ACTION_PROTECTION_RECITE -> {
+        startProtection(ProtectionPeriod.fromKey(req.tag))
+      }
       ReelsFriday.ACTION_FRIDAY_KAHF -> {
         startFridayKahf()
       }
@@ -855,7 +866,7 @@ private fun ReelsAppRoot(
         onClearPendingScroll = { pendingScrollTarget = null },
         isVideoMode = isReaderVideoMode,
         rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
-          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet ||
+          showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet ||
           showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
@@ -883,6 +894,7 @@ private fun ReelsAppRoot(
             onPrevious = { goToRecitationStep(recitationIndex - 1) },
             onOpenSettings = when (session?.settings) {
               RecitationSettings.BEFORE_SLEEP -> ({ showNightCustomizeSheet = true })
+              RecitationSettings.PROTECTION -> ({ showProtectionSheet = true })
               null -> null
             }
           )
@@ -1060,6 +1072,8 @@ private fun ReelsAppRoot(
                   nightRevision = nightRevision,
                   onStartNightRecitation = startNightRecitation,
                   onOpenNightCustomize = { showNightCustomizeSheet = true },
+                  onStartProtection = { startProtection(it) },
+                  onOpenProtectionCustomize = { showProtectionSheet = true },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
                     selectedHomeTab = ReelsHomeTab.HOME
@@ -1143,6 +1157,10 @@ private fun ReelsAppRoot(
           showDisplaySheet = false
           showNightCustomizeSheet = true
         },
+        onOpenProtectionCustomize = {
+          showDisplaySheet = false
+          showProtectionSheet = true
+        },
         onStyleChanged = {
           styleRevision++
         },
@@ -1207,6 +1225,10 @@ private fun ReelsAppRoot(
         surahName = surahName,
         onDismiss = { tagPickerFromHomeItem = null }
       )
+    }
+
+    if (showProtectionSheet) {
+      ProtectionCustomizeSheet(palette = palette, onDismiss = { showProtectionSheet = false })
     }
 
     if (showNightCustomizeSheet) {
@@ -1317,6 +1339,8 @@ private fun ReelsIndexShell(
   nightRevision: Int,
   onStartNightRecitation: () -> Unit,
   onOpenNightCustomize: () -> Unit,
+  onStartProtection: (ProtectionPeriod?) -> Unit = {},
+  onOpenProtectionCustomize: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -1723,6 +1747,8 @@ private fun ReelsIndexShell(
           nightRevision = nightRevision,
           onStartNightRecitation = onStartNightRecitation,
           onOpenNightCustomize = onOpenNightCustomize,
+          onStartProtection = onStartProtection,
+          onOpenProtectionCustomize = onOpenProtectionCustomize,
           onStartFridayKahf = onStartFridayKahf,
           onReadKahf = onReadKahf,
           onOpenSurah = onOpenSurah
@@ -2417,6 +2443,8 @@ private fun ReelsSurahsIndexContent(
   nightRevision: Int,
   onStartNightRecitation: () -> Unit,
   onOpenNightCustomize: () -> Unit,
+  onStartProtection: (ProtectionPeriod?) -> Unit = {},
+  onOpenProtectionCustomize: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -2480,6 +2508,25 @@ private fun ReelsSurahsIndexContent(
       delay(60_000L)
     }
   }
+  // Morning & Evening: Fajr–Dhuhr and Asr–Isha, re-evaluated every minute.
+  val protectionRevision by ReelsProtection.revision.collectAsState()
+  val protectionCardState by produceState<Pair<ProtectionWindow, Boolean>?>(initialValue = null, protectionRevision, dataRevision) {
+    while (true) {
+      value = withContext(Dispatchers.Default) {
+        ReelsProtection.visibleWindow(context)?.let { it to ReelsProtection.isCompleted(context, it.key) }
+      }
+      delay(60_000L)
+    }
+  }
+  val protectionItems = remember(protectionRevision) { ReelsProtection.getSelectedItems(context) }
+  val hideProtection: (ProtectionPeriod) -> Unit = { period ->
+    ReelsProtection.hideCurrent(context)
+    ReelsUndoBus.show(
+      text = context.getString(R.string.reels_protection_hidden_toast, context.getString(period.titleRes)),
+      actionLabel = context.getString(R.string.reels_undo)
+    ) { ReelsProtection.unhide(context) }
+  }
+
   val fridayToast: (String, (() -> Unit)?) -> Unit = { text, undo ->
     if (undo != null) {
       ReelsUndoBus.show(text = text, actionLabel = context.getString(R.string.reels_undo), onAction = undo)
@@ -2543,24 +2590,71 @@ private fun ReelsSurahsIndexContent(
         TodayHeaderLine(palette = palette, onClick = onOpenPrayerTimes)
       }
     }
-    // Before Sleep is time-bound, so while it is pending it comes first.
+    // Time-bound Sunnah recitations come first while pending: the one closing soonest as a card,
+    // any other as a line under it (iOS VQQuranHomeView.pendingSunnah).
     val pendingNight = nightCardState
-    if (cardsVisible && pendingNight != null && nightCardPending) {
-      item(key = "night_recitation_card") {
-        NightRecitationHomeCard(
-          selectedItems = nightSelectedItems,
-          isDoneTonight = false,
-          palette = palette,
-          onPlay = onStartNightRecitation,
-          onCustomize = onOpenNightCustomize,
-          onHideTonight = hideNightForTonight
-        )
-      }
-    }
     val friday = fridayCardState
-    if (cardsVisible && friday != null && !friday.second) {
-      item(key = "friday_kahf_card") {
-        FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
+    val protectionState = protectionCardState
+    val pendingSunnah = if (cardsVisible) {
+      ReelsSunnahOrder.pending(
+        context = context,
+        nightKey = pendingNight?.first?.takeIf { nightCardPending },
+        fridayKey = friday?.first?.takeIf { !friday.second },
+        protection = protectionState?.first?.takeIf { !protectionState.second }
+      )
+    } else {
+      emptyList()
+    }
+    pendingSunnah.forEachIndexed { index, card ->
+      item(key = "sunnah_${card.id}_${if (index == 0) "card" else "row"}") {
+        if (index == 0) {
+          when (card) {
+            is SunnahCard.Night -> NightRecitationHomeCard(
+              selectedItems = nightSelectedItems,
+              isDoneTonight = false,
+              palette = palette,
+              onPlay = onStartNightRecitation,
+              onCustomize = onOpenNightCustomize,
+              onHideTonight = hideNightForTonight
+            )
+            is SunnahCard.Friday -> FridayKahfHomeCard(
+              fridayKey = card.key, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast
+            )
+            is SunnahCard.Protection -> ProtectionHomeCard(
+              window = card.window,
+              isDone = false,
+              selectedItems = protectionItems,
+              palette = palette,
+              onRecite = { onStartProtection(card.window.period) },
+              onCustomize = onOpenProtectionCustomize,
+              onHide = { hideProtection(card.window.period) }
+            )
+          }
+        } else {
+          when (card) {
+            is SunnahCard.Night -> SunnahPendingRow(
+              icon = Icons.Filled.Bedtime,
+              title = stringResource(R.string.reels_night_card_label),
+              subtitle = stringResource(R.string.reels_sunnah_until_fajr),
+              palette = palette,
+              onRecite = onStartNightRecitation
+            )
+            is SunnahCard.Friday -> SunnahPendingRow(
+              icon = Icons.Filled.WbSunny,
+              title = stringResource(R.string.reels_sunnah_kahf),
+              subtitle = stringResource(R.string.reels_sunnah_until_maghrib_friday),
+              palette = palette,
+              onRecite = onStartFridayKahf
+            )
+            is SunnahCard.Protection -> SunnahPendingRow(
+              icon = card.window.period.icon,
+              title = stringResource(card.window.period.titleRes),
+              subtitle = stringResource(card.window.period.untilRes),
+              palette = palette,
+              onRecite = { onStartProtection(card.window.period) }
+            )
+          }
+        }
       }
     }
 
@@ -2643,6 +2737,19 @@ private fun ReelsSurahsIndexContent(
     if (cardsVisible && friday != null && friday.second) {
       item(key = "friday_kahf_done") {
         FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
+      }
+    }
+    if (cardsVisible && protectionState != null && protectionState.second) {
+      item(key = "protection_done") {
+        ProtectionHomeCard(
+          window = protectionState.first,
+          isDone = true,
+          selectedItems = protectionItems,
+          palette = palette,
+          onRecite = { onStartProtection(protectionState.first.period) },
+          onCustomize = onOpenProtectionCustomize,
+          onHide = {}
+        )
       }
     }
     // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
