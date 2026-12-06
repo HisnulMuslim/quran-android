@@ -119,7 +119,8 @@ object ReelsProtection {
   private fun changed(context: Context) {
     _revision.value++
     ReelsProtectionReminder.ensureScheduled(context)
-    ReelsRecitationsWidget.requestUpdate(context)
+    // Today widget (its Morning & Evening card) and, through it, the Recitations widget.
+    ReelsTodayWidget.requestUpdate(context)
   }
 
   fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)

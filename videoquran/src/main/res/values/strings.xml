@@ -68,6 +68,7 @@
   <string name="reels_delete_pack">Remove</string>
   <string name="reels_refresh_catalog">Refresh list</string>
   <string name="reels_continue_reading">Continue Reading</string>
+  <string name="reels_also_reading">Also reading</string>
   <string name="reels_resume_action">Resume</string>
   <string name="reels_create_reel_chip">Share as Video</string>
   <string name="reels_arabic_only_short">Arabic Only</string>
@@ -529,6 +530,7 @@
   <string name="reels_recitation_position">%1$d of %2$d</string>
   <string name="reels_recitation_round">Round %1$d of %2$d</string>
   <string name="reels_recitation_pause_blow">Blow into your hands and wipe over your body</string>
+  <string name="reels_recitation_pause_blow_water">Blow lightly into the water</string>
   <string name="reels_recitation_pause_breather">Take a breath</string>
   <string name="reels_recitation_pause_countdown">Round %1$d of %2$d starts in %3$d</string>
   <string name="reels_recitation_pause_continue">Continue</string>
@@ -538,10 +540,19 @@
   <string name="reels_recitations_label">Recitations</string>
   <string name="reels_recitations_protection_subtitle">%1$s · ~%2$d min</string>
   <string name="reels_recitations_ruqyah_subtitle">%1$s · ~%2$d min · blow &amp; wipe</string>
+  <string name="reels_recitations_ruqyah_subtitle_water">%1$s · ~%2$d min · over water</string>
   <string name="reels_recitations_play_cd">Play %1$s</string>
   <string name="reels_recitations_custom_subtitle">%1$s · ~%2$d min</string>
   <string name="reels_routine_new_row">New routine</string>
   <string name="reels_routine_new_row_subtitle">Copy a preset or pick your own surah ranges</string>
+  <string name="reels_recitations_all">All recitations</string>
+  <string name="reels_recitations_all_subtitle">Ruqyah, settings and new routines</string>
+  <string name="reels_recitations_all_subtitle_empty">Before Sleep, Morning &amp; Evening, Ruqyah or your own</string>
+  <string name="reels_recitations_on_today">On Today</string>
+  <string name="reels_recitations_sunnah_header">Sunnah recitations</string>
+  <string name="reels_recitations_sunnah_footer">Before Sleep and Morning &amp; Evening show on Today while they’re on. Tap one for what to recite, when, and its reminder.</string>
+  <string name="reels_recitations_mine_header">My routines</string>
+  <string name="reels_recitations_mine_footer">Your routines show on Today, ready to play.</string>
   <string name="reels_routine_new_title">New Routine</string>
   <string name="reels_routine_edit_title">Edit Routine</string>
   <string name="reels_routine_save">Save</string>
@@ -582,12 +593,25 @@
   <string name="reels_ruqyah_ref_musa">Often included in ruqyah · Musa and the magicians</string>
   <string name="reels_ruqyah_ref_jinn">Often included in ruqyah · the jinn who heard the Qur’an</string>
   <string name="reels_ruqyah_pause_blow">Blow &amp; wipe</string>
+  <string name="reels_ruqyah_pause_blow_water">Blow</string>
   <string name="reels_ruqyah_pause_breather">Pause</string>
   <string name="reels_ruqyah_pause_none">None</string>
   <string name="reels_ruqyah_summary_after">×%1$d · %2$s after each · ~%3$d min</string>
   <string name="reels_ruqyah_summary_straight">×%1$d · straight through · ~%3$d min</string>
   <string name="reels_ruqyah_recite_fmt">Recite · ~%1$d min</string>
   <string name="reels_ruqyah_intro">Recite over yourself or someone who is unwell. After each recitation, blow lightly into your hands and wipe over the body, as the Prophet ﷺ did with the Mu’awwidhat (Bukhari 5016).</string>
+  <string name="reels_ruqyah_intro_water">Recite over water for yourself or someone who is unwell. After each recitation, blow lightly into the water; it is then drunk or used to wash.</string>
+  <string name="reels_ruqyah_blow_over">Blow over</string>
+  <string name="reels_ruqyah_blow_over_self">Yourself</string>
+  <string name="reels_ruqyah_blow_over_water">Water</string>
+  <string name="reels_ruqyah_blow_time">Time to blow after each recitation</string>
+  <string name="reels_ruqyah_seconds_fmt">%1$d s</string>
+  <string name="reels_ruqyah_blow_note_self">Blow lightly (nafth: a light breath with a trace of moisture, not spitting) into your hands and wipe. Continue goes on sooner.</string>
+  <string name="reels_ruqyah_blow_note_water">Blow lightly (nafth: a light breath with a trace of moisture, not spitting) into the water. Many scholars allow reciting over water; it is a practice of the Salaf rather than a stated Sunnah of the Prophet ﷺ. Continue goes on sooner.</string>
+  <string name="reels_routine_show_in_card">Show in Recitations card</string>
+  <string name="reels_routine_show_in_card_desc">Keeps this routine in the Recitations card on Today. It is always in All recitations and the Recitations widget.</string>
+  <string name="reels_ruqyah_on_today">Show in Recitations card</string>
+  <string name="reels_ruqyah_on_today_subtitle">Keeps Ruqyah in the Recitations card on Today, for someone reciting it every day.</string>
   <string name="reels_ruqyah_yours">Your ruqyah · in this order (tap one to set it)</string>
   <string name="reels_ruqyah_times">How many times</string>
   <string name="reels_ruqyah_after_each">After each recitation</string>
@@ -622,7 +646,7 @@
   <string name="reels_protection_today_fmt">Morning: Fajr %1$s until Dhuhr %2$s · Evening: Asr %3$s until Isha %4$s</string>
   <string name="reels_protection_sheet_title">Morning &amp; Evening</string>
   <string name="reels_protection_sheet_show_card">Show Morning &amp; Evening card</string>
-  <string name="reels_protection_sheet_show_card_desc">One-tap recite-along on Today, from Fajr until Dhuhr and from Asr until Isha. %1$s. Prayer times follow the city in Reading Plan settings.</string>
+  <string name="reels_protection_sheet_show_card_desc">One-tap recite-along on Today from Fajr until Dhuhr and from Asr until Isha, and in the Recitations card. %1$s. Prayer times follow the city in Reading Plan settings.</string>
   <string name="reels_protection_sheet_reminder">Fajr &amp; Asr reminder</string>
   <string name="reels_protection_sheet_reminder_desc">A notification when each window opens. None for a morning or evening already recited or hidden.</string>
   <string name="reels_protection_reminder_denied">Allow notifications for Video Quran in Settings to get the Morning &amp; Evening reminder</string>
@@ -658,7 +682,7 @@
   <string name="reels_night_tonight_fmt">Tonight: %1$s until Fajr (%2$s)</string>
   <string name="reels_night_sheet_tonight_isha">%1$s. Isha follows the city in Reading Plan settings.</string>
   <string name="reels_night_sheet_show_card">Show Before Sleep card</string>
-  <string name="reels_night_sheet_show_card_desc">One-tap recite-along on Home, from the time below until Fajr.</string>
+  <string name="reels_night_sheet_show_card_desc">One-tap recite-along on Today from the time below until Fajr, and in the Recitations card.</string>
   <string name="reels_night_sheet_when">When to show</string>
   <string name="reels_night_mode_after_isha">After Isha</string>
   <string name="reels_night_mode_fixed">Set time</string>
@@ -698,9 +722,16 @@
 
   <!-- Today widget (Home Screen) -->
   <string name="reels_widget_today_name">Today</string>
-  <string name="reels_widget_today_desc">Next prayer with a countdown, and what to read now</string>
+  <string name="reels_widget_today_desc">Next prayer with a countdown, and what to read or recite now</string>
   <string name="reels_widget_label_plan">READING PLAN</string>
   <string name="reels_widget_label_night">BEFORE SLEEP</string>
+  <string name="reels_widget_label_morning">MORNING</string>
+  <string name="reels_widget_label_evening">EVENING</string>
+  <string name="reels_widget_short_kursi">Kursi</string>
+  <string name="reels_widget_short_quls">3 Quls</string>
+  <string name="reels_widget_minutes_fmt">~%1$d min</string>
+  <string name="reels_widget_short_morning">Morning Protection · Recite</string>
+  <string name="reels_widget_short_evening">Evening Protection · Recite</string>
   <string name="reels_widget_label_continue">CONTINUE</string>
   <string name="reels_widget_night_title">Recite before you sleep</string>
   <plurals name="reels_widget_night_detail">

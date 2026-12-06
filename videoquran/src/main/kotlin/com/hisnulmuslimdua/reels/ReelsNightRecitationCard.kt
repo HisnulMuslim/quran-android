@@ -291,10 +291,11 @@ private fun NightCardOptionsMenu(
 internal fun NightRecitationCustomizeSheet(
   palette: ReelsUiPalette,
   onChanged: () -> Unit,
-  onDismiss: () -> Unit
+  onDismiss: () -> Unit,
+  /** A full page (Recitations, Today) rather than a sheet (over Video Mode). */
+  asPage: Boolean = false
 ) {
   val context = LocalContext.current
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var enabled by remember { mutableStateOf(ReelsNightRecitation.isEnabled(context)) }
   var mode by remember { mutableStateOf(ReelsNightRecitation.getScheduleMode(context)) }
   var bufferMinutes by remember { mutableIntStateOf(ReelsNightRecitation.getBufferMinutes(context)) }
@@ -322,12 +323,7 @@ internal fun NightRecitationCustomizeSheet(
     }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.cardSurface,
-    contentColor = palette.textPrimary
-  ) {
+  RecitationSheetOrPage(asPage = asPage, palette = palette, onDismiss = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()

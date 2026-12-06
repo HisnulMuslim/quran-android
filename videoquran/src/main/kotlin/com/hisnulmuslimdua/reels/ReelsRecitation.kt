@@ -66,6 +66,9 @@ sealed class RecitationPause(val seconds: Int, @StringRes val noteRes: Int?) {
   /** Blow into the hands and wipe over the body (the Quls before sleep, ruqyah), with a countdown. */
   class Blow(seconds: Int = BLOW_SECONDS) : RecitationPause(seconds, R.string.reels_recitation_pause_blow)
 
+  /** Blow lightly (nafth) into water, for ruqyah recited over water. */
+  class BlowWater(seconds: Int) : RecitationPause(seconds, R.string.reels_recitation_pause_blow_water)
+
   /** A quiet breather with a countdown. */
   class Breather(seconds: Int) : RecitationPause(seconds, R.string.reels_recitation_pause_breather)
 

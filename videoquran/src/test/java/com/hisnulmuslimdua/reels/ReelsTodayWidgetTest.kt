@@ -28,6 +28,7 @@ class ReelsTodayWidgetTest {
     TimeZone.setDefault(riyadh)
     ReelsKhatmahStore.clearForTests(context)
     context.getSharedPreferences("reels_night_recitation_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    context.getSharedPreferences("reels_protection_prefs", Context.MODE_PRIVATE).edit().clear().commit()
     context.getSharedPreferences(ReelsPreferences.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
   }
 
@@ -122,5 +123,35 @@ class ReelsTodayWidgetTest {
         assertThat(view).isNotNull()
       }
     }
+  }
+
+  @Test
+  fun morningAndEvening_leadInTheirWindows_untilRecitedOrTurnedOff() {
+    val morning = ReelsTodayWidget.computeState(context, at(7)).focus
+    assertThat(morning).isEqualTo(TodayWidgetFocus.Protection(ProtectionPeriod.MORNING, "Kursi & 3 Quls", 4))
+    assertThat((ReelsTodayWidget.computeState(context, at(16)).focus as TodayWidgetFocus.Protection).period)
+      .isEqualTo(ProtectionPeriod.EVENING)
+    // Between Dhuhr and Asr: nothing to recite.
+    assertThat(ReelsTodayWidget.computeState(context, at(13)).focus).isEqualTo(TodayWidgetFocus.StartPlan)
+
+    ReelsProtection.markCompleted(context, "2026-12-05:morning")
+    assertThat(ReelsTodayWidget.computeState(context, at(7)).focus).isEqualTo(TodayWidgetFocus.StartPlan)
+    assertThat(ReelsTodayWidget.computeState(context, at(16)).focus).isInstanceOf(TodayWidgetFocus.Protection::class.java)
+
+    ReelsProtection.setEnabled(context, false)
+    assertThat(ReelsTodayWidget.computeState(context, at(16)).focus).isEqualTo(TodayWidgetFocus.StartPlan)
+  }
+
+  @Test
+  fun protectionCard_rendersInEverySize() {
+    val state = ReelsTodayWidget.computeState(context, at(7))
+    val parent = FrameLayout(context)
+    ReelsTodayWidget.Size.entries.forEach { ReelsTodayWidget.views(context, state, it).apply(context, parent) }
+    val medium = ReelsTodayWidget.views(context, state, ReelsTodayWidget.Size.MEDIUM).apply(context, parent)
+    fun text(id: Int) = medium.findViewById<android.widget.TextView>(id).text.toString()
+    assertThat(text(R.id.widget_focus_label)).isEqualTo("MORNING")
+    assertThat(text(R.id.widget_focus_title)).isEqualTo("Morning Protection")
+    assertThat(text(R.id.widget_focus_status)).isEqualTo("Until Dhuhr")
+    assertThat(text(R.id.widget_focus_action)).isEqualTo("Recite")
   }
 }

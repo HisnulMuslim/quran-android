@@ -52,7 +52,7 @@ object ReelsRecitationsWidget {
     val protection = ReelsProtection.getSelectedItems(context)
     val protectionMinutes = ReelsProtection.totalApproxMinutes(protection)
     val ruqyah = ReelsRuqyah.getEntries(context)
-    val ruqyahMinutes = ReelsRuqyah.totalMinutes(ruqyah)
+    val ruqyahMinutes = ReelsRuqyah.totalMinutes(context, ruqyah)
     return custom + listOf(
       RecitationsWidgetRow(
         ID_NIGHT, context.getString(R.string.reels_night_card_label), "${count(night.size)} · ~$nightMinutes min", nightMinutes

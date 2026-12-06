@@ -510,6 +510,8 @@ private fun ReelsAppRoot(
   }
   // My routines: the editor's routine id, NEW_ROUTINE for a new one, null when closed.
   var customRoutineSheet by remember { mutableStateOf<String?>(null) }
+  /** The Recitations page (every routine); routine settings open over it as pages. */
+  var showRecitationsScreen by remember { mutableStateOf(false) }
   val startCustomRoutine: (String) -> Unit = { id ->
     ReelsCustomRoutines.session(context, id)?.let {
       selectedHomeTab = ReelsHomeTab.HOME
@@ -519,6 +521,7 @@ private fun ReelsAppRoot(
   // Practice in Hifz mode: the reader on the range, with Learning & Hifz Repeat open on it.
   val practiceHifz: (ReelsHifzRequest.Range) -> Unit = { range ->
     customRoutineSheet = null
+    showRecitationsScreen = false
     endRecitation(false)
     app.reelsAudioPlayer.stop(notify = false)
     isReaderVideoMode = false
@@ -734,6 +737,7 @@ private fun ReelsAppRoot(
     showProtectionSheet = false
     showRuqyahSheet = false
     customRoutineSheet = null
+    showRecitationsScreen = false
     showSavedTagsScreen = false
     tagPickerFromHomeItem = null
     ReelsAnalytics.logNotificationOpened(context, req.action)
@@ -930,7 +934,7 @@ private fun ReelsAppRoot(
         isVideoMode = isReaderVideoMode,
         rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
           showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet || showRuqyahSheet || customRoutineSheet != null ||
-          showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
+          showRecitationsScreen || showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
             pendingAutoPlayVideoSura!!,
@@ -1143,6 +1147,7 @@ private fun ReelsAppRoot(
                   onOpenRuqyah = { showRuqyahSheet = true },
                   onStartCustomRoutine = startCustomRoutine,
                   onOpenCustomRoutine = { customRoutineSheet = it ?: NEW_ROUTINE },
+                  onOpenRecitations = { showRecitationsScreen = true },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
                     selectedHomeTab = ReelsHomeTab.HOME
@@ -1296,16 +1301,45 @@ private fun ReelsAppRoot(
       )
     }
 
+    // Recitations: every routine; its settings open over it as pages (as sheets over Video Mode).
+    if (showRecitationsScreen) {
+      RecitationsScreen(
+        palette = palette,
+        nightRevision = nightRevision,
+        onPlay = { entry ->
+          showRecitationsScreen = false
+          when (entry.settings) {
+            RecitationSettings.BEFORE_SLEEP -> startNightRecitation()
+            RecitationSettings.PROTECTION -> startProtection(null)
+            RecitationSettings.RUQYAH -> startRuqyah()
+            RecitationSettings.CUSTOM -> entry.customId?.let(startCustomRoutine)
+          }
+        },
+        onOpen = { entry ->
+          when (entry.settings) {
+            RecitationSettings.BEFORE_SLEEP -> showNightCustomizeSheet = true
+            RecitationSettings.PROTECTION -> showProtectionSheet = true
+            RecitationSettings.RUQYAH -> showRuqyahSheet = true
+            RecitationSettings.CUSTOM -> customRoutineSheet = entry.customId
+          }
+        },
+        onNewRoutine = { customRoutineSheet = NEW_ROUTINE },
+        onDismiss = { showRecitationsScreen = false }
+      )
+    }
+
     customRoutineSheet?.let { id ->
       CustomRoutineSheet(
         palette = palette,
         routineId = id.takeUnless { it == NEW_ROUTINE },
         onRecite = { routineId ->
           customRoutineSheet = null
+          showRecitationsScreen = false
           startCustomRoutine(routineId)
         },
         onPracticeHifz = practiceHifz,
-        onDismiss = { customRoutineSheet = null }
+        onDismiss = { customRoutineSheet = null },
+        asPage = !isReaderVideoMode
       )
     }
 
@@ -1314,21 +1348,24 @@ private fun ReelsAppRoot(
         palette = palette,
         onRecite = {
           showRuqyahSheet = false
+          showRecitationsScreen = false
           startRuqyah()
         },
-        onDismiss = { showRuqyahSheet = false }
+        onDismiss = { showRuqyahSheet = false },
+        asPage = !isReaderVideoMode
       )
     }
 
     if (showProtectionSheet) {
-      ProtectionCustomizeSheet(palette = palette, onDismiss = { showProtectionSheet = false })
+      ProtectionCustomizeSheet(palette = palette, onDismiss = { showProtectionSheet = false }, asPage = !isReaderVideoMode)
     }
 
     if (showNightCustomizeSheet) {
       NightRecitationCustomizeSheet(
         palette = palette,
         onChanged = { nightRevision++ },
-        onDismiss = { showNightCustomizeSheet = false }
+        onDismiss = { showNightCustomizeSheet = false },
+        asPage = !isReaderVideoMode
       )
     }
 
@@ -1438,6 +1475,7 @@ private fun ReelsIndexShell(
   onOpenRuqyah: () -> Unit = {},
   onStartCustomRoutine: (String) -> Unit = {},
   onOpenCustomRoutine: (String?) -> Unit = {},
+  onOpenRecitations: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -1850,6 +1888,7 @@ private fun ReelsIndexShell(
           onOpenRuqyah = onOpenRuqyah,
           onStartCustomRoutine = onStartCustomRoutine,
           onOpenCustomRoutine = onOpenCustomRoutine,
+          onOpenRecitations = onOpenRecitations,
           onStartFridayKahf = onStartFridayKahf,
           onReadKahf = onReadKahf,
           onOpenSurah = onOpenSurah
@@ -2550,6 +2589,7 @@ private fun ReelsSurahsIndexContent(
   onOpenRuqyah: () -> Unit = {},
   onStartCustomRoutine: (String) -> Unit = {},
   onOpenCustomRoutine: (String?) -> Unit = {},
+  onOpenRecitations: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -2774,22 +2814,23 @@ private fun ReelsSurahsIndexContent(
         )
       }
     }
-    // The Read card carries Continue Reading: always without a plan; with one, only for a page
-    // read outside it (Al-Kahf on Friday, say), since the plan card resumes the plan itself.
-    val continueInfo = if (khatmahSnapshot != null) {
+    // The Read card carries Continue Reading without a plan. With one, the plan card resumes the
+    // plan (reading it moves the plan's cursor, so the two stay together), and a page read outside
+    // it (Al-Kahf on Friday, say) is only a one-line "Also reading" row.
+    val continueInfo = if (khatmahSnapshot == null) lastReadInfo else null
+    val alsoReadingInfo = khatmahSnapshot?.let { snapshot ->
       lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
-        val plan = khatmahSnapshot.state
+        val plan = snapshot.state
         val lastPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(lastSurah.number, lastAyah)
         !plan.justCompletedKhatmah && kotlin.math.abs(lastPage - plan.currentPage) > 1
       }
-    } else {
-      lastReadInfo
     }
     if (cardsVisible) {
       item(key = "read_quran_card") {
         ReadQuranHomeCard(
           palette = palette,
           continueInfo = continueInfo,
+          alsoReadingInfo = alsoReadingInfo,
           onContinue = { (surah, ayah, _) -> onOpenSurah(surah, ayah) },
           onBrowse = onOpenQuranTab,
           onJump = onOpenJumpDialog
@@ -2828,20 +2869,46 @@ private fun ReelsSurahsIndexContent(
       item(key = "notification_ask_row") { NotificationAskHomeRow(palette = palette) }
     }
 
+    // The Daily Verse: new each day, so it leads the routines that can be played any time.
+    if (cardsVisible) {
+      item(key = "daily_verse_section") {
+        DailyVerseCard(
+          surahs = surahs,
+          catalog = catalog,
+          dailyVerseFeed = dailyVerseFeed,
+          dataRevision = dataRevision,
+          notifRevision = notifRevision,
+          arabicFont = arabicFont,
+          onDailyNotificationChanged = onDailyNotificationChanged,
+          onPlayInPreview = onPlayDailyVerseInPreview,
+          onOpenSurah = onOpenSurah
+        )
+      }
+    }
+
     // Every recitation routine, to play any time (Ruqyah lives only here).
     if (cardsVisible) {
       item(key = "recitations_card") {
         RecitationsHomeCard(
           palette = palette,
           nightRevision = nightRevision,
-          onPlayNight = onStartNightRecitation,
-          onOpenNight = onOpenNightCustomize,
-          onPlayProtection = { onStartProtection(null) },
-          onOpenProtection = onOpenProtectionCustomize,
-          onPlayRuqyah = onStartRuqyah,
-          onOpenRuqyah = onOpenRuqyah,
-          onPlayCustom = onStartCustomRoutine,
-          onOpenCustom = onOpenCustomRoutine
+          onPlay = { entry ->
+            when (entry.settings) {
+              RecitationSettings.BEFORE_SLEEP -> onStartNightRecitation()
+              RecitationSettings.PROTECTION -> onStartProtection(null)
+              RecitationSettings.RUQYAH -> onStartRuqyah()
+              RecitationSettings.CUSTOM -> entry.customId?.let(onStartCustomRoutine)
+            }
+          },
+          onOpen = { entry ->
+            when (entry.settings) {
+              RecitationSettings.BEFORE_SLEEP -> onOpenNightCustomize()
+              RecitationSettings.PROTECTION -> onOpenProtectionCustomize()
+              RecitationSettings.RUQYAH -> onOpenRuqyah()
+              RecitationSettings.CUSTOM -> onOpenCustomRoutine(entry.customId)
+            }
+          },
+          onOpenAll = onOpenRecitations
         )
       }
     }
@@ -2874,22 +2941,6 @@ private fun ReelsSurahsIndexContent(
           onRecite = { onStartProtection(protectionState.first.period) },
           onCustomize = onOpenProtectionCustomize,
           onHide = {}
-        )
-      }
-    }
-    // The Daily Verse steps aside while the Before Sleep card is waiting, and returns once it is done.
-    if (cardsVisible && !nightCardPending) {
-      item(key = "daily_verse_section") {
-        DailyVerseCard(
-          surahs = surahs,
-          catalog = catalog,
-          dailyVerseFeed = dailyVerseFeed,
-          dataRevision = dataRevision,
-          notifRevision = notifRevision,
-          arabicFont = arabicFont,
-          onDailyNotificationChanged = onDailyNotificationChanged,
-          onPlayInPreview = onPlayDailyVerseInPreview,
-          onOpenSurah = onOpenSurah
         )
       }
     }
@@ -5845,15 +5896,17 @@ private fun android.content.Context.findHostActivity(): Activity? {
   return null
 }
 
-/** "CONTINUE READING · Al-Kahf • 18:1 · Juz' 15", opening the reader where the user left off. */
 /**
- * Today tab: the way into the Qur'an. With a last-read spot it leads with Continue Reading;
- * Browse Surahs opens the Quran tab, Jump to Ayah the jump dialog.
+ * Today tab: the way into the Qur'an. Without a plan, a last-read spot leads as Continue Reading
+ * ([continueInfo]); with a plan, a page read outside it is one quiet "Also reading" row
+ * ([alsoReadingInfo]). Browse Surahs opens the Quran tab, Jump to Ayah the jump dialog.
+ * iOS: VQReadQuranCard.
  */
 @Composable
 private fun ReadQuranHomeCard(
   palette: ReelsUiPalette,
   continueInfo: Triple<ReelsSurahInfo, Int, Int>?,
+  alsoReadingInfo: Triple<ReelsSurahInfo, Int, Int>?,
   onContinue: (Triple<ReelsSurahInfo, Int, Int>) -> Unit,
   onBrowse: () -> Unit,
   onJump: () -> Unit
@@ -5964,6 +6017,42 @@ private fun ReadQuranHomeCard(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(stringResource(R.string.reels_read_quran_browse), true, Modifier.weight(1f), onBrowse)
             ActionButton(stringResource(R.string.reels_jump_title), false, Modifier, onJump)
+          }
+        }
+        if (alsoReadingInfo != null) {
+          val (surah, ayah, juz) = alsoReadingInfo
+          Spacer(modifier = Modifier.height(12.dp))
+          HorizontalDivider(color = palette.cardStroke, thickness = 0.75.dp)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable(onClickLabel = stringResource(R.string.reels_resume_action)) { onContinue(alsoReadingInfo) }
+              .padding(top = 10.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.reels_also_reading),
+              color = palette.textSecondary,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = "${surah.name} ${surah.number}:$ayah · ${stringResource(R.string.reels_juz_title, juz)}",
+              color = palette.textPrimary,
+              fontSize = 12.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f)
+            )
+            Text(
+              text = stringResource(R.string.reels_resume_action),
+              color = palette.goldAccent,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
           }
         }
       }

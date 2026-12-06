@@ -72,6 +72,43 @@ class ReelsCustomRoutinesTest {
   }
 
   @Test
+  fun overWater_roundTrips_blowsIntoWater_withItsTime_andOldRoutinesDefaultToHands() {
+    ReelsCustomRoutines.save(context, mulk().copy(overWater = true, blowSeconds = 20))
+    val saved = ReelsCustomRoutines.get(context, "r1")!!
+    assertThat(saved.overWater).isTrue()
+    assertThat(saved.blowSeconds).isEqualTo(20)
+    val pauses = ReelsCustomRoutines.session(context, "r1")!!.steps.drop(1).map { it.pauseAfter }
+    assertThat(pauses.all { it is RecitationPause.BlowWater && it.seconds == 20 }).isTrue()
+
+    // Saved before the water option: no overWater / blowSeconds keys.
+    val old = ReelsCustomRoutines.encode(listOf(mulk())).apply {
+      getJSONObject(0).remove("overWater")
+      getJSONObject(0).remove("blowSeconds")
+    }
+    val decoded = ReelsCustomRoutines.decode(old).single()
+    assertThat(decoded.overWater).isFalse()
+    assertThat(decoded.blowSeconds).isEqualTo(RecitationPause.BLOW_SECONDS)
+  }
+
+  @Test
+  fun showInCard_offForNew_roundTrips_andOldRoutinesStayInTheCard() {
+    assertThat(mulk().showInCard).isFalse()
+    ReelsCustomRoutines.save(context, mulk().copy(showInCard = true))
+    assertThat(ReelsCustomRoutines.get(context, "r1")!!.showInCard).isTrue()
+
+    val old = ReelsCustomRoutines.encode(listOf(mulk())).apply { getJSONObject(0).remove("showInCard") }
+    assertThat(ReelsCustomRoutines.decode(old).single().showInCard).isTrue()
+  }
+
+  @Test
+  fun blowSeconds_followsTheDefaultOnlyWhenUnchanged() {
+    assertThat(ReelsRuqyah.blowSeconds(8, switchingFrom = false, to = true)).isEqualTo(15)
+    assertThat(ReelsRuqyah.blowSeconds(15, switchingFrom = true, to = false)).isEqualTo(8)
+    assertThat(ReelsRuqyah.blowSeconds(30, switchingFrom = false, to = true)).isEqualTo(30)
+    assertThat(ReelsRuqyah.blowSeconds(8, switchingFrom = true, to = true)).isEqualTo(8)
+  }
+
+  @Test
   fun templateBeforeSleep_keepsQulsThreeTimesWithBlowing() {
     val items = RoutineTemplate.BEFORE_SLEEP.items(context)
     val quls = items.first { item -> item.segments.map { it.sura } == listOf(112, 113, 114) }

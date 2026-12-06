@@ -12,7 +12,8 @@ import org.json.JSONObject
 
 /*
  * Ruqyah (iOS VQRuqyah): an on-demand routine on the recitation engine. The user picks the ayat,
- * recites each an odd number of times, and chooses what follows each recitation: blow and wipe, a
+ * recites each an odd number of times, and chooses what follows each recitation: blow and wipe (or blow
+ * into water, see [ReelsRuqyah.overWater]), a
  * pause, or nothing. No Today window: it is played from the Recitations card.
  */
 
@@ -64,11 +65,17 @@ enum class RuqyahPause(val key: String, @StringRes val labelRes: Int) {
   NONE("none", R.string.reels_ruqyah_pause_none);
 
   val recitationPause: RecitationPause
-    get() = when (this) {
-      BLOW -> RecitationPause.Blow()
-      BREATHER -> RecitationPause.Breather(5)
-      NONE -> RecitationPause.None
-    }
+    get() = recitationPause(RecitationPause.BLOW_SECONDS, overWater = false)
+
+  fun recitationPause(blowSeconds: Int, overWater: Boolean): RecitationPause = when (this) {
+    BLOW -> if (overWater) RecitationPause.BlowWater(blowSeconds) else RecitationPause.Blow(blowSeconds)
+    BREATHER -> RecitationPause.Breather(5)
+    NONE -> RecitationPause.None
+  }
+
+  /** "Blow & wipe" over yourself; just "Blow" when the ruqyah is recited over water. */
+  @StringRes
+  fun labelRes(overWater: Boolean): Int = if (this == BLOW && overWater) R.string.reels_ruqyah_pause_blow_water else labelRes
 
   companion object {
     fun fromKey(key: String?): RuqyahPause = entries.firstOrNull { it.key == key } ?: BLOW
@@ -82,6 +89,14 @@ object ReelsRuqyah {
 
   private const val PREFS_NAME = "reels_ruqyah_prefs"
   private const val KEY_ENTRIES = "entries"
+  private const val KEY_ON_TODAY = "on_today"
+  private const val KEY_OVER_WATER = "over_water"
+  private const val KEY_BLOW_SECONDS = "blow_seconds"
+
+  /** Seconds to choose from for blowing after each recitation (Continue goes on sooner). */
+  val BLOW_SECONDS_OPTIONS = listOf(5, 8, 10, 15, 20, 30, 45, 60)
+  /** Blowing into water and stirring takes longer than into the hands. */
+  const val WATER_BLOW_SECONDS = 15
 
   private val _revision = MutableStateFlow(0)
   /** Bumped on every change, so the Recitations card refreshes. */
@@ -116,6 +131,48 @@ object ReelsRuqyah {
     ReelsRecitationsWidget.requestUpdate(context)
   }
 
+  private fun changed(context: Context) {
+    _revision.value++
+    ReelsRecitationsWidget.requestUpdate(context)
+  }
+
+  /** On the Today Recitations card (off by default: ruqyah has no time of day). */
+  fun showOnToday(context: Context): Boolean = prefs(context).getBoolean(KEY_ON_TODAY, false)
+
+  fun setShowOnToday(context: Context, show: Boolean) {
+    prefs(context).edit().putBoolean(KEY_ON_TODAY, show).apply()
+    changed(context)
+  }
+
+  /** Recited over water: "Blow" blows lightly into the water instead of into the hands to wipe. */
+  fun overWater(context: Context): Boolean = prefs(context).getBoolean(KEY_OVER_WATER, false)
+
+  fun setOverWater(context: Context, overWater: Boolean) {
+    val seconds = blowSeconds(blowSeconds(context), switchingFrom = overWater(context), to = overWater)
+    prefs(context).edit().putBoolean(KEY_OVER_WATER, overWater).putInt(KEY_BLOW_SECONDS, seconds).apply()
+    changed(context)
+  }
+
+  /** Follows the default for the new choice (8 s, or 15 over water) unless the user picked their own time. */
+  fun blowSeconds(current: Int, switchingFrom: Boolean, to: Boolean): Int {
+    if (switchingFrom == to) return current
+    val from = if (switchingFrom) WATER_BLOW_SECONDS else RecitationPause.BLOW_SECONDS
+    return if (current == from) (if (to) WATER_BLOW_SECONDS else RecitationPause.BLOW_SECONDS) else current
+  }
+
+  /** The countdown after each "Blow". */
+  fun blowSeconds(context: Context): Int =
+    prefs(context).getInt(KEY_BLOW_SECONDS, RecitationPause.BLOW_SECONDS).takeIf { it in BLOW_SECONDS_OPTIONS }
+      ?: RecitationPause.BLOW_SECONDS
+
+  fun setBlowSeconds(context: Context, seconds: Int) {
+    prefs(context).edit().putInt(KEY_BLOW_SECONDS, seconds).apply()
+    changed(context)
+  }
+
+  fun recitationPause(context: Context, pause: RuqyahPause): RecitationPause =
+    pause.recitationPause(blowSeconds(context), overWater(context))
+
   fun reset(context: Context) {
     prefs(context).edit().remove(KEY_ENTRIES).apply()
     _revision.value++
@@ -123,10 +180,10 @@ object ReelsRuqyah {
   }
 
   /** About 6 seconds an ayah (at least 25 a range, for long ayat like Al-Kursi), plus the pauses. */
-  fun minutes(entry: RuqyahEntry): Int =
-    ReelsRecitationEngine.estimateMinutes(entry.ayat.segments, entry.repeats, entry.pause.recitationPause.seconds)
+  fun minutes(context: Context, entry: RuqyahEntry): Int =
+    ReelsRecitationEngine.estimateMinutes(entry.ayat.segments, entry.repeats, recitationPause(context, entry.pause).seconds)
 
-  fun totalMinutes(entries: List<RuqyahEntry>): Int = entries.sumOf { minutes(it) }
+  fun totalMinutes(context: Context, entries: List<RuqyahEntry>): Int = entries.sumOf { minutes(context, it) }
 
   fun routine(context: Context, entries: List<RuqyahEntry> = getEntries(context)): RecitationRoutine = RecitationRoutine(
     name = context.getString(R.string.reels_ruqyah_title),
@@ -136,10 +193,10 @@ object ReelsRuqyah {
         key = entry.ayat.key,
         title = entry.ayat.title(context),
         reference = context.getString(entry.ayat.referenceRes),
-        approxMinutes = minutes(entry),
+        approxMinutes = minutes(context, entry),
         segments = entry.ayat.segments,
         repeats = entry.repeats,
-        pause = entry.pause.recitationPause,
+        pause = recitationPause(context, entry.pause),
         pauseAfterLast = true
       )
     },
