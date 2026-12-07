@@ -45,11 +45,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -254,11 +257,20 @@ private fun NightCardOptionsMenu(
   onHideTonight: () -> Unit
 ) {
   var expanded by remember { mutableStateOf(false) }
+  var pendingHide by remember { mutableStateOf(false) }
+  val latestOnHideTonight by rememberUpdatedState(onHideTonight)
+  LaunchedEffect(expanded, pendingHide) {
+    if (pendingHide && !expanded) {
+      withFrameNanos { }
+      pendingHide = false
+      latestOnHideTonight()
+    }
+  }
   Box {
     Box(
       modifier = Modifier
         .clip(RoundedCornerShape(8.dp))
-        .clickable { expanded = true }
+        .clickable { if (!pendingHide) expanded = true }
         .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
       Icon(
@@ -268,19 +280,21 @@ private fun NightCardOptionsMenu(
         modifier = Modifier.size(20.dp)
       )
     }
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-      containerColor = palette.surfaceElevated
-    ) {
-      DropdownMenuItem(
-        text = { Text(stringResource(R.string.reels_night_card_hide_tonight), color = palette.textPrimary) },
-        leadingIcon = { Icon(Icons.Filled.Bedtime, contentDescription = null, tint = palette.textSecondary) },
-        onClick = {
-          expanded = false
-          onHideTonight()
-        }
-      )
+    if (expanded) {
+      DropdownMenu(
+        expanded = true,
+        onDismissRequest = { expanded = false },
+        containerColor = palette.surfaceElevated
+      ) {
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.reels_night_card_hide_tonight), color = palette.textPrimary) },
+          leadingIcon = { Icon(Icons.Filled.Bedtime, contentDescription = null, tint = palette.textSecondary) },
+          onClick = {
+            pendingHide = true
+            expanded = false
+          }
+        )
+      }
     }
   }
 }

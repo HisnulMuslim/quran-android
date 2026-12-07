@@ -41,10 +41,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -230,11 +233,20 @@ internal fun ProtectionHomeCard(
 @Composable
 private fun ProtectionOptionsMenu(period: ProtectionPeriod, palette: ReelsUiPalette, onHide: () -> Unit) {
   var expanded by remember { mutableStateOf(false) }
+  var pendingHide by remember { mutableStateOf(false) }
+  val latestOnHide by rememberUpdatedState(onHide)
+  LaunchedEffect(expanded, pendingHide) {
+    if (pendingHide && !expanded) {
+      withFrameNanos { }
+      pendingHide = false
+      latestOnHide()
+    }
+  }
   Box {
     Box(
       modifier = Modifier
         .clip(RoundedCornerShape(8.dp))
-        .clickable { expanded = true }
+        .clickable { if (!pendingHide) expanded = true }
         .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
       Icon(
@@ -244,15 +256,17 @@ private fun ProtectionOptionsMenu(period: ProtectionPeriod, palette: ReelsUiPale
         modifier = Modifier.size(20.dp)
       )
     }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = palette.surfaceElevated) {
-      DropdownMenuItem(
-        text = { Text(stringResource(period.hideRes), color = palette.textPrimary) },
-        leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = palette.textSecondary) },
-        onClick = {
-          expanded = false
-          onHide()
-        }
-      )
+    if (expanded) {
+      DropdownMenu(expanded = true, onDismissRequest = { expanded = false }, containerColor = palette.surfaceElevated) {
+        DropdownMenuItem(
+          text = { Text(stringResource(period.hideRes), color = palette.textPrimary) },
+          leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = palette.textSecondary) },
+          onClick = {
+            pendingHide = true
+            expanded = false
+          }
+        )
+      }
     }
   }
 }

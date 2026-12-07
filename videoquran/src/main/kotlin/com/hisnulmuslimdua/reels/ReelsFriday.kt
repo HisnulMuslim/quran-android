@@ -34,11 +34,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -369,6 +372,16 @@ internal fun FridayKahfHomeCard(
   val partsDone = remember(revision, fridayKey) { ReelsFriday.partsDone(context, fridayKey) }
   val gold = reelsGoldText(palette)
   var menuOpen by remember { mutableStateOf(false) }
+  var pendingHide by remember { mutableStateOf(false) }
+  val latestOnToast by rememberUpdatedState(onToast)
+  LaunchedEffect(menuOpen, pendingHide) {
+    if (pendingHide && !menuOpen) {
+      withFrameNanos { }
+      pendingHide = false
+      ReelsFriday.hideThisFriday(context)
+      latestOnToast("Al-Kahf hidden this Friday") { ReelsFriday.unhide(context) }
+    }
+  }
 
   Box(
     modifier = Modifier
@@ -407,40 +420,41 @@ internal fun FridayKahfHomeCard(
             Spacer(Modifier.width(6.dp))
             Text("JUMU’AH", color = gold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             Box {
-              IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
+              IconButton(onClick = { if (!pendingHide) menuOpen = true }, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Filled.MoreHoriz, contentDescription = "Al-Kahf options", tint = palette.textSecondary)
               }
-              DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                  text = { Text(if (inParts) "Recite the Whole Surah at Once" else "Recite in 5 Parts Across the Day") },
-                  onClick = { menuOpen = false; ReelsFriday.setInParts(context, !inParts) }
-                )
-                val reminderOn = ReelsFriday.isReminderEnabled(context)
-                DropdownMenuItem(
-                  text = { Text(if (reminderOn) "Turn Off Friday Reminder" else "Remind Me Every Friday") },
-                  onClick = {
-                    menuOpen = false
-                    ReelsFriday.setReminderEnabled(context, !reminderOn)
-                    onToast(if (!reminderOn) "Friday reminder on · after Fajr" else "Friday reminder off", null)
-                  }
-                )
-                val duaOn = ReelsFriday.isDuaReminderEnabled(context)
-                DropdownMenuItem(
-                  text = { Text(if (duaOn) "Turn Off Du’a Hour Reminder" else "Remind Me of the Du’a Hour") },
-                  onClick = {
-                    menuOpen = false
-                    ReelsFriday.setDuaReminderEnabled(context, !duaOn)
-                    onToast(if (!duaOn) "Du’a hour reminder on · an hour before Maghrib" else "Du’a hour reminder off", null)
-                  }
-                )
-                DropdownMenuItem(
-                  text = { Text("Hide This Friday") },
-                  onClick = {
-                    menuOpen = false
-                    ReelsFriday.hideThisFriday(context)
-                    onToast("Al-Kahf hidden this Friday") { ReelsFriday.unhide(context) }
-                  }
-                )
+              if (menuOpen) {
+                DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }) {
+                  DropdownMenuItem(
+                    text = { Text(if (inParts) "Recite the Whole Surah at Once" else "Recite in 5 Parts Across the Day") },
+                    onClick = { menuOpen = false; ReelsFriday.setInParts(context, !inParts) }
+                  )
+                  val reminderOn = ReelsFriday.isReminderEnabled(context)
+                  DropdownMenuItem(
+                    text = { Text(if (reminderOn) "Turn Off Friday Reminder" else "Remind Me Every Friday") },
+                    onClick = {
+                      menuOpen = false
+                      ReelsFriday.setReminderEnabled(context, !reminderOn)
+                      onToast(if (!reminderOn) "Friday reminder on · after Fajr" else "Friday reminder off", null)
+                    }
+                  )
+                  val duaOn = ReelsFriday.isDuaReminderEnabled(context)
+                  DropdownMenuItem(
+                    text = { Text(if (duaOn) "Turn Off Du’a Hour Reminder" else "Remind Me of the Du’a Hour") },
+                    onClick = {
+                      menuOpen = false
+                      ReelsFriday.setDuaReminderEnabled(context, !duaOn)
+                      onToast(if (!duaOn) "Du’a hour reminder on · an hour before Maghrib" else "Du’a hour reminder off", null)
+                    }
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Hide This Friday") },
+                    onClick = {
+                      pendingHide = true
+                      menuOpen = false
+                    }
+                  )
+                }
               }
             }
           }
