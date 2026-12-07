@@ -791,4 +791,103 @@ class ReelsKhatmahPlanTest {
     assertThat(ReelsPlanSurvey.timeNote(planMinutes = 9, chosen = 10)).isNull()
     assertThat(ReelsPlanSurvey.timeNote(planMinutes = 15, chosen = 10)).isEqualTo("About 5 min more than the 10 min you planned.")
   }
+
+  @Test
+  fun earlierBlocksPrompt_resolvesOnlyWhenEarlierBlocksAreUnread_andRespectsResumePage() {
+    val cal = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 1, 14, 0, 0) }
+    ReelsKhatmahStore.startPlan(
+      context = context,
+      pace = KhatmahPace.MONTHLY_30,
+      scheduleStyle = KhatmahScheduleStyle.FIVE_SALAH,
+      startPage = 1,
+      now = cal
+    )
+    // Mark Fajr done (pages 1-4) and read partially through page 5 so Dhuhr resumes at page 6.
+    ReelsKhatmahStore.recordReaderPagePassed(context, completedPage = 5, now = cal)
+    val snapshot = ReelsKhatmahStore.buildSnapshot(context, { "Al-Baqarah" }, cal)
+    val fajr = snapshot.blocks[0]
+    val dhuhr = snapshot.blocks[1]
+    val asr = snapshot.blocks[2]
+    val maghrib = snapshot.blocks[3]
+
+    assertThat(fajr.isCompleted).isTrue()
+    assertThat(dhuhr.isCompleted).isFalse()
+    assertThat(dhuhr.resumePage).isEqualTo(6)
+
+    // Completed block (Fajr) and active unread block (Dhuhr) open directly without a sheet.
+    assertThat(KhatmahEarlierBlocksPrompt.resolve(fajr, snapshot.blocks)).isNull()
+    assertThat(KhatmahEarlierBlocksPrompt.resolve(dhuhr, snapshot.blocks)).isNull()
+
+    // Tapping Asr while Dhuhr is unread prompts for Dhuhr (pages 6-8).
+    val asrPrompt = KhatmahEarlierBlocksPrompt.resolve(asr, snapshot.blocks)
+    assertThat(asrPrompt).isNotNull()
+    assertThat(asrPrompt!!.earlierBlocks).containsExactly(dhuhr)
+    assertThat(asrPrompt.unreadStartPage).isEqualTo(6)
+    assertThat(asrPrompt.unreadEndPage).isEqualTo(8)
+
+    // Tapping Maghrib while Dhuhr & Asr are unread spans pages 6-12 across both blocks.
+    val maghribPrompt = KhatmahEarlierBlocksPrompt.resolve(maghrib, snapshot.blocks)
+    assertThat(maghribPrompt).isNotNull()
+    assertThat(maghribPrompt!!.earlierBlocks).containsExactly(dhuhr, asr).inOrder()
+    assertThat(maghribPrompt.unreadStartPage).isEqualTo(6)
+    assertThat(maghribPrompt.unreadEndPage).isEqualTo(12)
+  }
+
+  @Test
+  fun earlierBlocksPrompt_option2_marksEarlierBlocksDoneAndKeepsTargetUnread() {
+    val cal = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 1, 15, 0, 0) }
+    ReelsKhatmahStore.startPlan(
+      context = context,
+      pace = KhatmahPace.MONTHLY_30,
+      scheduleStyle = KhatmahScheduleStyle.FIVE_SALAH,
+      startPage = 1,
+      now = cal
+    )
+    ReelsKhatmahStore.recordReaderPagePassed(context, completedPage = 4, now = cal) // Fajr done
+    val before = ReelsKhatmahStore.buildSnapshot(context, { "Al-Baqarah" }, cal)
+    val asr = before.blocks[2]
+    val prompt = KhatmahEarlierBlocksPrompt.resolve(asr, before.blocks)!!
+
+    // Option 2 ("I already read Pages 5-8") marks Dhuhr done, leaving Asr (9-12) as nextPendingBlock.
+    ReelsKhatmahStore.markBlockDone(context, prompt.lastUnreadBlock, cal)
+    val after = ReelsKhatmahStore.buildSnapshot(context, { "Al-Baqarah" }, cal)
+    assertThat(after.blocks[1].isCompleted).isTrue()
+    assertThat(after.blocks[2].isCompleted).isFalse()
+    assertThat(after.state.currentPage).isEqualTo(9)
+    assertThat(after.nextPendingBlock?.prayerSlot).isEqualTo(PrayerSlot.ASR)
+  }
+
+  @Test
+  fun khatmahSwipeCompletionMessage_showsRolloverNextBlock_todayComplete_andKhatmahComplete() {
+    val todayKey = "2026-12-01"
+    val start = ReelsKhatmahPlanEngine.startPlan(
+      KhatmahPlanState(), KhatmahPace.MONTHLY_30, KhatmahScheduleStyle.FIVE_SALAH, 1, todayKey
+    )
+    val (afterFajr, _) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(start, 4, todayKey, 1000L)
+
+    // Mid-block swipe (page 5 -> 6): no block finished yet -> null.
+    val (afterPage5, _) = ReelsKhatmahPlanEngine.advanceSequentialPageTransition(afterFajr, 5, 6, todayKey, 2000L)
+    assertThat(khatmahSwipeCompletionMessage(context, afterFajr, afterPage5, false, todayKey)).isNull()
+
+    // Swiping past Dhuhr's last page (8 -> 9) encourages continuing into Asr (Pages 9-12).
+    val (afterPage7, _) = ReelsKhatmahPlanEngine.advanceSequentialPageTransition(afterPage5, 6, 8, todayKey, 3000L)
+    val (afterDhuhr, _) = ReelsKhatmahPlanEngine.advanceSequentialPageTransition(afterPage7, 8, 9, todayKey, 4000L)
+    val rolloverMsg = khatmahSwipeCompletionMessage(context, afterPage7, afterDhuhr, false, todayKey)
+    assertThat(rolloverMsg).isEqualTo("✓ Dhuhr done · Keep going for Asr (Pages 9–12)")
+
+    // Finishing the final block of the day (Isha: 20 -> 21) celebrates today's plan complete.
+    val (afterMaghrib, _) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(afterDhuhr, 16, todayKey, 5000L)
+    val (afterPage19, _) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(afterMaghrib, 19, todayKey, 6000L)
+    val (afterIsha, completedAll) = ReelsKhatmahPlanEngine.advanceSequentialPageTransition(afterPage19, 20, 21, todayKey, 7000L)
+    assertThat(completedAll).isFalse()
+    val todayDoneMsg = khatmahSwipeCompletionMessage(context, afterPage19, afterIsha, false, todayKey)
+    assertThat(todayDoneMsg).isEqualTo("✓ Isha done · Today's plan complete")
+
+    // Completing page 604 shows Khatmah completed.
+    val nearEnd = ReelsKhatmahPlanEngine.jumpCurrentPage(start, 600, "2026-12-30")
+    val (finished, completedKhatmah) = ReelsKhatmahPlanEngine.markPagesCompletedThrough(nearEnd, 604, "2026-12-30", 8000L)
+    assertThat(completedKhatmah).isTrue()
+    assertThat(khatmahSwipeCompletionMessage(context, nearEnd, finished, true, "2026-12-30"))
+      .isEqualTo("Khatmah completed")
+  }
 }

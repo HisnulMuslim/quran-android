@@ -54,9 +54,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -64,6 +66,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -128,28 +131,67 @@ internal fun khatmahMarkDoneWithUndo(context: Context, block: KhatmahBlock, atTo
   return completedAll
 }
 
+/** "Fajr", "Fajr and Maghrib", "Fajr, Dhuhr and Asr". */
+internal fun khatmahBlockNamesList(context: Context, blocks: List<KhatmahBlock>): String {
+  val list = blocks.map { khatmahBlockName(context, it) }
+  return if (list.size <= 1) {
+    list.firstOrNull().orEmpty()
+  } else {
+    context.getString(R.string.reels_khatmah_names_and, list.dropLast(1).joinToString(", "), list.last())
+  }
+}
+
 /**
  * Reader only: a forward swipe that finished a block (pages inside a block count silently). The app
- * counted it, so it gets the "… · Undo" bar.
+ * counted it, so it gets a gentle encouragement + Undo bar.
  */
+internal fun khatmahSwipeCompletionMessage(
+  context: Context,
+  before: KhatmahPlanState,
+  after: KhatmahPlanState,
+  completedAll: Boolean,
+  todayDateKey: String = ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance())
+): String? {
+  if (after == before) return null
+  if (completedAll) return context.getString(R.string.reels_khatmah_completed_toast)
+  val normalizedBefore = ReelsKhatmahPlanEngine.normalizeForDate(before, todayDateKey)
+  val finishedSlot = (after.completedBlockTimestamps.keys - normalizedBefore.completedBlockTimestamps.keys).maxOrNull()
+    ?: return null
+  val slotForIndex: (Int) -> PrayerSlot? = { idx ->
+    if (after.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) after.salahForBlock(idx) else null
+  }
+  val finishedName = khatmahSlotLabel(context, slotForIndex(finishedSlot))
+  val (effectiveDailyPages, _) = ReelsKhatmahPlanEngine.resolveDailyQuota(
+    dayStartPage = after.dayStartPage,
+    pace = after.pace,
+    referenceDateKey = after.activeDateKey.ifBlank { todayDateKey },
+    targetEndDateKey = after.targetEndDateKey
+  )
+  val ranges = ReelsKhatmahPlanEngine.computeDayPageRanges(
+    dayStartPage = after.dayStartPage,
+    pace = after.pace,
+    scheduleStyle = after.scheduleStyle,
+    effectiveDailyPagesOverride = if (after.pace == KhatmahPace.TARGET_DATE) effectiveDailyPages else null
+  )
+  return when {
+    after.dayCompletedAll -> context.getString(R.string.reels_khatmah_swipe_done_today_fmt, finishedName)
+    finishedSlot + 1 < ranges.size -> {
+      val (nextStart, nextEnd) = ranges[finishedSlot + 1]
+      val nextName = khatmahSlotLabel(context, slotForIndex(finishedSlot + 1))
+      val rangeLabel = khatmahPageRangeLabel(context, nextStart, nextEnd)
+      context.getString(R.string.reels_khatmah_swipe_done_next_fmt, finishedName, nextName, rangeLabel)
+    }
+    else -> context.getString(R.string.reels_khatmah_marked_read_fmt, finishedName)
+  }
+}
+
 internal fun khatmahOfferSwipeUndo(
   context: Context,
   before: KhatmahPlanState,
   after: KhatmahPlanState,
   completedAll: Boolean
 ) {
-  if (after == before) return
-  val todayKey = ReelsKhatmahPlanEngine.formatDateKey(Calendar.getInstance())
-  val normalizedBefore = ReelsKhatmahPlanEngine.normalizeForDate(before, todayKey)
-  val finishedSlot = (after.completedBlockTimestamps.keys - normalizedBefore.completedBlockTimestamps.keys).maxOrNull()
-  val text = when {
-    completedAll -> context.getString(R.string.reels_khatmah_completed_toast)
-    finishedSlot != null -> {
-      val slot = if (after.scheduleStyle == KhatmahScheduleStyle.FIVE_SALAH) after.salahForBlock(finishedSlot) else null
-      context.getString(R.string.reels_khatmah_marked_read_fmt, khatmahSlotLabel(context, slot))
-    }
-    else -> return
-  }
+  val text = khatmahSwipeCompletionMessage(context, before, after, completedAll) ?: return
   val appContext = context.applicationContext
   ReelsUndoBus.show(text, context.getString(R.string.reels_undo), atTop = true) {
     ReelsKhatmahStore.restoreState(appContext, before)
@@ -216,12 +258,194 @@ internal class KhatmahToggleRequest private constructor(
       return KhatmahToggleRequest(block, if (earlier.isEmpty()) Kind.MARK else Kind.MARK_WITH_EARLIER, earlier)
     }
 
-    private fun names(context: Context, blocks: List<KhatmahBlock>): String {
-      val list = blocks.map { khatmahBlockName(context, it) }
-      return if (list.size <= 1) {
-        list.firstOrNull().orEmpty()
-      } else {
-        context.getString(R.string.reels_khatmah_names_and, list.dropLast(1).joinToString(", "), list.last())
+    private fun names(context: Context, blocks: List<KhatmahBlock>): String =
+      khatmahBlockNamesList(context, blocks)
+  }
+}
+
+/**
+ * "I already read …" in the earlier-blocks sheet: ticks every unread block before the target in one
+ * step, so it offers Undo like the reader does ("Dhuhr and Asr marked as read · Undo").
+ */
+internal fun khatmahMarkEarlierDoneWithUndo(context: Context, prompt: KhatmahEarlierBlocksPrompt) {
+  val appContext = context.applicationContext
+  val before = ReelsKhatmahStore.getState(appContext)
+  val (next, _) = ReelsKhatmahStore.markBlockDone(appContext, prompt.lastUnreadBlock)
+  if (next == before) return
+  val text = context.getString(R.string.reels_khatmah_marked_read_fmt, khatmahBlockNamesList(context, prompt.earlierBlocks))
+  ReelsUndoBus.show(text, context.getString(R.string.reels_undo), atTop = true) {
+    ReelsKhatmahStore.restoreState(appContext, before)
+  }
+}
+
+internal data class KhatmahEarlierBlocksPrompt(
+  val targetBlock: KhatmahBlock,
+  val earlierBlocks: List<KhatmahBlock>
+) {
+  val firstUnreadBlock: KhatmahBlock get() = earlierBlocks.first()
+  val lastUnreadBlock: KhatmahBlock get() = earlierBlocks.last()
+  val unreadStartPage: Int get() = firstUnreadBlock.resumePage
+  val unreadEndPage: Int get() = lastUnreadBlock.endPage
+  val isSingleUnreadPage: Boolean get() = unreadStartPage == unreadEndPage
+
+  companion object {
+    fun resolve(targetBlock: KhatmahBlock, todayBlocks: List<KhatmahBlock>): KhatmahEarlierBlocksPrompt? {
+      if (targetBlock.isCompleted) return null
+      val earlier = todayBlocks.filter { it.slotIndex < targetBlock.slotIndex && !it.isCompleted }
+      if (earlier.isEmpty()) return null
+      return KhatmahEarlierBlocksPrompt(targetBlock, earlier)
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun KhatmahEarlierBlocksSheet(
+  prompt: KhatmahEarlierBlocksPrompt,
+  palette: ReelsUiPalette,
+  onStartFromFirstUnread: (KhatmahBlock) -> Unit,
+  onMarkEarlierAndReadTarget: (KhatmahEarlierBlocksPrompt) -> Unit,
+  onJustOpenTarget: (KhatmahBlock) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val unreadRangeLabel = khatmahPageRangeLabel(context, prompt.unreadStartPage, prompt.unreadEndPage)
+  val title = if (prompt.isSingleUnreadPage) {
+    stringResource(R.string.reels_khatmah_earlier_first_title_single, unreadRangeLabel)
+  } else {
+    stringResource(R.string.reels_khatmah_earlier_first_title, unreadRangeLabel)
+  }
+  val subtitle = stringResource(R.string.reels_khatmah_earlier_first_subtitle, prompt.unreadStartPage)
+  val firstBlockName = khatmahBlockName(context, prompt.firstUnreadBlock)
+  val targetBlockName = khatmahBlockName(context, prompt.targetBlock)
+  val startBody = if (prompt.earlierBlocks.size == 1 && prompt.targetBlock.slotIndex == prompt.lastUnreadBlock.slotIndex + 1) {
+    stringResource(R.string.reels_khatmah_earlier_start_body_single, firstBlockName, targetBlockName)
+  } else {
+    stringResource(R.string.reels_khatmah_earlier_start_body_multi, firstBlockName)
+  }
+  val earlierNames = khatmahBlockNamesList(context, prompt.earlierBlocks)
+  val targetRangeLabel = khatmahPageRangeLabel(context, prompt.targetBlock.startPage, prompt.targetBlock.endPage)
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = palette.cardSurface,
+    contentColor = palette.textPrimary
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 20.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = title,
+          color = palette.textPrimary,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold
+        )
+        Text(
+          text = subtitle,
+          color = palette.textSecondary,
+          fontSize = 13.sp,
+          lineHeight = 18.sp
+        )
+      }
+
+      Spacer(modifier = Modifier.height(2.dp))
+
+      // Option 1: Start from first unread page (primary)
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accentFill,
+        border = if (palette.isDark) BorderStroke(0.8.dp, palette.activeBorder) else null,
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(14.dp))
+          .clickable { onStartFromFirstUnread(prompt.firstUnreadBlock) }
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_earlier_start_title, prompt.unreadStartPage),
+            color = palette.onAccentFill,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold
+          )
+          Text(
+            text = startBody,
+            color = palette.onAccentFill.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+          )
+        }
+      }
+
+      // Option 2: Already read earlier pages (secondary)
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.surfaceElevated,
+        border = BorderStroke(0.8.dp, palette.cardStroke),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(14.dp))
+          .clickable { onMarkEarlierAndReadTarget(prompt) }
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_earlier_already_read_title, unreadRangeLabel),
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          Text(
+            text = stringResource(
+              R.string.reels_khatmah_earlier_already_read_body,
+              earlierNames,
+              targetBlockName,
+              targetRangeLabel
+            ),
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+          )
+        }
+      }
+
+      // Option 3: Just open target page without counting (quiet text action)
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(14.dp))
+          .clickable { onJustOpenTarget(prompt.targetBlock) }
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_khatmah_earlier_just_open_title, prompt.targetBlock.startPage),
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+          )
+          Text(
+            text = stringResource(R.string.reels_khatmah_earlier_just_open_body),
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+          )
+        }
       }
     }
   }
@@ -245,6 +469,7 @@ fun KhatmahHomeCard(
   val context = LocalContext.current
   val nextBlock = snapshot.nextPendingBlock ?: snapshot.blocks.lastOrNull()
   val readinessColor = if (palette.isDark) Color(0xFF4FB38E) else palette.emeraldAccent
+  var earlierBlocksPrompt by remember { mutableStateOf<KhatmahEarlierBlocksPrompt?>(null) }
 
   Box(
     modifier = Modifier
@@ -443,7 +668,17 @@ fun KhatmahHomeCard(
                     else -> palette.cardStroke
                   }
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(9.dp))
+                  .clickable {
+                    val prompt = KhatmahEarlierBlocksPrompt.resolve(block, snapshot.blocks)
+                    if (prompt != null) {
+                      earlierBlocksPrompt = prompt
+                    } else {
+                      onReadBlock(block)
+                    }
+                  }
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
@@ -571,6 +806,28 @@ fun KhatmahHomeCard(
         KhatmahMotivationLines(snapshot = snapshot, palette = palette)
       }
     }
+  }
+
+  val prompt = earlierBlocksPrompt
+  if (prompt != null) {
+    KhatmahEarlierBlocksSheet(
+      prompt = prompt,
+      palette = palette,
+      onStartFromFirstUnread = { first ->
+        earlierBlocksPrompt = null
+        onReadBlock(first)
+      },
+      onMarkEarlierAndReadTarget = { p ->
+        khatmahMarkEarlierDoneWithUndo(context, p)
+        earlierBlocksPrompt = null
+        onReadBlock(p.targetBlock)
+      },
+      onJustOpenTarget = { target ->
+        earlierBlocksPrompt = null
+        onReadBlock(target)
+      },
+      onDismiss = { earlierBlocksPrompt = null }
+    )
   }
 }
 
@@ -775,6 +1032,7 @@ fun ReelsKhatmahSheet(
   var editPlanName by remember(planState.planId, planState.planName) { mutableStateOf(planState.planName) }
   var showCityPicker by remember { mutableStateOf(false) }
   var pendingToggle by remember { mutableStateOf<KhatmahToggleRequest?>(null) }
+  var earlierBlocksPrompt by remember { mutableStateOf<KhatmahEarlierBlocksPrompt?>(null) }
   var showMethodPicker by remember { mutableStateOf(false) }
   var planPendingDelete by remember { mutableStateOf<SavedKhatmahPlan?>(null) }
 
@@ -1559,7 +1817,18 @@ fun ReelsKhatmahSheet(
                   if (isNext) 1.2.dp else 0.8.dp,
                   if (isNext) palette.activeBorder else palette.cardStroke
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable(enabled = !planState.isPaused) {
+                    val prompt = KhatmahEarlierBlocksPrompt.resolve(block, snapshot.blocks)
+                    if (prompt != null) {
+                      earlierBlocksPrompt = prompt
+                    } else {
+                      onDismiss()
+                      onOpenBlock(block, false)
+                    }
+                  }
               ) {
                 Row(
                   modifier = Modifier
@@ -1663,31 +1932,11 @@ fun ReelsKhatmahSheet(
                     }
                   }
 
-                  if (!block.isCompleted && !planState.isPaused) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                      Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = palette.surfaceElevated,
-                        border = BorderStroke(0.8.dp, palette.cardStroke),
-                        modifier = Modifier
-                          .clip(RoundedCornerShape(9.dp))
-                          .clickable {
-                            onDismiss()
-                            onOpenBlock(block, true)
-                          }
-                      ) {
-                        Box(
-                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                          contentAlignment = Alignment.Center
-                        ) {
-                          Icon(
-                            imageVector = Icons.Filled.Headphones,
-                            contentDescription = stringResource(R.string.reels_khatmah_listen_action),
-                            tint = palette.iconNeutral,
-                            modifier = Modifier.size(15.dp)
-                          )
-                        }
-                      }
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    if (isNext && !planState.isPaused) {
                       Surface(
                         shape = RoundedCornerShape(9.dp),
                         color = palette.accentFill,
@@ -1706,6 +1955,38 @@ fun ReelsKhatmahSheet(
                           modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                       }
+                    }
+                    Surface(
+                      shape = RoundedCornerShape(9.dp),
+                      color = palette.surfaceElevated,
+                      border = BorderStroke(0.8.dp, palette.cardStroke),
+                      modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable {
+                          onDismiss()
+                          onOpenBlock(block, true)
+                        }
+                    ) {
+                      Box(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = Icons.Filled.Headphones,
+                          contentDescription = stringResource(R.string.reels_khatmah_listen_action),
+                          tint = palette.iconNeutral,
+                          modifier = Modifier.size(15.dp)
+                        )
+                      }
+                    }
+                    // No Read button here: the chevron shows the card itself opens (or asks first).
+                    if (!isNext && !planState.isPaused) {
+                      Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textSecondary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(18.dp)
+                      )
                     }
                   }
                 }
@@ -2089,6 +2370,32 @@ fun ReelsKhatmahSheet(
           )
         }
       }
+    )
+  }
+
+  val prompt = earlierBlocksPrompt
+  if (prompt != null) {
+    KhatmahEarlierBlocksSheet(
+      prompt = prompt,
+      palette = palette,
+      onStartFromFirstUnread = { first ->
+        earlierBlocksPrompt = null
+        onDismiss()
+        onOpenBlock(first, false)
+      },
+      onMarkEarlierAndReadTarget = { p ->
+        khatmahMarkEarlierDoneWithUndo(context, p)
+        earlierBlocksPrompt = null
+        revision++
+        onDismiss()
+        onOpenBlock(p.targetBlock, false)
+      },
+      onJustOpenTarget = { target ->
+        earlierBlocksPrompt = null
+        onDismiss()
+        onOpenBlock(target, false)
+      },
+      onDismiss = { earlierBlocksPrompt = null }
     )
   }
 }

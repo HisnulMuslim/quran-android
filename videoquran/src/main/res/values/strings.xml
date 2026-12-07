@@ -719,6 +719,18 @@
   <string name="reels_khatmah_block_read_cd">%1$s, read. Tap to mark as unread</string>
   <string name="reels_khatmah_block_unread_cd">%1$s, not read. Tap to mark as read</string>
   <string name="reels_khatmah_reader_block_position_fmt">%1$s · page %2$d of %3$d</string>
+  <string name="reels_khatmah_earlier_first_title">%1$s come first</string>
+  <string name="reels_khatmah_earlier_first_title_single">%1$s comes first</string>
+  <string name="reels_khatmah_earlier_first_subtitle">Your plan counts pages in order, starting from Page %1$d.</string>
+  <string name="reels_khatmah_earlier_start_title">Start from Page %1$d</string>
+  <string name="reels_khatmah_earlier_start_body_single">Read %1$s first — %2$s follows right after.</string>
+  <string name="reels_khatmah_earlier_start_body_multi">Read %1$s first — later blocks follow right after.</string>
+  <string name="reels_khatmah_earlier_already_read_title">I already read %1$s</string>
+  <string name="reels_khatmah_earlier_already_read_body">Mark %1$s done and read %2$s (%3$s).</string>
+  <string name="reels_khatmah_earlier_just_open_title">Just open Page %1$d</string>
+  <string name="reels_khatmah_earlier_just_open_body">Won\u0027t count toward your plan progress.</string>
+  <string name="reels_khatmah_swipe_done_next_fmt">✓ %1$s done · Keep going for %2$s (%3$s)</string>
+  <string name="reels_khatmah_swipe_done_today_fmt">✓ %1$s done · Today\u0027s plan complete</string>
 
   <!-- Today widget (Home Screen) -->
   <string name="reels_widget_today_name">Today</string>

@@ -91,6 +91,7 @@ fun ReelsPrayerTimesSheet(
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   var showCityPicker by remember { mutableStateOf(false) }
   var showMethodPicker by remember { mutableStateOf(false) }
+  var earlierBlocksPrompt by remember { mutableStateOf<KhatmahEarlierBlocksPrompt?>(null) }
   // "Use my location": exact coordinates for wherever the user is (desert, on the road).
   var detecting by remember { mutableStateOf(false) }
   var fromDevice by remember { mutableStateOf(ReelsPrayerLocation.isFromDevice(context)) }
@@ -248,33 +249,45 @@ fun ReelsPrayerTimesSheet(
         modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
       )
 
-      // The block the Today card calls "Ready now": its Salah has passed and it is still unread, so it
-      // is marked here even when the highlighted row is already the next prayer.
-      val dueSlot = snapshot?.takeIf { it.isNextBlockReadyNow }?.nextPendingBlock?.slotIndex
+      // The block the Today card calls "Up next": the green book icon and active highlight sit
+      // strictly on the current unread block, never inside the next prayer's card.
+      val nextPendingSlot = snapshot?.nextPendingBlock?.slotIndex
+      val isNextReadyNow = snapshot?.isNextBlockReadyNow == true
+      val handleBlockTap: (KhatmahBlock) -> Unit = { block ->
+        val prompt = snapshot?.let { KhatmahEarlierBlocksPrompt.resolve(block, it.blocks) }
+        if (prompt != null) {
+          earlierBlocksPrompt = prompt
+        } else {
+          onOpenBlock(block)
+        }
+      }
       state.rows.forEach { row ->
         val block = if (showPlan) {
           snapshot?.blocks?.firstOrNull { it.prayerSlot != null && it.prayerSlot == row.kind.slot }
         } else null
+        val isActiveBlock = block != null && block.slotIndex == nextPendingSlot
         PrayerRow(
           row = row,
           palette = palette,
           block = block,
-          isDue = block != null && block.slotIndex == dueSlot,
-          onOpenBlock = onOpenBlock
+          isActiveBlock = isActiveBlock,
+          showReadyTag = isActiveBlock && isNextReadyNow,
+          onOpenBlock = handleBlockTap
         )
       }
       if (showPlan) {
         // A one-session plan (no Salah slots): its block under the list.
         snapshot?.blocks?.filter { it.prayerSlot == null }?.forEach { block ->
-          val due = block.slotIndex == dueSlot
+          val isActiveBlock = block.slotIndex == nextPendingSlot
           ReadingLine(
-            icon = if (due) Icons.AutoMirrored.Filled.MenuBook else null,
+            icon = if (isActiveBlock) Icons.AutoMirrored.Filled.MenuBook else null,
             text = blockLabel(context, block),
             completed = block.isCompleted,
             palette = palette,
             indent = false,
-            due = due,
-            onClick = { onOpenBlock(block) }
+            due = isActiveBlock,
+            dueTag = isActiveBlock && isNextReadyNow,
+            onClick = { handleBlockTap(block) }
           )
         }
         if (snapshot == null && !state.isTomorrow) {
@@ -409,6 +422,28 @@ fun ReelsPrayerTimesSheet(
       onDismiss = { showMethodPicker = false }
     )
   }
+
+  val prompt = earlierBlocksPrompt
+  if (prompt != null) {
+    KhatmahEarlierBlocksSheet(
+      prompt = prompt,
+      palette = palette,
+      onStartFromFirstUnread = { first ->
+        earlierBlocksPrompt = null
+        onOpenBlock(first)
+      },
+      onMarkEarlierAndReadTarget = { p ->
+        khatmahMarkEarlierDoneWithUndo(context, p)
+        earlierBlocksPrompt = null
+        onOpenBlock(p.targetBlock)
+      },
+      onJustOpenTarget = { target ->
+        earlierBlocksPrompt = null
+        onOpenBlock(target)
+      },
+      onDismiss = { earlierBlocksPrompt = null }
+    )
+  }
 }
 
 private object ReelsPrayerSheetPrefs {
@@ -429,7 +464,8 @@ private fun PrayerRow(
   row: PrayerTimesRow,
   palette: ReelsUiPalette,
   block: KhatmahBlock? = null,
-  isDue: Boolean = false,
+  isActiveBlock: Boolean = false,
+  showReadyTag: Boolean = false,
   onOpenBlock: (KhatmahBlock) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -449,6 +485,7 @@ private fun PrayerRow(
       .padding(top = if (isHighlighted) 8.dp else 6.dp)
       .clip(RoundedCornerShape(12.dp))
       .background(highlight?.copy(alpha = 0.14f) ?: Color.Transparent)
+      .then(if (block != null) Modifier.clickable { onOpenBlock(block) } else Modifier)
       .padding(horizontal = 12.dp, vertical = if (isHighlighted) 10.dp else 8.dp)
   ) {
     Row(
@@ -477,27 +514,16 @@ private fun PrayerRow(
         style = TextStyle(fontFeatureSettings = "tnum")
       )
     }
-    if (block != null && isHighlighted) {
-      ReadingLine(
-        icon = Icons.AutoMirrored.Filled.MenuBook,
-        text = blockLabel(context, block),
-        completed = block.isCompleted,
-        palette = palette,
-        indent = false,
-        inCard = true,
-        dueTag = isDue,
-        onClick = { onOpenBlock(block) }
-      )
-    }
   }
-  if (block != null && !isHighlighted) {
+  if (block != null) {
     ReadingLine(
-      icon = if (isDue) Icons.AutoMirrored.Filled.MenuBook else null,
+      icon = if (isActiveBlock) Icons.AutoMirrored.Filled.MenuBook else null,
       text = blockLabel(context, block),
       completed = block.isCompleted,
       palette = palette,
       indent = true,
-      due = isDue,
+      due = isActiveBlock,
+      dueTag = showReadyTag,
       onClick = { onOpenBlock(block) }
     )
   }

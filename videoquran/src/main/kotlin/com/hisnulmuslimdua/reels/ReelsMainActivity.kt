@@ -4668,11 +4668,11 @@ private fun MushafPageReaderScreen(
                 }
               }
             }
-            // Pages inside a block: a quiet position label, no button (forward swipes count them).
+            // Pages inside the active block: a quiet position label, no button (forward swipes count them).
             val positionBlock = if (showFinishKhatmahRow || isVideoMode || khatmahPlanState.isPaused) {
               null
             } else {
-              khatmahReaderSnapshot?.blocks?.firstOrNull { !it.isCompleted && it.containsPage(displayedPage) }
+              khatmahReaderSnapshot?.nextPendingBlock?.takeIf { it.containsPage(displayedPage) }
             }
             if (positionBlock != null) {
               Text(
