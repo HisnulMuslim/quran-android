@@ -784,6 +784,7 @@
   <string name="reels_hijri_adjust_earlier">One day earlier</string>
   <string name="reels_hijri_adjust_later">One day later</string>
   <string name="reels_prayer_sheet_title">Prayer Times</string>
+  <string name="reels_prayer_sheet_plan_toggle">Plan</string>
   <string name="reels_prayer_home_in_min">in %1$d min</string>
   <string name="reels_prayer_home_in_hm">in %1$dh %2$02dm</string>
   <string name="reels_prayer_location_use">Use my location</string>

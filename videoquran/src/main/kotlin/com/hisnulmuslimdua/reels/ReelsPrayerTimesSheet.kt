@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CheckCircle
@@ -39,6 +40,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,10 +56,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
@@ -81,6 +86,7 @@ fun ReelsPrayerTimesSheet(
   val palette = LocalReelsPalette.current
   val planState by ReelsKhatmahStore.observe(context).collectAsState()
   var hijriOffset by remember { mutableIntStateOf(ReelsHijriAdjustment.get(context)) }
+  var showPlan by remember { mutableStateOf(ReelsPrayerSheetPrefs.showPlan(context)) }
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
   var showCityPicker by remember { mutableStateOf(false) }
   var showMethodPicker by remember { mutableStateOf(false) }
@@ -162,8 +168,43 @@ fun ReelsPrayerTimesSheet(
           text = stringResource(R.string.reels_prayer_sheet_title),
           fontSize = 18.sp,
           fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
+          color = palette.textPrimary,
+          modifier = Modifier.weight(1f)
         )
+        Row(
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+              showPlan = !showPlan
+              ReelsPrayerSheetPrefs.setShowPlan(context, showPlan)
+            }
+            .padding(start = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = stringResource(R.string.reels_prayer_sheet_plan_toggle),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (showPlan) palette.mint() else palette.textSecondary
+          )
+          Switch(
+            checked = showPlan,
+            onCheckedChange = {
+              showPlan = it
+              ReelsPrayerSheetPrefs.setShowPlan(context, it)
+            },
+            modifier = Modifier.scale(0.8f),
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = palette.onAccentFill,
+              checkedTrackColor = palette.accentFill,
+              checkedBorderColor = palette.activeBorder,
+              uncheckedThumbColor = palette.textSecondary,
+              uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+              uncheckedBorderColor = palette.cardStroke
+            )
+          )
+        }
       }
     }
     Column(
@@ -206,64 +247,59 @@ fun ReelsPrayerTimesSheet(
         modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
       )
 
-      // After Isha the list shows tomorrow; tonight's Before Sleep still leads (also after midnight).
-      if ((state.isTomorrow || lastNightOpen) && nightOn) {
-        ReadingLine(
-          icon = Icons.Filled.Bedtime,
-          text = context.getString(if (nightDone) R.string.reels_prayer_sheet_night_done else R.string.reels_prayer_sheet_night_tonight),
-          action = if (nightDone) null else stringResource(R.string.reels_widget_action_recite),
+      state.rows.forEach { row ->
+        val block = if (showPlan) {
+          snapshot?.blocks?.firstOrNull { it.prayerSlot != null && it.prayerSlot == row.kind.slot }
+        } else null
+        PrayerRow(
+          row = row,
           palette = palette,
-          gold = true,
-          indent = false,
-          onAction = onReciteNight
+          block = block,
+          onOpenBlock = onOpenBlock
         )
       }
-
-      state.rows.forEach { row ->
-        PrayerRow(row = row, palette = palette)
-        val block = snapshot?.blocks?.firstOrNull { it.prayerSlot != null && it.prayerSlot == row.kind.slot }
-        if (block != null) {
+      if (showPlan) {
+        // A one-session plan (no Salah slots): its block under the list.
+        snapshot?.blocks?.filter { it.prayerSlot == null }?.forEach { block ->
           ReadingLine(
-            icon = if (block.isCompleted) Icons.Filled.CheckCircle else null,
+            icon = null,
             text = blockLabel(context, block),
-            action = if (block.isCompleted) null else stringResource(R.string.reels_widget_action_read),
+            completed = block.isCompleted,
             palette = palette,
-            onAction = { onOpenBlock(block) }
+            indent = false,
+            onClick = { onOpenBlock(block) }
           )
         }
-        if (row.kind == PrayerTimesRowKind.ISHA && nightOn && !state.isTomorrow) {
+        if (snapshot == null && !state.isTomorrow) {
+          ReadingLine(
+            icon = Icons.AutoMirrored.Filled.MenuBook,
+            text = context.getString(R.string.reels_widget_start_detail),
+            completed = false,
+            palette = palette,
+            indent = false,
+            onClick = onOpenPlan
+          )
+        }
+        // Before Sleep shown once at the bottom (no top/bottom duplicate).
+        if (nightOn) {
+          val showTonight = state.isTomorrow || lastNightOpen
+          val isDone = if (showTonight) nightDone else eveningDone
+          val nightText = when {
+            isDone -> context.getString(R.string.reels_prayer_sheet_night_done)
+            showTonight -> context.getString(R.string.reels_prayer_sheet_night_tonight)
+            else -> context.getString(R.string.reels_prayer_sheet_night_fmt, ReelsPrayerTimeCalculator.formatMinutes12h(nightOpensAt))
+          }
+          HorizontalDivider(modifier = Modifier.padding(top = 10.dp, bottom = 6.dp), color = palette.rowDivider.copy(alpha = 0.6f))
           ReadingLine(
             icon = Icons.Filled.Bedtime,
-            text = if (eveningDone) {
-              context.getString(R.string.reels_prayer_sheet_night_done)
-            } else {
-              context.getString(R.string.reels_prayer_sheet_night_fmt, ReelsPrayerTimeCalculator.formatMinutes12h(nightOpensAt))
-            },
-            action = if (eveningDone) null else stringResource(R.string.reels_widget_action_recite),
+            text = nightText,
+            completed = isDone,
             palette = palette,
             gold = true,
-            onAction = onReciteNight
+            indent = false,
+            onClick = onReciteNight
           )
         }
-      }
-      // A one-session plan (no Salah slots): its block under the list.
-      snapshot?.blocks?.filter { it.prayerSlot == null }?.forEach { block ->
-        ReadingLine(
-          icon = if (block.isCompleted) Icons.Filled.CheckCircle else null,
-          text = blockLabel(context, block),
-          action = if (block.isCompleted) null else stringResource(R.string.reels_widget_action_read),
-          palette = palette,
-          onAction = { onOpenBlock(block) }
-        )
-      }
-      if (snapshot == null && !state.isTomorrow) {
-        ReadingLine(
-          icon = null,
-          text = context.getString(R.string.reels_widget_start_detail),
-          action = stringResource(R.string.reels_widget_action_start),
-          palette = palette,
-          onAction = onOpenPlan
-        )
       }
 
       HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = palette.rowDivider)
@@ -368,8 +404,26 @@ fun ReelsPrayerTimesSheet(
   }
 }
 
+private object ReelsPrayerSheetPrefs {
+  private const val PREFS = "reels_prayer_sheet_prefs"
+  private const val KEY_SHOW_PLAN = "show_reading_plan"
+
+  fun showPlan(context: android.content.Context): Boolean =
+    context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_SHOW_PLAN, false)
+
+  fun setShowPlan(context: android.content.Context, show: Boolean) {
+    context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+      .edit().putBoolean(KEY_SHOW_PLAN, show).apply()
+  }
+}
+
 @Composable
-private fun PrayerRow(row: PrayerTimesRow, palette: ReelsUiPalette) {
+private fun PrayerRow(
+  row: PrayerTimesRow,
+  palette: ReelsUiPalette,
+  block: KhatmahBlock? = null,
+  onOpenBlock: (KhatmahBlock) -> Unit = {}
+) {
   val context = LocalContext.current
   val highlight = when (row.status) {
     PrayerRowStatus.NEXT -> palette.mint()
@@ -380,78 +434,126 @@ private fun PrayerRow(row: PrayerTimesRow, palette: ReelsUiPalette) {
     PrayerRowStatus.PAST -> palette.textSecondary.copy(alpha = 0.7f)
     else -> highlight ?: palette.textPrimary
   }
-  Row(
+  val isHighlighted = highlight != null
+  Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(top = 6.dp)
+      .padding(top = if (isHighlighted) 8.dp else 6.dp)
       .clip(RoundedCornerShape(12.dp))
       .background(highlight?.copy(alpha = 0.14f) ?: Color.Transparent)
-      .padding(horizontal = 12.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically
+      .padding(horizontal = 12.dp, vertical = if (isHighlighted) 10.dp else 8.dp)
   ) {
-    Text(
-      text = rowName(context, row.kind),
-      fontSize = 16.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = textColor,
-      modifier = Modifier.weight(1f)
-    )
-    val tag = when (row.status) {
-      PrayerRowStatus.NOW -> stringResource(R.string.reels_prayer_widget_now)
-      PrayerRowStatus.NEXT -> stringResource(R.string.reels_prayer_widget_next)
-      else -> null
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = rowName(context, row.kind),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = textColor,
+        modifier = Modifier.weight(1f)
+      )
+      val tag = when (row.status) {
+        PrayerRowStatus.NOW -> stringResource(R.string.reels_prayer_widget_now)
+        PrayerRowStatus.NEXT -> stringResource(R.string.reels_prayer_widget_next)
+        else -> null
+      }
+      if (tag != null) {
+        Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textColor, modifier = Modifier.padding(end = 10.dp))
+      }
+      Text(
+        text = DateFormat.getTimeFormat(context).format(Date(row.atMillis)),
+        fontSize = 16.sp,
+        color = textColor,
+        style = TextStyle(fontFeatureSettings = "tnum")
+      )
     }
-    if (tag != null) {
-      Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = textColor, modifier = Modifier.padding(end = 10.dp))
+    if (block != null && isHighlighted) {
+      ReadingLine(
+        icon = Icons.AutoMirrored.Filled.MenuBook,
+        text = blockLabel(context, block),
+        completed = block.isCompleted,
+        palette = palette,
+        indent = false,
+        inCard = true,
+        onClick = { onOpenBlock(block) }
+      )
     }
-    Text(
-      text = DateFormat.getTimeFormat(context).format(Date(row.atMillis)),
-      fontSize = 16.sp,
-      color = textColor
+  }
+  if (block != null && !isHighlighted) {
+    ReadingLine(
+      icon = null,
+      text = blockLabel(context, block),
+      completed = block.isCompleted,
+      palette = palette,
+      indent = true,
+      onClick = { onOpenBlock(block) }
     )
   }
 }
 
-/** The reading tied to a prayer: indented under it, with Read / Recite. */
+/** The reading tied to a prayer: quiet tappable row with a subtle chevron (or check when done). */
 @Composable
 private fun ReadingLine(
   icon: androidx.compose.ui.graphics.vector.ImageVector?,
   text: String,
-  action: String?,
+  completed: Boolean,
   palette: ReelsUiPalette,
   gold: Boolean = false,
   indent: Boolean = true,
-  onAction: () -> Unit
+  inCard: Boolean = false,
+  onClick: () -> Unit
 ) {
   val tint = if (gold) palette.gold() else palette.mint()
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(start = if (indent) 24.dp else 0.dp, top = 2.dp, bottom = if (indent) 0.dp else 6.dp, end = 4.dp),
+      .clip(RoundedCornerShape(8.dp))
+      .clickable(onClick = onClick)
+      .padding(
+        start = when {
+          inCard -> 0.dp
+          indent -> 24.dp
+          else -> 12.dp
+        },
+        end = if (inCard) 0.dp else 12.dp,
+        top = if (inCard) 8.dp else 4.dp,
+        bottom = if (inCard) 2.dp else 6.dp
+      ),
     verticalAlignment = Alignment.CenterVertically
   ) {
     if (icon != null) {
-      Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+      Icon(
+        icon,
+        contentDescription = null,
+        tint = if (completed || gold || inCard) tint else palette.textSecondary,
+        modifier = Modifier.size(14.dp)
+      )
       Spacer(Modifier.width(6.dp))
     }
-    Text(text, fontSize = 13.sp, color = palette.textSecondary, modifier = Modifier.weight(1f))
-    if (action != null) {
-      Surface(
-        shape = RoundedCornerShape(50),
-        color = tint.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
-        modifier = Modifier
-          .clip(RoundedCornerShape(50))
-          .clickable(onClick = onAction)
-      ) {
-        Text(
-          action,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold,
-          color = tint,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-        )
-      }
+    Text(
+      text = text,
+      fontSize = 13.sp,
+      color = if (completed) palette.textSecondary.copy(alpha = 0.65f) else palette.textSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f)
+    )
+    if (completed) {
+      Icon(
+        Icons.Filled.CheckCircle,
+        contentDescription = null,
+        tint = tint.copy(alpha = 0.85f),
+        modifier = Modifier.size(15.dp)
+      )
+    } else {
+      Icon(
+        Icons.Filled.ChevronRight,
+        contentDescription = null,
+        tint = palette.textSecondary.copy(alpha = 0.6f),
+        modifier = Modifier.size(16.dp)
+      )
     }
   }
 }
