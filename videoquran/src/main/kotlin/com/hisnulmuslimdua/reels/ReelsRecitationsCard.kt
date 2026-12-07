@@ -277,12 +277,11 @@ internal fun RuqyahSheet(palette: ReelsUiPalette, onRecite: () -> Unit, onDismis
                 verticalArrangement = Arrangement.spacedBy(8.dp)
               ) {
                 Text(stringResource(entry.ayat.referenceRes), fontSize = 11.sp, lineHeight = 14.sp, color = palette.textSecondary)
-                Text(stringResource(R.string.reels_ruqyah_times), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  RecitationItem.REPEAT_OPTIONS.forEach { times ->
-                    RuqyahChip("×$times", entry.repeats == times, palette) { update(entry) { it.copy(repeats = times) } }
-                  }
-                }
+                RecitationRepeatControl(
+                  repeats = entry.repeats,
+                  palette = palette,
+                  onChange = { times -> update(entry) { it.copy(repeats = times) } }
+                )
                 Text(stringResource(R.string.reels_ruqyah_after_each), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   RuqyahPause.entries.forEach { pause ->

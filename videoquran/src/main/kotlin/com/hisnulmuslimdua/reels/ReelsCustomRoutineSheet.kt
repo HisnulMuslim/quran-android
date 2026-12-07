@@ -213,12 +213,11 @@ internal fun CustomRoutineSheet(
                   modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                  SectionLabel(stringResource(R.string.reels_ruqyah_times), palette)
-                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecitationItem.REPEAT_OPTIONS.forEach { times ->
-                      RoutineChip("×$times", item.repeats == times, palette) { update(item) { it.copy(repeats = times) } }
-                    }
-                  }
+                  RecitationRepeatControl(
+                    repeats = item.repeats,
+                    palette = palette,
+                    onChange = { times -> update(item) { it.copy(repeats = times) } }
+                  )
                   SectionLabel(stringResource(R.string.reels_ruqyah_after_each), palette)
                   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RuqyahPause.entries.forEach { pause ->

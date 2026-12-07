@@ -97,8 +97,8 @@ class ReelsNightRecitationTest {
 
   @Test
   fun engine_repeatsAreOdd_andPauseOnlyBetweenRounds() {
-    assertThat(listOf(0, 1, 2, 3, 4, 7, 9).map { RecitationItem.oddRepeats(it) })
-      .containsExactly(1, 1, 3, 3, 5, 7, 7).inOrder()
+    assertThat(listOf(0, 1, 2, 3, 4, 7, 8, 9, 11, 1000).map { RecitationItem.oddRepeats(it) })
+      .containsExactly(1, 1, 3, 3, 5, 7, 9, 9, 11, RecitationItem.MAX_REPEATS).inOrder()
     val item = RecitationItem(
       key = "fatiha", title = "Al-Fatihah", approxMinutes = 1,
       segments = listOf(RecitationSegment(1, 1, 7)), repeats = 4, pause = RecitationPause.Breather(5)

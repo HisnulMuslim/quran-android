@@ -41,13 +41,13 @@ class ReelsRuqyahTest {
     ReelsRuqyah.setEntries(
       context,
       listOf(
-        RuqyahEntry(RuqyahAyat.QULS, 7, RuqyahPause.NONE),
+        RuqyahEntry(RuqyahAyat.QULS, 11, RuqyahPause.NONE),
         RuqyahEntry(RuqyahAyat.BAQARAH_102, 4, RuqyahPause.BREATHER)
       )
     )
     val entries = ReelsRuqyah.getEntries(context)
     assertThat(entries.map { it.ayat }).containsExactly(RuqyahAyat.QULS, RuqyahAyat.BAQARAH_102).inOrder()
-    assertThat(entries.map { it.repeats }).containsExactly(7, 5).inOrder() // 4 is stored as 5
+    assertThat(entries.map { it.repeats }).containsExactly(11, 5).inOrder() // 4 is stored as 5
     assertThat(entries.map { it.pause }).containsExactly(RuqyahPause.NONE, RuqyahPause.BREATHER).inOrder()
 
     ReelsRuqyah.setEntries(context, emptyList()) // never stored empty

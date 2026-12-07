@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,10 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -90,7 +95,7 @@ data class RecitationItem(
   /** Minutes for all rounds together. */
   val approxMinutes: Int,
   val segments: List<RecitationSegment>,
-  /** Odd counts (1, 3, 5, 7); anything else is played as [rounds]. */
+  /** Odd counts (1, 3, 5, 7, 9, …); anything else is played as [rounds]. */
   val repeats: Int = 1,
   /**
    * After each round but the last (the Quls before sleep), or after every round with [pauseAfterLast]
@@ -99,15 +104,16 @@ data class RecitationItem(
   val pause: RecitationPause = RecitationPause.None,
   val pauseAfterLast: Boolean = false
 ) {
-  /** How many times it is recited: [repeats] clamped to an odd 1…7. */
+  /** How many times it is recited: [repeats] rounded up to an odd count (1, 3, 5, 7, 9, …). */
   val rounds: Int get() = oddRepeats(repeats)
 
   companion object {
+    const val MAX_REPEATS = 999
     val REPEAT_OPTIONS = listOf(1, 3, 5, 7)
 
-    /** Clamps to 1…7 and rounds an even count up to the next odd one. */
+    /** Clamps to 1…[MAX_REPEATS] and rounds an even count up to the next odd one. */
     fun oddRepeats(count: Int): Int {
-      val clamped = count.coerceIn(1, 7)
+      val clamped = count.coerceIn(1, MAX_REPEATS)
       return if (clamped % 2 == 0) clamped + 1 else clamped
     }
   }
@@ -410,3 +416,73 @@ internal fun RecitationCompletionCard(routine: RecitationRoutine, onDone: () -> 
 
 /** The Before Sleep icon, shared by its routine and its cards. */
 internal val BeforeSleepIcon: ImageVector get() = Icons.Filled.Bedtime
+
+/** Odd (+2) repeat stepper with quick presets (`×1`, `×3`, `×5`, `×7`) and no cap at 7. */
+@Composable
+internal fun RecitationRepeatControl(
+  repeats: Int,
+  palette: ReelsUiPalette,
+  onChange: (Int) -> Unit
+) {
+  val current = RecitationItem.oddRepeats(repeats)
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        text = stringResource(R.string.reels_ruqyah_times),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textSecondary,
+        modifier = Modifier.weight(1f)
+      )
+      IconButton(
+        enabled = current > 1,
+        onClick = { onChange(RecitationItem.oddRepeats(current - 2)) }
+      ) {
+        Icon(
+          Icons.Filled.Remove,
+          contentDescription = null,
+          tint = if (current > 1) palette.iconNeutral else palette.iconNeutral.copy(alpha = 0.35f)
+        )
+      }
+      Text(
+        text = "×$current",
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.textPrimary,
+        modifier = Modifier.widthIn(min = 42.dp),
+        textAlign = TextAlign.Center
+      )
+      IconButton(
+        enabled = current < RecitationItem.MAX_REPEATS,
+        onClick = { onChange(RecitationItem.oddRepeats(current + 2)) }
+      ) {
+        Icon(
+          Icons.Filled.Add,
+          contentDescription = null,
+          tint = if (current < RecitationItem.MAX_REPEATS) palette.iconNeutral else palette.iconNeutral.copy(alpha = 0.35f)
+        )
+      }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      RecitationItem.REPEAT_OPTIONS.forEach { times ->
+        val selected = current == times
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = if (selected) palette.accentFill else palette.badgeBg,
+          border = BorderStroke(1.dp, if (selected) palette.activeBorder else palette.cardStroke),
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onChange(times) }
+        ) {
+          Text(
+            text = "×$times",
+            color = if (selected) palette.onAccentFill else palette.textPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+          )
+        }
+      }
+    }
+  }
+}
