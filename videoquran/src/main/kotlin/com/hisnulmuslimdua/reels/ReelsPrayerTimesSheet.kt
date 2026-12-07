@@ -10,6 +10,7 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -247,6 +248,9 @@ fun ReelsPrayerTimesSheet(
         modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
       )
 
+      // The block the Today card calls "Ready now": its Salah has passed and it is still unread, so it
+      // is marked here even when the highlighted row is already the next prayer.
+      val dueSlot = snapshot?.takeIf { it.isNextBlockReadyNow }?.nextPendingBlock?.slotIndex
       state.rows.forEach { row ->
         val block = if (showPlan) {
           snapshot?.blocks?.firstOrNull { it.prayerSlot != null && it.prayerSlot == row.kind.slot }
@@ -255,18 +259,21 @@ fun ReelsPrayerTimesSheet(
           row = row,
           palette = palette,
           block = block,
+          isDue = block != null && block.slotIndex == dueSlot,
           onOpenBlock = onOpenBlock
         )
       }
       if (showPlan) {
         // A one-session plan (no Salah slots): its block under the list.
         snapshot?.blocks?.filter { it.prayerSlot == null }?.forEach { block ->
+          val due = block.slotIndex == dueSlot
           ReadingLine(
-            icon = null,
+            icon = if (due) Icons.AutoMirrored.Filled.MenuBook else null,
             text = blockLabel(context, block),
             completed = block.isCompleted,
             palette = palette,
             indent = false,
+            due = due,
             onClick = { onOpenBlock(block) }
           )
         }
@@ -422,6 +429,7 @@ private fun PrayerRow(
   row: PrayerTimesRow,
   palette: ReelsUiPalette,
   block: KhatmahBlock? = null,
+  isDue: Boolean = false,
   onOpenBlock: (KhatmahBlock) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -477,17 +485,19 @@ private fun PrayerRow(
         palette = palette,
         indent = false,
         inCard = true,
+        dueTag = isDue,
         onClick = { onOpenBlock(block) }
       )
     }
   }
   if (block != null && !isHighlighted) {
     ReadingLine(
-      icon = null,
+      icon = if (isDue) Icons.AutoMirrored.Filled.MenuBook else null,
       text = blockLabel(context, block),
       completed = block.isCompleted,
       palette = palette,
       indent = true,
+      due = isDue,
       onClick = { onOpenBlock(block) }
     )
   }
@@ -503,13 +513,25 @@ private fun ReadingLine(
   gold: Boolean = false,
   indent: Boolean = true,
   inCard: Boolean = false,
+  /** The unread block whose Salah has passed: boxed with a "Ready now" tag. */
+  due: Boolean = false,
+  /** Only the "Ready now" tag (the line already sits inside a highlighted prayer card). */
+  dueTag: Boolean = due,
   onClick: () -> Unit
 ) {
   val tint = if (gold) palette.gold() else palette.mint()
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
+      .then(if (due) Modifier.padding(top = 2.dp, bottom = 4.dp) else Modifier)
+      .clip(RoundedCornerShape(if (due) 10.dp else 8.dp))
+      .then(
+        if (due) {
+          Modifier
+            .background(tint.copy(alpha = 0.10f))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+        } else Modifier
+      )
       .clickable(onClick = onClick)
       .padding(
         start = when {
@@ -518,8 +540,8 @@ private fun ReadingLine(
           else -> 12.dp
         },
         end = if (inCard) 0.dp else 12.dp,
-        top = if (inCard) 8.dp else 4.dp,
-        bottom = if (inCard) 2.dp else 6.dp
+        top = if (inCard) 8.dp else if (due) 8.dp else 4.dp,
+        bottom = if (inCard) 2.dp else if (due) 8.dp else 6.dp
       ),
     verticalAlignment = Alignment.CenterVertically
   ) {
@@ -527,7 +549,7 @@ private fun ReadingLine(
       Icon(
         icon,
         contentDescription = null,
-        tint = if (completed || gold || inCard) tint else palette.textSecondary,
+        tint = if (completed || gold || inCard || due) tint else palette.textSecondary,
         modifier = Modifier.size(14.dp)
       )
       Spacer(Modifier.width(6.dp))
@@ -535,11 +557,25 @@ private fun ReadingLine(
     Text(
       text = text,
       fontSize = 13.sp,
-      color = if (completed) palette.textSecondary.copy(alpha = 0.65f) else palette.textSecondary,
+      fontWeight = if (due) FontWeight.SemiBold else null,
+      color = when {
+        completed -> palette.textSecondary.copy(alpha = 0.65f)
+        due -> palette.textPrimary
+        else -> palette.textSecondary
+      },
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f)
     )
+    if (dueTag && !completed) {
+      Text(
+        text = stringResource(R.string.reels_khatmah_ready_now),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = tint,
+        modifier = Modifier.padding(start = 6.dp, end = 4.dp)
+      )
+    }
     if (completed) {
       Icon(
         Icons.Filled.CheckCircle,
