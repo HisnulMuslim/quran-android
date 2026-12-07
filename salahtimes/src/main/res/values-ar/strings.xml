@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">مواقيت الصلاة</string>
+
+  <!-- Navigation Tabs -->
+  <string name="tab_prayer_times">أوقات الصلاة</string>
+  <string name="tab_calendar">التقويم</string>
+  <string name="tab_qibla">اتجاه القبلة</string>
+  <string name="tab_location">الموقع المحدد</string>
+
+  <!-- Prayer Names -->
+  <string name="prayer_fajr">الفجر</string>
+  <string name="prayer_sunrise">الشروق</string>
+  <string name="prayer_dhuhr">الظهر</string>
+  <string name="prayer_asr">العصر</string>
+  <string name="prayer_maghrib">المغرب</string>
+  <string name="prayer_isha">العشاء</string>
+
+  <!-- Prayer Times Screen -->
+  <string name="next_prayer_at">%1$s الساعة %2$s</string>
+  <string name="countdown_hours_minutes">%1$dس %2$02dد</string>
+  <string name="countdown_minutes_only">%1$dد</string>
+  <string name="countdown_now">الآن</string>
+  <string name="cd_settings">الإعدادات</string>
+  <string name="cd_previous_month">الشهر السابق</string>
+  <string name="cd_next_month">الشهر التالي</string>
+
+  <!-- Calendar Screen -->
+  <string name="weekday_sun">الأحد</string>
+  <string name="weekday_mon">الإثنين</string>
+  <string name="weekday_tue">الثلاثاء</string>
+  <string name="weekday_wed">الأربعاء</string>
+  <string name="weekday_thu">الخميس</string>
+  <string name="weekday_fri">الجمعة</string>
+  <string name="weekday_sat">السبت</string>
+  <string name="calendar_today">اليوم</string>
+  <string name="calendar_prayers_for_date">أوقات الصلاة ليوم %1$s</string>
+
+  <!-- Qibla Screen -->
+  <string name="qibla_enable_rotation">تفعيل التدوير</string>
+  <string name="qibla_compass_warning">قد لا تكون بوصلة الجهاز دقيقة!</string>
+  <string name="qibla_no_sensor">مستشعر البوصلة غير متوفر. يتم عرض زاوية القبلة الثابتة.</string>
+  <string name="qibla_aligned">باتجاه القبلة</string>
+  <string name="qibla_bearing_from_north">القبلة: %1$d° من الشمال</string>
+  <string name="compass_n">ش</string>
+  <string name="compass_e">شر</string>
+  <string name="compass_s">ج</string>
+  <string name="compass_w">غ</string>
+
+  <!-- Location Screen -->
+  <string name="location_current_card_label">الموقع المحدد</string>
+  <string name="location_auto_update">تحديث موقعك الحالي دائماً</string>
+  <string name="location_use_gps">استخدام موقعي الحالي</string>
+  <string name="location_detecting">جارٍ تحديد الموقع…</string>
+  <string name="location_search_hint">أدخل اسم المدينة</string>
+  <string name="location_search_online">بحث عن \"%1$s\"</string>
+  <string name="location_no_results">لم يتم العثور على مدن مطابقة</string>
+  <string name="location_updated">تم تحديث الموقع: %1$s</string>
+  <string name="location_failed">تعذر تحديد الموقع. يرجى اختيار مدينة.</string>
+  <string name="location_permission_denied">تم رفض إذن الموقع</string>
+  <string name="location_gps_badge">GPS</string>
+
+  <!-- Settings Screen -->
+  <string name="settings_title">الإعدادات</string>
+  <string name="settings_section_language">اللغة - Language</string>
+  <string name="settings_display_language">لغة العرض - Display Language</string>
+  <string name="language_system">النظام الافتراضي</string>
+  <string name="language_english">English</string>
+  <string name="language_arabic">العربية</string>
+
+  <string name="settings_section_prayer">إعدادات أوقات الصلاة</string>
+  <string name="settings_calc_method">طريقة حساب الأوقات</string>
+  <string name="settings_asr_method">مذهب العصر</string>
+  <string name="asr_shafi">الشافعي والمالكي والحنبلي</string>
+  <string name="asr_hanafi">الحنفي</string>
+  <string name="settings_hijri_offset">تعديل التاريخ الهجري</string>
+  <string name="hijri_offset_none">0 أيام (افتراضي)</string>
+  <string name="hijri_offset_days">%1$+d يوم</string>
+
+  <string name="settings_section_notifications">التنبيهات</string>
+  <string name="settings_notifications_title">التنبيهات</string>
+  <string name="settings_notifications_desc">السماح لتطبيق مواقيت الصلاة بإرسال التنبيهات</string>
+  <string name="settings_exact_alarm_title">دقة وقت التنبيه</string>
+  <string name="settings_exact_alarm_granted">مفعّل (دقيق بالدقيقة)</string>
+  <string name="settings_exact_alarm_needed">اضغط للسماح بالتنبيهات الدقيقة</string>
+  <string name="cd_toggle_prayer_alert">تبديل تنبيه صلاة %1$s</string>
+  <string name="settings_iqama_title">تنبيهات الإقامة</string>
+  <string name="settings_iqama_enabled">مفعّلة</string>
+  <string name="settings_iqama_disabled">معطّلة</string>
+  <string name="settings_iqama_minutes_after">بعد الأذان بـ %1$d دقيقة</string>
+  <string name="settings_ringtone_title">نغمة التنبيه</string>
+  <string name="settings_ringtone_default">نغمة التنبيه الافتراضية</string>
+  <string name="settings_ringtone_silent">صامت</string>
+  <string name="settings_vibrate_title">الاهتزاز</string>
+
+  <string name="settings_section_appearance">المظهر</string>
+  <string name="settings_theme_title">السمة</string>
+  <string name="theme_system">النظام</string>
+  <string name="theme_dark">داكن</string>
+  <string name="theme_light">فاتح</string>
+
+  <string name="settings_section_about">حول التطبيق</string>
+  <string name="settings_about_title">مواقيت الصلاة</string>
+  <string name="settings_about_subtitle">أوقات صلاة بسيطة وبدون تشويش · v%1$s</string>
+
+  <string name="action_done">تم</string>
+  <string name="action_cancel">إلغاء</string>
+
+  <!-- Notifications -->
+  <string name="notif_channel_prayer_name">أوقات الصلاة</string>
+  <string name="notif_channel_prayer_desc">تنبيهات عند دخول وقت كل صلاة</string>
+  <string name="notif_channel_iqama_name">تنبيهات الإقامة</string>
+  <string name="notif_channel_iqama_desc">تنبيهات عند حلول وقت الإقامة</string>
+  <string name="notif_prayer_title">حان وقت صلاة %1$s</string>
+  <string name="notif_prayer_body">دخل وقت صلاة %1$s (%2$s)</string>
+  <string name="notif_iqama_title">إقامة صلاة %1$s</string>
+  <string name="notif_iqama_body">حان وقت إقامة صلاة %1$s (%2$s)</string>
+</resources>

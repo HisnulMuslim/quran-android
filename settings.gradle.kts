@@ -61,6 +61,7 @@ include(":pages:tajweed")
 include(":pages:madani_1439")
 include(":autoquran")
 include(":videoquran")
+include(":salahtimes")
 
 if (File(rootDir, "extras/settings-extra.gradle").exists()) {
   apply(File(rootDir, "extras/settings-extra.gradle"))
