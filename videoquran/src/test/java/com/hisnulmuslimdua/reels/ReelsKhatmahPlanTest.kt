@@ -741,4 +741,54 @@ class ReelsKhatmahPlanTest {
     val legacy = KhatmahPlanState(pace = KhatmahPace.TWO_PAGES_DAILY, salahs = null)
     assertThat(legacy.readingSalahs).containsExactly(PrayerSlot.FAJR, PrayerSlot.DHUHR).inOrder()
   }
+
+  @Test
+  fun stepUp_countsFullDays_reopenRemoves_pendingAppliesNextDay() {
+    var state = ReelsKhatmahPlanEngine.startPlan(
+      previous = KhatmahPlanState(),
+      pace = KhatmahPace.ONE_PAGE_DAILY,
+      scheduleStyle = KhatmahScheduleStyle.SINGLE_DAILY,
+      startPage = 1,
+      todayDateKey = "2026-12-01"
+    )
+    // Seven days of the whole portion, not in a row.
+    val days = listOf("2026-12-01", "2026-12-02", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-10")
+    for (day in days) {
+      state = ReelsKhatmahPlanEngine.markPagesCompletedThrough(state, state.currentPage, day).first
+    }
+    assertThat(state.paceFullDays).containsExactlyElementsIn(days)
+
+    // Un-ticking today's block takes today back out.
+    val reopened = ReelsKhatmahPlanEngine.reopenBlock(state, startPage = 7, slotIndex = 0, todayDateKey = "2026-12-10")
+    assertThat(reopened.paceFullDays).doesNotContain("2026-12-10")
+
+    // Accepted step up: nothing changes today, the new pace starts the next day with a fresh count.
+    val scheduled = state.copy(pendingPace = KhatmahPace.TWO_PAGES_DAILY)
+    val tomorrow = ReelsKhatmahPlanEngine.normalizeForDate(scheduled, "2026-12-11")
+    assertThat(tomorrow.pace).isEqualTo(KhatmahPace.TWO_PAGES_DAILY)
+    assertThat(tomorrow.pendingPace).isNull()
+    assertThat(tomorrow.paceFullDays).isEmpty()
+
+    // Changing the pace by hand resets the count and drops a scheduled step.
+    val manual = ReelsKhatmahPlanEngine.updatePace(scheduled, KhatmahPace.YEAR_ROUND_120, "2026-12-10")
+    assertThat(manual.paceFullDays).isEmpty()
+    assertThat(manual.pendingPace).isNull()
+  }
+
+  @Test
+  fun stepUp_persistsThroughSavedPlans() {
+    ReelsKhatmahStore.createAndActivatePlan(context, KhatmahPace.ONE_PAGE_DAILY, KhatmahScheduleStyle.SINGLE_DAILY, startPage = 1)
+    ReelsKhatmahStore.scheduleStepUp(context, KhatmahPace.TWO_PAGES_DAILY)
+    ReelsKhatmahStore.snoozeStepUp(context)
+    val reloaded = ReelsKhatmahStore.reloadFromPrefs(context)
+    assertThat(reloaded.pendingPace).isEqualTo(KhatmahPace.TWO_PAGES_DAILY)
+    assertThat(reloaded.stepUpSnoozedUntil).isNotEmpty()
+  }
+
+  @Test
+  fun surveyTimeNote_explainsSpareTime() {
+    assertThat(ReelsPlanSurvey.timeNote(planMinutes = 20, chosen = 30)).contains("30+ min, with ~10 min to spare")
+    assertThat(ReelsPlanSurvey.timeNote(planMinutes = 9, chosen = 10)).isNull()
+    assertThat(ReelsPlanSurvey.timeNote(planMinutes = 15, chosen = 10)).isEqualTo("About 5 min more than the 10 min you planned.")
+  }
 }

@@ -345,7 +345,16 @@ data class SavedKhatmahPlan(
   val completedAtMillis: Long? = null,
   val targetEndDateKey: String = "",
   /** Gentle paces after each Salah: the Salahs read after; null (plans saved before) keeps Fajr (& Dhuhr). */
-  val salahs: List<PrayerSlot>? = null
+  val salahs: List<PrayerSlot>? = null,
+  /**
+   * Days (date keys) the whole day's portion was read at the current pace; reset when the pace
+   * changes. Drives the gentle "A bit more?" step-up on Today.
+   */
+  val paceFullDays: List<String> = emptyList(),
+  /** A step up accepted on Today: the next ladder pace, applied when the next day starts. */
+  val pendingPace: KhatmahPace? = null,
+  /** "Not now" on the step-up: ask again on or after this date key. */
+  val stepUpSnoozedUntil: String = ""
 )
 
 data class KhatmahPlanState(
@@ -379,7 +388,16 @@ data class KhatmahPlanState(
   val completedAtMillis: Long? = null,
   val targetEndDateKey: String = "",
   /** Gentle paces after each Salah: the Salahs read after; null (plans saved before) keeps Fajr (& Dhuhr). */
-  val salahs: List<PrayerSlot>? = null
+  val salahs: List<PrayerSlot>? = null,
+  /**
+   * Days (date keys) the whole day's portion was read at the current pace; reset when the pace
+   * changes. Drives the gentle "A bit more?" step-up on Today.
+   */
+  val paceFullDays: List<String> = emptyList(),
+  /** A step up accepted on Today: the next ladder pace, applied when the next day starts. */
+  val pendingPace: KhatmahPace? = null,
+  /** "Not now" on the step-up: ask again on or after this date key. */
+  val stepUpSnoozedUntil: String = ""
 ) {
   /** The Salah each block of the day is read after, in order. */
   val readingSalahs: List<PrayerSlot>
@@ -524,11 +542,18 @@ object ReelsKhatmahPlanEngine {
   fun normalizeForDate(state: KhatmahPlanState, todayDateKey: String): KhatmahPlanState {
     if (!state.isActive || state.isPaused) return state
     if (state.activeDateKey == todayDateKey) return state
-    return state.copy(
+    val rolled = state.copy(
       activeDateKey = todayDateKey,
       dayStartPage = state.currentPage.coerceIn(1, TOTAL_MUSHAF_PAGES),
       dayCompletedAll = false,
       completedBlockTimestamps = emptyMap()
+    )
+    val pending = rolled.pendingPace ?: return rolled
+    return rolled.copy(
+      pace = pending,
+      pendingPace = null,
+      paceFullDays = emptyList(),
+      salahs = if (pending.isGentle) pending.resolveSalahs(rolled.salahs.orEmpty()) else rolled.salahs
     )
   }
 
@@ -566,7 +591,10 @@ object ReelsKhatmahPlanEngine {
       createdAtMillis = createdAtMillis,
       completedAtMillis = null,
       targetEndDateKey = resolvedTarget,
-      salahs = if (pace.isGentle) pace.resolveSalahs(salahs) else null
+      salahs = if (pace.isGentle) pace.resolveSalahs(salahs) else null,
+      paceFullDays = emptyList(),
+      pendingPace = null,
+      stepUpSnoozedUntil = ""
     )
   }
 
@@ -594,7 +622,9 @@ object ReelsKhatmahPlanEngine {
       dayCompletedAll = false,
       completedBlockTimestamps = emptyMap(),
       targetEndDateKey = resolvedTarget,
-      salahs = if (pace.isGentle) pace.resolveSalahs(normalized.salahs.orEmpty()) else normalized.salahs
+      salahs = if (pace.isGentle) pace.resolveSalahs(normalized.salahs.orEmpty()) else normalized.salahs,
+      paceFullDays = if (pace != normalized.pace) emptyList() else normalized.paceFullDays,
+      pendingPace = null
     )
   }
 
@@ -691,10 +721,16 @@ object ReelsKhatmahPlanEngine {
     } else {
       val nextPage = (clampedEnd + 1).coerceIn(1, TOTAL_MUSHAF_PAGES)
       val allTodayBlocksDone = ranges.isNotEmpty() && clampedEnd >= ranges.last().second
+      val fullDays = if (allTodayBlocksDone && todayDateKey !in normalized.paceFullDays) {
+        (normalized.paceFullDays + todayDateKey).takeLast(60)
+      } else {
+        normalized.paceFullDays
+      }
       normalized.copy(
         currentPage = nextPage.coerceAtLeast(normalized.currentPage),
         dayCompletedAll = allTodayBlocksDone,
-        completedBlockTimestamps = updatedTimestamps
+        completedBlockTimestamps = updatedTimestamps,
+        paceFullDays = fullDays
       ) to false
     }
   }
@@ -715,7 +751,8 @@ object ReelsKhatmahPlanEngine {
     return normalized.copy(
       currentPage = startPage.coerceIn(1, TOTAL_MUSHAF_PAGES),
       dayCompletedAll = false,
-      completedBlockTimestamps = normalized.completedBlockTimestamps.filterKeys { it < slotIndex }
+      completedBlockTimestamps = normalized.completedBlockTimestamps.filterKeys { it < slotIndex },
+      paceFullDays = normalized.paceFullDays - todayDateKey
     )
   }
 
@@ -1514,6 +1551,51 @@ object ReelsKhatmahStore {
     return next
   }
 
+  // Step up ("A bit more?")
+
+  /** Days at today's pace that make the step-up worth offering. */
+  const val STEP_UP_AFTER_DAYS = 7
+
+  /**
+   * The next pace up the survey's ladder, offered on Today once the user has read their whole
+   * portion on [STEP_UP_AFTER_DAYS] days at the current pace (any days, not a streak) and has
+   * finished today's. Never for "finish by a date", at the top of the ladder, after a Khatmah,
+   * while one is already scheduled, or within 30 days of "Not now".
+   */
+  fun stepUpOffer(snapshot: KhatmahDaySnapshot, now: Calendar = Calendar.getInstance()): KhatmahPace? {
+    val plan = snapshot.state
+    if (!plan.isActive || plan.isPaused || plan.justCompletedKhatmah || plan.pendingPace != null) return null
+    if (!snapshot.isAllTodayDone || plan.paceFullDays.size < STEP_UP_AFTER_DAYS) return null
+    if (plan.stepUpSnoozedUntil > ReelsKhatmahPlanEngine.formatDateKey(now)) return null
+    val index = ReelsPlanSurvey.ladder.indexOf(plan.pace)
+    if (index < 0 || index + 1 > ReelsPlanSurvey.ladder.lastIndex) return null
+    return ReelsPlanSurvey.ladder[index + 1]
+  }
+
+  /** Today's portion is already read, so the new pace starts with tomorrow's. */
+  fun scheduleStepUp(context: Context, pace: KhatmahPace?): KhatmahPlanState {
+    val next = getState(context).copy(pendingPace = pace)
+    saveState(context, next)
+    return next
+  }
+
+  fun snoozeStepUp(context: Context, days: Int = 30, now: Calendar = Calendar.getInstance()): KhatmahPlanState {
+    val until = ReelsHijriCalendar.addDaysToDateKey(ReelsKhatmahPlanEngine.formatDateKey(now), days)
+    val next = getState(context).copy(stepUpSnoozedUntil = until)
+    saveState(context, next)
+    return next
+  }
+
+  /** "2 pages a day", or "1 page after each Salah" for the fixed after-Salah paces. */
+  fun stepUpLabel(pace: KhatmahPace, style: KhatmahScheduleStyle): String {
+    if (style == KhatmahScheduleStyle.FIVE_SALAH && pace.pagesPerSalah > 0) {
+      val n = pace.pagesPerSalah
+      return "$n page${if (n == 1) "" else "s"} after each Salah"
+    }
+    val n = pace.pagesPerDay
+    return "$n page${if (n == 1) "" else "s"} a day"
+  }
+
   private fun KhatmahPlanState.toSavedPlan(): SavedKhatmahPlan = SavedKhatmahPlan(
     id = planId.ifBlank { UUID.randomUUID().toString() },
     name = planName.ifBlank { ReelsKhatmahPlanEngine.defaultPlanName(pace, 1) },
@@ -1530,7 +1612,10 @@ object ReelsKhatmahStore {
     createdAtMillis = createdAtMillis,
     completedAtMillis = completedAtMillis,
     targetEndDateKey = targetEndDateKey,
-    salahs = salahs
+    salahs = salahs,
+    paceFullDays = paceFullDays,
+    pendingPace = pendingPace,
+    stepUpSnoozedUntil = stepUpSnoozedUntil
   )
 
   private fun KhatmahPlanState.withPlan(
@@ -1554,7 +1639,10 @@ object ReelsKhatmahStore {
     createdAtMillis = plan.createdAtMillis,
     completedAtMillis = plan.completedAtMillis,
     targetEndDateKey = plan.targetEndDateKey,
-    salahs = plan.salahs
+    salahs = plan.salahs,
+    paceFullDays = plan.paceFullDays,
+    pendingPace = plan.pendingPace,
+    stepUpSnoozedUntil = plan.stepUpSnoozedUntil
   )
 
   private fun KhatmahPlanState.clearPlanData(): KhatmahPlanState = copy(
@@ -1572,7 +1660,10 @@ object ReelsKhatmahStore {
     createdAtMillis = 0L,
     completedAtMillis = null,
     targetEndDateKey = "",
-    salahs = null
+    salahs = null,
+    paceFullDays = emptyList(),
+    pendingPace = null,
+    stepUpSnoozedUntil = ""
   )
 
   private fun parseTimestampMap(rawJson: String?): Map<Int, Long> {
@@ -1625,6 +1716,11 @@ object ReelsKhatmahStore {
       if (p.salahs != null) {
         obj.put("salahs", JSONArray().apply { p.salahs.forEach { put(it.key) } })
       }
+      if (p.paceFullDays.isNotEmpty()) {
+        obj.put("paceFullDays", JSONArray().apply { p.paceFullDays.forEach { put(it) } })
+      }
+      if (p.pendingPace != null) obj.put("pendingPace", p.pendingPace.key)
+      if (p.stepUpSnoozedUntil.isNotBlank()) obj.put("stepUpSnoozedUntil", p.stepUpSnoozedUntil)
       arr.put(obj)
     }
     return arr.toString()
@@ -1677,7 +1773,12 @@ object ReelsKhatmahStore {
             targetEndDateKey = obj.optString("targetEndDateKey", ""),
             salahs = obj.optJSONArray("salahs")?.let { a ->
               (0 until a.length()).mapNotNull { PrayerSlot.fromKey(a.optString(it)) }
-            }
+            },
+            paceFullDays = obj.optJSONArray("paceFullDays")?.let { a ->
+              (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            }.orEmpty(),
+            pendingPace = obj.optString("pendingPace", "").takeIf { it.isNotBlank() }?.let { KhatmahPace.fromKey(it) },
+            stepUpSnoozedUntil = obj.optString("stepUpSnoozedUntil", "")
           )
         )
       }

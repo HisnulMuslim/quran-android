@@ -1,6 +1,7 @@
 package com.hisnulmuslimdua.reels
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -145,16 +146,17 @@ internal object ReelsPlanSurvey {
       val i = index.coerceIn(0, ladder.lastIndex)
       val pace = ladder[i]
       val days = ceil(ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES / pace.pagesPerDay.toDouble()).toInt()
+      val planMinutes = ceil(pace.pagesPerDay * reading.minutesPerPage).toInt()
       return PlanSurveyResult(
         pace = pace,
         style = style,
         targetEndDateKey = "",
         pagesPerDay = pace.pagesPerDay,
-        minutesPerDay = ceil(pace.pagesPerDay * reading.minutesPerPage).toInt(),
+        minutesPerDay = planMinutes,
         finishDateKey = ReelsHijriCalendar.addDaysToDateKey(todayKey, days - 1),
         lighterIndex = (i - 1).takeIf { it >= 0 },
         heavierIndex = (i + 1).takeIf { it <= ladder.lastIndex },
-        note = note
+        note = note ?: timeNote(planMinutes, minutes)
       )
     }
 
@@ -302,6 +304,20 @@ internal object ReelsPlanSurvey {
     return if (regular) FourPagesOffer.REGULAR else FourPagesOffer.GENTLE
   }
 
+  /**
+   * The plan snaps down to the ladder (1, 2, 5, 10, 20 pages), so it can use less time than the
+   * user chose ("30+" min → 5 pages, ~20 min). Say so, rather than look like the answer was
+   * ignored; and say when "A bit more" goes past it.
+   */
+  fun timeNote(planMinutes: Int, chosen: Int): String? {
+    val top = minuteChoices.last()
+    val chosenLabel = if (chosen >= top) "$chosen+" else "$chosen"
+    val spare = chosen - planMinutes
+    if (spare >= 5) return "Fits in your $chosenLabel min, with ~$spare min to spare for reflection or review. Want more? Tap “A bit more”."
+    if (spare < 0 && chosen < top) return "About ${-spare} min more than the $chosenLabel min you planned."
+    return null
+  }
+
   fun finishLabel(dateKey: String): String {
     val (y, m, _) = ReelsHijriCalendar.parseDateKey(dateKey) ?: return ""
     return "${ReelsHijriCalendar.gregorianMonthName(m)} $y"
@@ -395,43 +411,49 @@ internal fun ReelsPlanSurveyFlow(
         SurveyOption(palette, "Once a day", answers.style == KhatmahScheduleStyle.SINGLE_DAILY) {
           answers = answers.copy(style = KhatmahScheduleStyle.SINGLE_DAILY)
         }
-        if (answers.style == KhatmahScheduleStyle.SINGLE_DAILY) {
-          Text("Read after", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
-          // Fajr · Dhuhr · Asr / Maghrib · Isha · Set time
-          listOf(
-            listOf<PrayerSlot?>(PrayerSlot.FAJR, PrayerSlot.DHUHR, PrayerSlot.ASR),
-            listOf<PrayerSlot?>(PrayerSlot.MAGHRIB, PrayerSlot.ISHA, null)
-          ).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-              row.forEach { slot ->
-                val selected = if (slot != null) answers.anchor == slot else answers.customTimeMinutes != null
-                val label = slot?.let { ReelsPlanSurvey.slotName(it) }
-                  ?: answers.customTimeMinutes?.let { ReelsPlanSurvey.readAfterLabel(null, it).removePrefix("at ") }
-                  ?: "Set time"
-                SurveyPill(palette, label, selected, Modifier.weight(1f)) {
-                  if (slot != null) {
-                    answers = answers.copy(anchor = slot, customTimeMinutes = null)
-                  } else {
-                    showTimePicker = true
+        AnimatedVisibility(visible = answers.style == KhatmahScheduleStyle.SINGLE_DAILY) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Read after", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
+            // Fajr · Dhuhr · Asr / Maghrib · Isha · Set time
+            listOf(
+              listOf<PrayerSlot?>(PrayerSlot.FAJR, PrayerSlot.DHUHR, PrayerSlot.ASR),
+              listOf<PrayerSlot?>(PrayerSlot.MAGHRIB, PrayerSlot.ISHA, null)
+            ).forEach { row ->
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { slot ->
+                  val selected = if (slot != null) answers.anchor == slot else answers.customTimeMinutes != null
+                  val label = slot?.let { ReelsPlanSurvey.slotName(it) }
+                    ?: answers.customTimeMinutes?.let { ReelsPlanSurvey.readAfterLabel(null, it).removePrefix("at ") }
+                    ?: "Set time"
+                  SurveyPill(palette, label, selected, Modifier.weight(1f)) {
+                    if (slot != null) {
+                      answers = answers.copy(anchor = slot, customTimeMinutes = null)
+                    } else {
+                      showTimePicker = true
+                    }
                   }
                 }
               }
             }
           }
         }
-        Text("Minutes a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          ReelsPlanSurvey.minuteChoices.forEach { m ->
-            SurveyPill(palette, if (m == 30) "30+" else "$m", answers.minutes == m, Modifier.weight(1f)) {
-              answers = answers.copy(minutes = m)
+        val scheduleChosen = answers.style == KhatmahScheduleStyle.FIVE_SALAH ||
+          (answers.style == KhatmahScheduleStyle.SINGLE_DAILY && answers.readAfterChosen)
+        AnimatedVisibility(visible = scheduleChosen) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Minutes a day", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary, modifier = Modifier.padding(top = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              ReelsPlanSurvey.minuteChoices.forEach { m ->
+                SurveyPill(palette, if (m == 30) "30+" else "$m", answers.minutes == m, Modifier.weight(1f)) {
+                  answers = answers.copy(minutes = m)
+                }
+              }
+            }
+            SurveyPrimaryButton(palette, "See my plan", enabled = answers.minutes != null) {
+              ladderOverride = null
+              step = 4
             }
           }
-        }
-        val ready = answers.style != null && answers.minutes != null &&
-          (answers.style == KhatmahScheduleStyle.FIVE_SALAH || answers.readAfterChosen)
-        SurveyPrimaryButton(palette, "See my plan", enabled = ready) {
-          ladderOverride = null
-          step = 4
         }
       }
       else -> {
@@ -522,7 +544,10 @@ internal fun ReelsPlanSurveyFlow(
             shape = RoundedCornerShape(14.dp),
             color = Color.Transparent,
             border = BorderStroke(0.8.dp, gold.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { tryFourPages() }
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
@@ -547,10 +572,7 @@ internal fun ReelsPlanSurveyFlow(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = palette.emeraldAccent,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(8.dp))
-                  .clickable { tryFourPages() }
-                  .padding(vertical = 4.dp)
+                modifier = Modifier.padding(top = 4.dp)
               )
             }
           }

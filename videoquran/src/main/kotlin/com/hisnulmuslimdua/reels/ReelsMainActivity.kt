@@ -2841,6 +2841,13 @@ private fun ReelsSurahsIndexContent(
         )
       }
     }
+    // After 7 full days at this pace and today's portion read: "A bit more?".
+    val stepUpPace = khatmahSnapshot?.let { ReelsKhatmahStore.stepUpOffer(it) }
+    if (khatmahSnapshot != null && stepUpPace != null && cardsVisible) {
+      item(key = "plan_step_up_card") {
+        PlanStepUpCard(snapshot = khatmahSnapshot, next = stepUpPace, palette = palette)
+      }
+    }
     // The Read card carries Continue Reading without a plan. With one, the plan card resumes the
     // plan (reading it moves the plan's cursor, so the two stay together), and a page read outside
     // it (Al-Kahf on Friday, say) is only a one-line "Also reading" row.
