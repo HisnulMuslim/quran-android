@@ -261,6 +261,7 @@ class ReelsMainActivity : AppCompatActivity() {
     super.onResume()
     RecitationMilestoneTracker.setAppForeground(this, true)
     ReelsCommunity.refreshIfStale()
+    ReelsAppUpdate.check(this)
   }
 
   override fun onPause() {
@@ -338,6 +339,7 @@ class ReelsMainActivity : AppCompatActivity() {
         )
         // Drawn last: reading-plan "… · Undo" over the reader and full-screen sheets.
         ReelsUndoBarHost()
+        ReelsAppUpdateHost()
       }
     }
   }

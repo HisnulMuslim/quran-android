@@ -802,4 +802,11 @@
   <string name="reels_prayer_sheet_note">Times are calculated for your city. Follow your local masjid for the Adhan and Iqamah.</string>
   <string name="reels_prayer_settings_title">Prayer Times</string>
   <string name="reels_prayer_settings_desc">Today\'s times with the reading after each Salah</string>
+  <string name="reels_update_required_title">Update Required</string>
+  <string name="reels_update_required_message">A new version of Video Quran is required to continue. Please update to the latest version.</string>
+  <string name="reels_update_available_title">Update Available</string>
+  <string name="reels_update_available_message">A new version of Video Quran is available with improvements and fixes.</string>
+  <string name="reels_update_now">Update Now</string>
+  <string name="reels_update_action">Update</string>
+  <string name="reels_update_later">Later</string>
 </resources>

@@ -135,6 +135,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.firebase.analytics.ktx)
   implementation(libs.firebase.crashlytics)
+  implementation(libs.firebase.config.ktx)
   implementation(libs.firebase.messaging.ktx)
 
   testImplementation(libs.junit)
