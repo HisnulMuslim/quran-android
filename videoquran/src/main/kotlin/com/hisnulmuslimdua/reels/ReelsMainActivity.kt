@@ -4181,6 +4181,18 @@ private fun MushafPageReaderScreen(
     }
   }
 
+  // In a routine, Play (or Audio after Silent) resumes the step, never "from here to the end of the
+  // surah": after an offline Ayat al-Kursi in Before Sleep that played the rest of Al-Baqarah.
+  val resumeRecitationStep: (ReaderNightSession, Int, Int) -> Unit = { session, shownSura, shownAyah ->
+    if (session.cardShowing) {
+      session.onNext()
+    } else {
+      val seg = session.segment
+      val from = if (shownSura == seg.sura && shownAyah in seg.startAyah..seg.endAyah) shownAyah else seg.startAyah
+      startReaderAudio(false, seg.sura, from, seg.endAyah)
+    }
+  }
+
   val videoTargetSuraAyah = playingAyah ?: selectionStart ?: visibleSuraAyah
   val videoSurah = surahs[(videoTargetSuraAyah.sura - 1).coerceIn(0, surahs.lastIndex)]
   val videoPrevSurah = surahs.getOrNull(videoSurah.number - 2)
@@ -5151,6 +5163,8 @@ private fun MushafPageReaderScreen(
         onTogglePauseResume = {
           if (isAudioActive) {
             audioPlayer.togglePauseResume()
+          } else if (night != null) {
+            resumeRecitationStep(night, videoSurah.number, displayAyah)
           } else {
             startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
           }
@@ -5213,7 +5227,11 @@ private fun MushafPageReaderScreen(
               audioPlayer.stop(notify = false)
             }
           } else if (!isAudioActive) {
-            startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
+            if (night != null) {
+              resumeRecitationStep(night, videoSurah.number, displayAyah)
+            } else {
+              startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
+            }
           }
         },
         onToggleHifzBlur = {

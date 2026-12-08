@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -375,6 +378,8 @@ class ReelsAudioPlayer(
   private var onFinishedCallback: (() -> Unit)? = null
   private var onCompletedCallback: (() -> Unit)? = null
   private var onErrorCallback: (() -> Unit)? = null
+  /** Set while an ayah failed to load offline; the same ayah loads again once the connection is back. */
+  private var networkWait: ConnectivityManager.NetworkCallback? = null
 
   /**
    * Starts finite-range recitation (`startAyah..endAyah`), honoring Repeat & Sleep Timer controls.
@@ -493,6 +498,7 @@ class ReelsAudioPlayer(
     ayah: Int,
     allowSeamlessGapless: Boolean
   ) {
+    cancelNetworkWait()
     loadJob?.cancel()
     tickerJob?.cancel()
     prefetchJob?.cancel()
@@ -568,6 +574,12 @@ class ReelsAudioPlayer(
 
       val (segment, wordTimings, resolvedQariId) = resolvedPlayback
       if (segment == null || segment.parts.isEmpty()) {
+        if (!isOnline()) {
+          // Offline: wait and retry this ayah, keeping the range and its callbacks, so a routine step
+          // (Ayat al-Kursi in Before Sleep) carries on as itself instead of failing.
+          waitForNetworkThenRetry(sura, ayah)
+          return@launch
+        }
         onErrorCallback?.invoke()
         stop(notify = true)
         return@launch
@@ -1342,7 +1354,63 @@ class ReelsAudioPlayer(
     noisyReceiverRegistered = false
   }
 
+  private fun connectivity(): ConnectivityManager? =
+    context.applicationContext.getSystemService(ConnectivityManager::class.java)
+
+  /** A validated internet connection (not just a network with no internet behind it). */
+  private fun isOnline(): Boolean {
+    val cm = connectivity() ?: return true
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+  }
+
+  private fun waitForNetworkThenRetry(sura: Int, ayah: Int) {
+    cancelNetworkWait()
+    val cm = connectivity()
+    if (cm == null) {
+      onErrorCallback?.invoke()
+      stop(notify = true)
+      return
+    }
+    _state.update {
+      it.copy(
+        phase = ReelsPlaybackPhase.LOADING,
+        activeSura = sura,
+        activeAyah = ayah,
+        downloadPercent = null,
+        downloadStatus = context.getString(R.string.reels_waiting_for_internet)
+      )
+    }
+    val callback = object : ConnectivityManager.NetworkCallback() {
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+          !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) return
+        val self = this
+        scope.launch(Dispatchers.Main) {
+          if (networkWait !== self) return@launch
+          cancelNetworkWait()
+          playAyahInternal(sura = sura, ayah = ayah, allowSeamlessGapless = false)
+        }
+      }
+    }
+    networkWait = callback
+    runCatching { cm.registerDefaultNetworkCallback(callback) }.onFailure {
+      networkWait = null
+      onErrorCallback?.invoke()
+      stop(notify = true)
+    }
+  }
+
+  private fun cancelNetworkWait() {
+    val callback = networkWait ?: return
+    networkWait = null
+    runCatching { connectivity()?.unregisterNetworkCallback(callback) }
+  }
+
   private fun releasePlaybackJobs(resetMediaPlayer: Boolean) {
+    cancelNetworkWait()
     loadJob?.cancel()
     loadJob = null
     tickerJob?.cancel()
