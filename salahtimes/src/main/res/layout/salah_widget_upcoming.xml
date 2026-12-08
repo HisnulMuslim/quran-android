@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/st_upcoming_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/salah_widget_bg_charcoal"
+  android:clipToOutline="true"
+  android:orientation="vertical">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:orientation="horizontal">
+
+      <TextView
+        android:id="@+id/st_upcoming_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="NEXT SALAH"
+        android:textColor="#FFE8C987"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:id="@+id/st_upcoming_city"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="end"
+        android:maxLines="1"
+        android:text="RIYADH"
+        android:textColor="#ADFFFFFF"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+    </LinearLayout>
+
+    <FrameLayout
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1" />
+
+    <TextView
+      android:id="@+id/st_upcoming_name"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:autoSizeMaxTextSize="27sp"
+      android:autoSizeMinTextSize="18sp"
+      android:autoSizeStepGranularity="1sp"
+      android:autoSizeTextType="uniform"
+      android:ellipsize="end"
+      android:gravity="center_horizontal"
+      android:maxLines="1"
+      android:text="Maghrib"
+      android:textColor="#FFFFFFFF"
+      android:textSize="27sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/st_upcoming_time"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:ellipsize="end"
+      android:fontFeatureSettings="tnum"
+      android:gravity="center_horizontal"
+      android:maxLines="1"
+      android:text="5:05 PM"
+      android:textColor="#D9FFFFFF"
+      android:textSize="15sp" />
+
+    <FrameLayout
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1" />
+  </LinearLayout>
+
+  <FrameLayout
+    android:id="@+id/st_upcoming_div"
+    android:layout_width="match_parent"
+    android:layout_height="1dp"
+    android:background="#FF383A44" />
+
+  <LinearLayout
+    android:id="@+id/st_upcoming_band"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#2E6FD3B8"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="10dp">
+
+    <Chronometer
+      android:id="@+id/st_upcoming_countdown"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:fontFeatureSettings="tnum"
+      android:textColor="#FF6FD3B8"
+      android:textSize="18sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+</LinearLayout>

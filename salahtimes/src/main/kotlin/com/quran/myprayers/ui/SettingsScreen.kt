@@ -2,10 +2,12 @@ package com.quran.myprayers.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +57,6 @@ import androidx.core.os.LocaleListCompat
 import com.quran.myprayers.BuildConfig
 import com.quran.myprayers.R
 import com.quran.myprayers.core.AppLanguage
-import com.quran.myprayers.core.AppThemeMode
 import com.quran.myprayers.core.AsrMadhab
 import com.quran.myprayers.core.HijriCalendar
 import com.quran.myprayers.core.PrayerCalcMethod
@@ -68,6 +70,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
   settings: PrayerSettings,
+  onOpenWidgets: () -> Unit,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
@@ -78,13 +81,22 @@ fun SettingsScreen(
   var showAsrDialog by remember { mutableStateOf(false) }
   var showHijriDialog by remember { mutableStateOf(false) }
   var showIqamaDialog by remember { mutableStateOf(false) }
-  var showThemeDialog by remember { mutableStateOf(false) }
+  var showExactAlarmAsk by remember { mutableStateOf(false) }
+  // Re-read on resume so the "Exact Prayer Timing" row updates after the system screen.
+  var exactGranted by remember { mutableStateOf(PrayerNotificationScheduler.canScheduleExactAlarms(context)) }
+  var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
+  LifecycleResumeEffect(Unit) {
+    exactGranted = PrayerNotificationScheduler.canScheduleExactAlarms(context)
+    batteryUnrestricted = isBatteryUnrestricted(context)
+    onPauseOrDispose { }
+  }
 
   val notificationPermLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission()
   ) { granted ->
     PrayerPreferences.update(context) { it.copy(notificationsEnabled = granted) }
     PrayerNotificationScheduler.rescheduleAll(context)
+    if (granted && ExactAlarmPrompt.shouldAsk(context)) showExactAlarmAsk = true
   }
 
   val ringtoneLauncher = rememberLauncherForActivityResult(
@@ -172,6 +184,14 @@ fun SettingsScreen(
         },
         onClick = { showHijriDialog = true }
       )
+      SettingsToggleItem(
+        title = stringResource(R.string.settings_hijri_maghrib_title),
+        subtitle = stringResource(R.string.settings_hijri_maghrib_desc),
+        checked = settings.hijriStartsAtMaghrib,
+        onCheckedChange = { enabled ->
+          PrayerPreferences.update(context) { it.copy(hijriStartsAtMaghrib = enabled) }
+        }
+      )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
@@ -189,6 +209,7 @@ fun SettingsScreen(
           } else {
             PrayerPreferences.update(context) { it.copy(notificationsEnabled = enabled) }
             PrayerNotificationScheduler.rescheduleAll(context)
+            if (enabled && ExactAlarmPrompt.shouldAsk(context)) showExactAlarmAsk = true
           }
         }
       )
@@ -229,7 +250,6 @@ fun SettingsScreen(
         }
       )
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val exactGranted = PrayerNotificationScheduler.canScheduleExactAlarms(context)
         SettingsItem(
           title = stringResource(R.string.settings_exact_alarm_title),
           subtitle = if (exactGranted) {
@@ -237,27 +257,28 @@ fun SettingsScreen(
           } else {
             stringResource(R.string.settings_exact_alarm_needed)
           },
-          onClick = {
-            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-              data = Uri.parse("package:${context.packageName}")
-            }
-            runCatching { context.startActivity(intent) }
-          }
+          onClick = { ExactAlarmPrompt.openSystemScreen(context) }
+        )
+      }
+      // Samsung and others put rarely-opened apps to sleep, which can delay the adhan alert even
+      // with exact alarms. Only a shortcut to the system battery screen: no permission needed
+      // (we deliberately do not use REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, a Play-sensitive one).
+      if (settings.notificationsEnabled && !batteryUnrestricted) {
+        SettingsItem(
+          title = stringResource(R.string.settings_battery_title),
+          subtitle = stringResource(R.string.settings_battery_desc),
+          onClick = { openBatterySettings(context) }
         )
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-      // Appearance
-      SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
+      // Home Screen Widgets
+      SettingsSectionHeader(stringResource(R.string.widgets_settings_section))
       SettingsItem(
-        title = stringResource(R.string.settings_theme_title),
-        subtitle = when (settings.themeMode) {
-          AppThemeMode.SYSTEM -> stringResource(R.string.theme_system)
-          AppThemeMode.DARK -> stringResource(R.string.theme_dark)
-          AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
-        },
-        onClick = { showThemeDialog = true }
+        title = stringResource(R.string.widgets_settings_item),
+        subtitle = stringResource(R.string.widgets_settings_desc),
+        onClick = onOpenWidgets
       )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -352,6 +373,10 @@ fun SettingsScreen(
   }
 
   // Iqama Notifications Dialog
+  if (showExactAlarmAsk) {
+    ExactAlarmDialog(onDismiss = { showExactAlarmAsk = false })
+  }
+
   if (showIqamaDialog) {
     IqamaSettingsDialog(
       settings = settings,
@@ -367,24 +392,6 @@ fun SettingsScreen(
         PrayerNotificationScheduler.rescheduleAll(context)
       },
       onDismiss = { showIqamaDialog = false }
-    )
-  }
-
-  // Theme Dialog
-  if (showThemeDialog) {
-    SingleChoiceDialog(
-      title = stringResource(R.string.settings_theme_title),
-      options = listOf(
-        AppThemeMode.DARK to stringResource(R.string.theme_dark),
-        AppThemeMode.LIGHT to stringResource(R.string.theme_light),
-        AppThemeMode.SYSTEM to stringResource(R.string.theme_system)
-      ),
-      selected = settings.themeMode,
-      onSelect = { mode ->
-        PrayerPreferences.update(context) { it.copy(themeMode = mode) }
-        showThemeDialog = false
-      },
-      onDismiss = { showThemeDialog = false }
     )
   }
 }
@@ -547,13 +554,13 @@ private fun IqamaSettingsDialog(
             }
             IconButton(
               onClick = { onAdjustMinutes(slot, -5) },
-              enabled = settings.iqamaEnabled && mins > 5
+              enabled = mins > 5
             ) {
               Icon(Icons.Default.Remove, contentDescription = null)
             }
             IconButton(
               onClick = { onAdjustMinutes(slot, 5) },
-              enabled = settings.iqamaEnabled && mins < 60
+              enabled = mins < 60
             ) {
               Icon(Icons.Default.Add, contentDescription = null)
             }
@@ -567,4 +574,19 @@ private fun IqamaSettingsDialog(
       }
     }
   )
+}
+
+private fun isBatteryUnrestricted(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+  val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+  return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+/** App info (Battery → Unrestricted lives there, notably on Samsung), else the system list. */
+private fun openBatterySettings(context: Context) {
+  val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+    data = Uri.parse("package:${context.packageName}")
+  }
+  val opened = runCatching { context.startActivity(appInfo) }.isSuccess
+  if (!opened) runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
 }

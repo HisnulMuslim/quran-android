@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.SizeF
+import android.view.View
+import android.util.TypedValue
 import android.widget.RemoteViews
 import java.util.Calendar
 import java.util.Date
@@ -62,9 +64,8 @@ internal data class PrayerTimesRow(val kind: PrayerTimesRowKind, val atMillis: L
 internal data class PrayerTimesWidgetState(
   val nowMillis: Long,
   val cityName: String,
-  /** Midday of the day shown: today, or tomorrow once Isha is well underway. */
+  /** Midday of the day shown: always today. It changes at midnight, not after Isha. */
   val dayMillis: Long,
-  val isTomorrow: Boolean,
   val hijri: HijriDate,
   val rows: List<PrayerTimesRow>,
   val next: PrayerTimesRow
@@ -114,9 +115,8 @@ object ReelsPrayerTimesWidget {
     val today = times(plan, now)
     val tomorrowDay = shifted(now, 1)
     val tomorrow = times(plan, tomorrowDay)
-    val isha = today.last().second
-    val isTomorrow = nowMillis >= isha + NOW_WINDOW_MILLIS
-    val shown = if (isTomorrow) tomorrow else today
+    // Today stays shown until midnight: a reading plan's Isha block is open until then.
+    val shown = today
     val nextPair = (today + tomorrow).first { it.second > nowMillis }
     val current = shown.lastOrNull { (kind, at) ->
       kind != PrayerTimesRowKind.SUNRISE && at <= nowMillis && nowMillis < at + NOW_WINDOW_MILLIS
@@ -130,12 +130,11 @@ object ReelsPrayerTimesWidget {
       }
       PrayerTimesRow(kind, at, status)
     }
-    val day = if (isTomorrow) tomorrowDay else now
+    val day = now
     return PrayerTimesWidgetState(
       nowMillis = nowMillis,
       cityName = plan.cityName,
       dayMillis = atMinutes(day, 12 * 60),
-      isTomorrow = isTomorrow,
       hijri = ReelsHijriAdjustment.hijriFor(day, hijriOffset),
       rows = rows,
       next = PrayerTimesRow(nextPair.first, nextPair.second, PrayerRowStatus.NEXT)
@@ -174,7 +173,10 @@ object ReelsPrayerTimesWidget {
     ids.forEach { id -> manager.updateAppWidget(id, buildViews(context, state, manager.getAppWidgetOptions(id))) }
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     // Wakes only when the content changes; RTC never wakes a sleeping phone.
-    alarmManager.setWindow(AlarmManager.RTC, nextChangeMillis(context, now), 60_000L, tickIntent(context))
+    // Refresh when the countdown reaches 0 (a Chronometer runs on past zero into "−0:42" until
+    // then). A one-shot window is stretched to ~10 min by Android, but a 1-minute repeating alarm
+    // gets only ~45 s, with no exact-alarm permission; the refresh replaces it with the next one.
+    alarmManager.setRepeating(AlarmManager.RTC, nextChangeMillis(context, now), 60_000L, tickIntent(context))
   }
 
   internal fun cancelTick(context: Context) {
@@ -201,7 +203,8 @@ object ReelsPrayerTimesWidget {
 
   // MARK: Views
 
-  internal enum class Size { SMALL, MEDIUM, LARGE }
+  /** TALL_NARROW: 2×3 and other tall, narrow sizes; the band list, compact (My Prayers' fix). */
+  internal enum class Size { SMALL, MEDIUM, TALL_NARROW, LARGE }
 
   private fun buildViews(context: Context, state: PrayerTimesWidgetState, options: Bundle?): RemoteViews {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -209,6 +212,7 @@ object ReelsPrayerTimesWidget {
         mapOf(
           SizeF(110f, 100f) to views(context, state, Size.SMALL),
           SizeF(250f, 100f) to views(context, state, Size.MEDIUM),
+          SizeF(110f, 220f) to views(context, state, Size.TALL_NARROW),
           SizeF(250f, 250f) to views(context, state, Size.LARGE)
         )
       )
@@ -217,66 +221,100 @@ object ReelsPrayerTimesWidget {
     val height = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
     val size = when {
       width >= 250 && height >= 250 -> Size.LARGE
+      height >= 220 -> Size.TALL_NARROW
       width >= 250 -> Size.MEDIUM
       else -> Size.SMALL
     }
     return views(context, state, size)
   }
 
-  internal fun views(context: Context, state: PrayerTimesWidgetState, size: Size): RemoteViews {
-    val views = RemoteViews(
-      context.packageName,
-      when (size) {
-        Size.SMALL -> R.layout.reels_widget_prayer_small
-        Size.MEDIUM -> R.layout.reels_widget_prayer_medium
-        Size.LARGE -> R.layout.reels_widget_prayer_large
-      }
-    )
+  internal fun views(
+    context: Context,
+    state: PrayerTimesWidgetState,
+    size: Size,
+    theme: ReelsWidgetTheme = ReelsWidgetTheme.get(context)
+  ): RemoteViews {
+    val layout = when (size) {
+      Size.SMALL -> R.layout.reels_widget_prayer_small
+      Size.MEDIUM -> R.layout.reels_widget_prayer_medium
+      Size.TALL_NARROW, Size.LARGE -> R.layout.reels_widget_prayer_large
+    }
+    val views = RemoteViews(context.packageName, layout)
+    ReelsWidgetTheming.apply(context, views, layout, theme)
+    val colors = theme.colors
+    val isTallNarrow = size == Size.TALL_NARROW
+    val isBandLayout = size == Size.LARGE || isTallNarrow
     views.setOnClickPendingIntent(R.id.pt_root, openIntent(context))
 
     val hijri = ReelsHijriAdjustment.label(state.hijri)
-    views.setTextViewText(R.id.pt_hijri, if (size == Size.SMALL) "${state.hijri.day} ${ReelsHijriCalendar.hijriMonthName(state.hijri.month1Based)}" else hijri)
+    val shortHijri = "${state.hijri.day} ${ReelsHijriCalendar.hijriMonthName(state.hijri.month1Based)}"
+    views.setTextViewText(R.id.pt_hijri, if (size == Size.SMALL || isTallNarrow) shortHijri else hijri)
+    if (isTallNarrow) views.setTextViewTextSize(R.id.pt_hijri, TypedValue.COMPLEX_UNIT_SP, 12f)
     if (size != Size.SMALL) {
       val gregorian = DateFormat.format(
         DateFormat.getBestDateTimePattern(Locale.getDefault(), if (size == Size.LARGE) "EEEEdMMMM" else "EEEdMMM"),
         Date(state.dayMillis)
       ).toString()
-      views.setTextViewText(
-        R.id.pt_date,
-        if (state.isTomorrow) context.getString(R.string.reels_prayer_widget_tomorrow_fmt, gregorian) else gregorian
-      )
-      views.setTextViewText(R.id.pt_city, state.cityName.uppercase(Locale.getDefault()))
+      views.setTextViewText(R.id.pt_date, gregorian)
+      if (isTallNarrow) {
+        // Two cells wide: no room for the city beside the date; the date a size smaller.
+        views.setViewVisibility(R.id.pt_city, View.GONE)
+        views.setTextViewTextSize(R.id.pt_date, TypedValue.COMPLEX_UNIT_SP, 11f)
+      } else {
+        views.setTextViewText(R.id.pt_city, state.cityName.uppercase(Locale.getDefault()))
+      }
     }
 
-    views.setTextViewText(R.id.pt_next_name, rowName(context, state.next.kind))
-    views.setTextViewText(R.id.pt_next_time, formatTime(context, state.next.atMillis))
     val remaining = (state.next.atMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-    views.setChronometer(R.id.pt_countdown, SystemClock.elapsedRealtime() + remaining, null, true)
+    if (isTallNarrow) {
+      // "Fajr · 3:56:19" on one line instead of name, time and countdown side by side.
+      views.setViewVisibility(R.id.pt_next_name, View.GONE)
+      views.setViewVisibility(R.id.pt_next_time, View.GONE)
+      val format = context.getString(R.string.reels_prayer_widget_next_in_fmt, rowName(context, state.next.kind), "%s")
+      views.setChronometer(R.id.pt_countdown, SystemClock.elapsedRealtime() + remaining, format, true)
+      views.setTextViewTextSize(R.id.pt_countdown, TypedValue.COMPLEX_UNIT_SP, 15f)
+    } else {
+      views.setTextViewText(R.id.pt_next_name, rowName(context, state.next.kind))
+      views.setTextViewText(R.id.pt_next_time, formatTime(context, state.next.atMillis))
+      views.setChronometer(R.id.pt_countdown, SystemClock.elapsedRealtime() + remaining, null, true)
+    }
     views.setChronometerCountDown(R.id.pt_countdown, true)
 
     if (size == Size.SMALL) return views
     state.rows.forEachIndexed { index, row ->
       val ids = ROW_IDS[index]
       val color = when (row.status) {
-        PrayerRowStatus.NEXT -> MINT
-        PrayerRowStatus.NOW -> GOLD
-        PrayerRowStatus.PAST -> WHITE_FAINT
-        PrayerRowStatus.UPCOMING -> WHITE_SOFT
+        PrayerRowStatus.NEXT -> colors.accent
+        PrayerRowStatus.NOW -> colors.gold
+        PrayerRowStatus.PAST -> colors.faint
+        PrayerRowStatus.UPCOMING -> colors.textSoft
       }
       views.setInt(
         ids.container,
         "setBackgroundResource",
-        when (row.status) {
-          PrayerRowStatus.NEXT -> R.drawable.reels_widget_cell_next
-          PrayerRowStatus.NOW -> R.drawable.reels_widget_cell_now
-          else -> R.drawable.reels_widget_cell
-        }
+        ReelsWidgetTheming.drawable(theme, if (isBandLayout) {
+          when (row.status) {
+            PrayerRowStatus.NEXT -> R.drawable.reels_widget_band_next
+            PrayerRowStatus.NOW -> R.drawable.reels_widget_band_now
+            else -> if (index % 2 == 0) R.drawable.reels_widget_band else R.drawable.reels_widget_band_alt
+          }
+        } else {
+          when (row.status) {
+            PrayerRowStatus.NEXT -> R.drawable.reels_widget_cell_next
+            PrayerRowStatus.NOW -> R.drawable.reels_widget_cell_now
+            else -> R.drawable.reels_widget_cell
+          }
+        })
       )
       views.setTextViewText(ids.name, rowName(context, row.kind))
       views.setTextViewText(ids.time, formatTime(context, row.atMillis, compact = size == Size.MEDIUM))
       views.setTextColor(ids.name, color)
       views.setTextColor(ids.time, color)
-      if (size == Size.LARGE) {
+      if (isTallNarrow) {
+        views.setTextViewTextSize(ids.name, TypedValue.COMPLEX_UNIT_SP, 13f)
+        views.setTextViewTextSize(ids.time, TypedValue.COMPLEX_UNIT_SP, 13f)
+        views.setViewVisibility(ids.status, View.GONE)
+      } else if (size == Size.LARGE) {
         views.setTextViewText(
           ids.status,
           when (row.status) {
@@ -346,11 +384,6 @@ object ReelsPrayerTimesWidget {
     set(Calendar.MILLISECOND, 0)
     add(Calendar.MINUTE, minutes)
   }.timeInMillis
-
-  private const val MINT = 0xFF6FD3B8.toInt()
-  private const val GOLD = 0xFFE8C987.toInt()
-  private const val WHITE_SOFT = 0xE6FFFFFF.toInt()
-  private const val WHITE_FAINT = 0x80FFFFFF.toInt()
 }
 
 class ReelsPrayerTimesWidgetProvider : AppWidgetProvider() {

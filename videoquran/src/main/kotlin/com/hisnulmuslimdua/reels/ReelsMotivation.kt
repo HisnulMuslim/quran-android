@@ -85,17 +85,25 @@ object ReelsMilestones {
     val named = listOf(
       Triple("Ayat al-Kursi", 2, 255),
       Triple("the end of Al-Baqarah", 2, 286),
+      Triple("the end of Al ‘Imran", 3, 200),
+      Triple("Surah Yusuf", 12, 1),
+      Triple("Surah Al-Isra", 17, 1),
       Triple("Surah Al-Kahf", 18, 1),
+      Triple("Surah Maryam", 19, 1),
+      Triple("Surah As-Sajdah", 32, 1),
       Triple("Surah Ya-Sin", 36, 1),
+      Triple("Surah Al-Fath", 48, 1),
       Triple("Surah Ar-Rahman", 55, 1),
       Triple("Surah Al-Waqi’ah", 56, 1),
+      Triple("Surah Al-Jumu‘ah", 62, 1),
       Triple("Surah Al-Mulk", 67, 1),
       Triple("Juz’ ‘Amma", 78, 1),
       Triple("the end of the Qur’an", 114, 6)
     ).map { (title, sura, ayah) -> ReelsLandmark(title, page(sura, ayah), true) }
+    val quarter = ReelsLandmark("a quarter of the Qur’an", ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES / 4, true)
     val halfway = ReelsLandmark("the halfway point of the Qur’an", ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES / 2, true)
     val juzs = (2..29).map { ReelsLandmark("Juz’ $it", info.getStartingPageForJuz(it), false) }
-    (named + halfway + juzs).sortedWith(compareBy<ReelsLandmark> { it.page }.thenBy { if (it.isNamed) 0 else 1 })
+    (named + quarter + halfway + juzs).sortedWith(compareBy<ReelsLandmark> { it.page }.thenBy { if (it.isNamed) 0 else 1 })
   }
 
   /** The first landmark on or after [page], the next page to read. */
@@ -137,7 +145,12 @@ data class ReelsVirtue(val sura: Int, val ayahs: IntRange?, val line: String) {
       ReelsVirtue(113, null, "Al-Falaq and An-Nas: ayahs the like of which have never been seen · Muslim 814"),
       ReelsVirtue(114, null, "Al-Falaq and An-Nas: ayahs the like of which have never been seen · Muslim 814"),
       ReelsVirtue(2, null, "Shaytan flees from the house in which Surah Al-Baqarah is recited · Muslim 780"),
-      ReelsVirtue(3, null, "Al-Baqarah and Al ‘Imran come on the Day of Resurrection like two clouds shading their companions · Muslim 804")
+      ReelsVirtue(3, null, "Al-Baqarah and Al ‘Imran come on the Day of Resurrection like two clouds shading their companions · Muslim 804"),
+      ReelsVirtue(17, null, "The Prophet ﷺ would not sleep until he recited Al-Isra and Az-Zumar · Tirmidhi 2920"),
+      ReelsVirtue(39, null, "The Prophet ﷺ would not sleep until he recited Al-Isra and Az-Zumar · Tirmidhi 2920"),
+      ReelsVirtue(32, null, "As-Sajdah: the Prophet ﷺ used to recite it in Fajr on Friday · Bukhari 891"),
+      ReelsVirtue(48, null, "Al-Fath: “A surah was revealed to me tonight that is dearer to me than all the sun rises upon” · Bukhari 4177"),
+      ReelsVirtue(62, null, "Al-Jumu‘ah: the Prophet ﷺ used to recite it in the Friday prayer · Muslim 877")
     )
 
     /** The first virtue found in these pages. */

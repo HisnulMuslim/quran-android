@@ -5,14 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -140,218 +143,203 @@ fun CalendarScreen(
     stringResource(R.string.weekday_sat)
   )
 
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 12.dp, vertical = 8.dp)
-  ) {
-    // Month Navigation Header
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-      IconButton(
-        onClick = {
-          if (displayedMonth1 == 1) {
-            displayedMonth1 = 12
-            displayedYear -= 1
-          } else {
-            displayedMonth1 -= 1
-          }
-        }
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-          contentDescription = stringResource(R.string.cd_previous_month)
-        )
-      }
+  val weeks = cells.chunked(7)
+  val weekCount = weeks.size.coerceAtLeast(1)
 
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-          text = monthTitle,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-          text = hijriSpan,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-      }
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val minRowHeight = (40f * fontScale).dp
+    val minCardHeight = (195f * fontScale).dp
+    val minChromeHeight = (74f * fontScale).dp
+    val minFitHeight = minChromeHeight + minCardHeight + minRowHeight * weekCount
+    val fitsViewport = maxHeight >= minFitHeight
+    val extraHeight = (maxHeight - minFitHeight).coerceAtLeast(0.dp)
 
-      IconButton(
-        onClick = {
-          if (displayedMonth1 == 12) {
-            displayedMonth1 = 1
-            displayedYear += 1
-          } else {
-            displayedMonth1 += 1
-          }
-        }
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = stringResource(R.string.cd_next_month)
-        )
-      }
+    val horizontalPadding = 12.dp
+    val outerVPadding = (6.dp + extraHeight * 0.02f).coerceIn(6.dp, 12.dp)
+    val headerToWeekdayGap = (4.dp + extraHeight * 0.02f).coerceIn(4.dp, 10.dp)
+    val weekdayToGridGap = (4.dp + extraHeight * 0.015f).coerceIn(4.dp, 8.dp)
+    val gridToCardGap = (10.dp + extraHeight * 0.03f).coerceIn(10.dp, 18.dp)
+    val cardPadding = (12.dp + extraHeight * 0.02f).coerceIn(12.dp, 18.dp)
+    val cardDividerTopGap = (8.dp + extraHeight * 0.015f).coerceIn(8.dp, 12.dp)
+    val tileVerticalPadding = (9.dp + extraHeight * 0.03f).coerceIn(9.dp, 16.dp)
+    val tileSpacing = (7.dp + extraHeight * 0.015f).coerceIn(7.dp, 10.dp)
+
+    val rootModifier = if (fitsViewport) {
+      Modifier
+        .fillMaxSize()
+        .padding(horizontal = horizontalPadding, vertical = outerVPadding)
+    } else {
+      Modifier
+        .fillMaxSize()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = horizontalPadding, vertical = outerVPadding)
     }
 
-    Spacer(modifier = Modifier.height(12.dp))
-
-    // Weekday Headers
-    Row(modifier = Modifier.fillMaxWidth()) {
-      weekdays.forEach { dayName ->
-        Text(
-          text = dayName,
-          modifier = Modifier.weight(1f),
-          textAlign = TextAlign.Center,
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // 7-Column Calendar Grid
-    val weeks = cells.chunked(7)
-    weeks.forEach { week ->
+    Column(modifier = rootModifier) {
+      // Month Navigation Header
       Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        IconButton(
+          onClick = {
+            if (displayedMonth1 == 1) {
+              displayedMonth1 = 12
+              displayedYear -= 1
+            } else {
+              displayedMonth1 -= 1
+            }
+          },
+          modifier = Modifier.size(40.dp)
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = stringResource(R.string.cd_previous_month)
+          )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = monthTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+          Text(
+            text = hijriSpan,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+
+        IconButton(
+          onClick = {
+            if (displayedMonth1 == 12) {
+              displayedMonth1 = 1
+              displayedYear += 1
+            } else {
+              displayedMonth1 += 1
+            }
+          },
+          modifier = Modifier.size(40.dp)
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = stringResource(R.string.cd_next_month)
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(headerToWeekdayGap))
+
+      // Weekday Headers
+      Row(modifier = Modifier.fillMaxWidth()) {
+        weekdays.forEach { dayName ->
+          Text(
+            text = dayName,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(weekdayToGridGap))
+
+      // 7-Column Calendar Grid
+      val gridModifier = if (fitsViewport) {
+        Modifier
+          .fillMaxWidth()
+          .weight(1f)
+      } else {
+        Modifier
+          .fillMaxWidth()
+          .height(minRowHeight * weekCount)
+      }
+      CalendarGrid(
+        weeks = weeks,
+        displayedYear = displayedYear,
+        displayedMonth1 = displayedMonth1,
+        selectedDate = selectedDate,
+        fontScale = fontScale,
+        locale = locale,
+        onSelectDay = { day ->
+          selectedDate = Triple(displayedYear, displayedMonth1, day)
+        },
+        modifier = gridModifier
+      )
+
+      Spacer(modifier = Modifier.height(gridToCardGap))
+
+      // Selected Day Prayer Times Card
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(vertical = 2.dp)
+          .padding(horizontal = 4.dp)
       ) {
-        week.forEach { cell ->
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .aspectRatio(0.95f)
-              .padding(2.dp),
-            contentAlignment = Alignment.Center
-          ) {
-            if (cell != null) {
-              val isSelected = selectedDate.first == displayedYear &&
-                selectedDate.second == displayedMonth1 &&
-                selectedDate.third == cell.dayOfMonth
+        Column(modifier = Modifier.padding(cardPadding)) {
+          Text(
+            text = HijriCalendar.formatGregorianFull(selectedCal, locale),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Text(
+            text = HijriCalendar.formatHijriFull(selectedCal, settings.hijriOffsetDays, locale),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(cardDividerTopGap))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+          Spacer(modifier = Modifier.height(8.dp))
 
-              val bgColor = when {
-                isSelected -> MaterialTheme.colorScheme.primaryContainer
-                cell.isToday -> MaterialTheme.colorScheme.surfaceVariant
-                else -> Color.Transparent
-              }
-              val mainTextColor = when {
-                isSelected -> MaterialTheme.colorScheme.primary
-                cell.isToday -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.onBackground
-              }
-              val subText = if (cell.hijriDay == 1) {
-                HijriCalendar.hijriMonthShortName(cell.hijriMonth1Based, locale)
-              } else {
-                cell.hijriDay.toString()
-              }
-
-              Column(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .clip(CircleShape)
-                  .background(bgColor)
-                  .clickable {
-                    selectedDate = Triple(displayedYear, displayedMonth1, cell.dayOfMonth)
-                  }
-                  .padding(horizontal = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+          // 2x3 grid of distinct tiles so all 6 prayer times are unmistakably clear at a glance
+          Column(verticalArrangement = Arrangement.spacedBy(tileSpacing)) {
+            PrayerSlot.entries.chunked(2).forEach { pair ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tileSpacing)
               ) {
-                Text(
-                  text = cell.dayOfMonth.toString(),
-                  fontSize = 15.sp,
-                  fontWeight = if (cell.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
-                  color = mainTextColor
-                )
-                Text(
-                  text = subText,
-                  fontSize = if (cell.hijriDay == 1) 8.sp else 10.sp,
-                  letterSpacing = if (cell.hijriDay == 1) (-0.2).sp else 0.sp,
-                  fontWeight = if (cell.hijriDay == 1) FontWeight.SemiBold else FontWeight.Normal,
-                  color = if (cell.hijriDay == 1) {
-                    MaterialTheme.colorScheme.primary
-                  } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                  },
-                  maxLines = 1,
-                  softWrap = false,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    // Selected Day Prayer Times Card
-    Surface(
-      shape = RoundedCornerShape(16.dp),
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 1.dp,
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 4.dp)
-    ) {
-      Column(modifier = Modifier.padding(16.dp)) {
-        Text(
-          text = HijriCalendar.formatGregorianFull(selectedCal, locale),
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-          text = HijriCalendar.formatHijriFull(selectedCal, settings.hijriOffsetDays, locale),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 2x3 grid of distinct tiles so all 6 prayer times are unmistakably clear at a glance
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          PrayerSlot.entries.chunked(2).forEach { pair ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              pair.forEach { slot ->
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Row(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                pair.forEach { slot ->
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f)
                   ) {
-                    Text(
-                      text = stringResource(slot.labelRes()),
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                      text = PrayerTimeCalculator.formatMinutes(selectedSchedule.minutesFor(slot), is24Hour),
-                      style = MaterialTheme.typography.bodyMedium,
-                      fontWeight = FontWeight.SemiBold,
-                      color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = tileVerticalPadding),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Text(
+                        text = stringResource(slot.labelRes()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                      )
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = PrayerTimeCalculator.formatMinutes(selectedSchedule.minutesFor(slot), is24Hour),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                      )
+                    }
                   }
                 }
               }
@@ -359,8 +347,108 @@ fun CalendarScreen(
           }
         }
       }
-    }
 
-    Spacer(modifier = Modifier.height(16.dp))
+      if (!fitsViewport) {
+        Spacer(modifier = Modifier.height(12.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun CalendarGrid(
+  weeks: List<List<CalendarDayCell?>>,
+  displayedYear: Int,
+  displayedMonth1: Int,
+  selectedDate: Triple<Int, Int, Int>,
+  fontScale: Float,
+  locale: Locale,
+  onSelectDay: (Int) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val weekCount = weeks.size.coerceAtLeast(1)
+  BoxWithConstraints(modifier = modifier) {
+    val rowHeight = maxHeight / weekCount
+    val colWidth = maxWidth / 7f
+    val circleSize = minOf(rowHeight - 4.dp, colWidth - 4.dp, 52.dp).coerceAtLeast((36f * fontScale).dp)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+      weeks.forEach { week ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          week.forEach { cell ->
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+              contentAlignment = Alignment.Center
+            ) {
+              if (cell != null) {
+                val isSelected = selectedDate.first == displayedYear &&
+                  selectedDate.second == displayedMonth1 &&
+                  selectedDate.third == cell.dayOfMonth
+
+                val bgColor = when {
+                  isSelected -> MaterialTheme.colorScheme.primaryContainer
+                  cell.isToday -> MaterialTheme.colorScheme.surfaceVariant
+                  else -> Color.Transparent
+                }
+                val mainTextColor = when {
+                  isSelected -> MaterialTheme.colorScheme.primary
+                  cell.isToday -> MaterialTheme.colorScheme.primary
+                  else -> MaterialTheme.colorScheme.onBackground
+                }
+                val subText = if (cell.hijriDay == 1) {
+                  HijriCalendar.hijriMonthShortName(cell.hijriMonth1Based, locale)
+                } else {
+                  cell.hijriDay.toString()
+                }
+
+                Column(
+                  modifier = Modifier
+                    .size(circleSize)
+                    .clip(CircleShape)
+                    .background(bgColor)
+                    .clickable { onSelectDay(cell.dayOfMonth) }
+                    .padding(horizontal = 2.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center
+                ) {
+                  Text(
+                    text = cell.dayOfMonth.toString(),
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = if (cell.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = mainTextColor,
+                    maxLines = 1,
+                    softWrap = false
+                  )
+                  Spacer(modifier = Modifier.height(1.dp))
+                  Text(
+                    text = subText,
+                    fontSize = if (cell.hijriDay == 1) 8.sp else 10.sp,
+                    lineHeight = if (cell.hijriDay == 1) 10.sp else 12.sp,
+                    letterSpacing = if (cell.hijriDay == 1) (-0.2).sp else 0.sp,
+                    fontWeight = if (cell.hijriDay == 1) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (cell.hijriDay == 1) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

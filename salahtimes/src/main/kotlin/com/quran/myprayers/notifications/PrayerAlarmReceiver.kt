@@ -2,6 +2,7 @@ package com.quran.myprayers.notifications
 
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import com.quran.myprayers.R
 import com.quran.myprayers.core.PrayerPreferences
 import com.quran.myprayers.core.PrayerSlot
 import com.quran.myprayers.core.PrayerTimeCalculator
+import com.quran.myprayers.widget.SalahWidgets
 
 class PrayerAlarmReceiver : BroadcastReceiver() {
 
@@ -23,8 +25,11 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
       Intent.ACTION_BOOT_COMPLETED,
       Intent.ACTION_TIME_CHANGED,
       Intent.ACTION_TIMEZONE_CHANGED,
-      Intent.ACTION_MY_PACKAGE_REPLACED -> {
+      Intent.ACTION_MY_PACKAGE_REPLACED,
+      // "Alarms & reminders" just granted: move notifications and widget refreshes onto exact alarms.
+      AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
         PrayerNotificationScheduler.rescheduleAll(appContext)
+        runCatching { SalahWidgets.updateAll(appContext) }
       }
 
       PrayerNotificationScheduler.ACTION_PRAYER_ALARM -> {

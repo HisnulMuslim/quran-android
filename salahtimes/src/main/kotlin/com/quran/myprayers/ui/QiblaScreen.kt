@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -142,38 +143,45 @@ fun QiblaScreen(
   val labelS = stringResource(R.string.compass_s)
   val labelW = stringResource(R.string.compass_w)
 
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .padding(horizontal = 24.dp, vertical = 20.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.SpaceBetween
-  ) {
-    // Top Toggle
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Text(
-        text = stringResource(R.string.qibla_enable_rotation),
-        style = MaterialTheme.typography.titleMedium,
-        color = colors.onBackground
-      )
-      Spacer(modifier = Modifier.width(16.dp))
-      Switch(
-        checked = rotationEnabled && hasSensor,
-        enabled = hasSensor,
-        onCheckedChange = { rotationEnabled = it }
-      )
-    }
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val dialSize = minOf(
+      290.dp,
+      (maxWidth - 48.dp).coerceAtLeast(210.dp),
+      (maxHeight - 190.dp).coerceAtLeast(210.dp)
+    )
 
-    // Center Compass Dial
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(290.dp)
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 24.dp, vertical = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.SpaceBetween
+    ) {
+      // Top Toggle
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth()
       ) {
+        Text(
+          text = stringResource(R.string.qibla_enable_rotation),
+          style = MaterialTheme.typography.titleMedium,
+          color = colors.onBackground
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Switch(
+          checked = rotationEnabled && hasSensor,
+          enabled = hasSensor,
+          onCheckedChange = { rotationEnabled = it }
+        )
+      }
+
+      // Center Compass Dial
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.size(dialSize)
+        ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
           val cx = size.width / 2f
           val cy = size.height / 2f
@@ -286,18 +294,19 @@ fun QiblaScreen(
       )
     }
 
-    // Bottom Accuracy Hint
-    Text(
-      text = if (hasSensor) {
-        stringResource(R.string.qibla_compass_warning)
-      } else {
-        stringResource(R.string.qibla_no_sensor)
-      },
-      style = MaterialTheme.typography.bodySmall,
-      color = colors.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(bottom = 8.dp)
-    )
+      // Bottom Accuracy Hint
+      Text(
+        text = if (hasSensor) {
+          stringResource(R.string.qibla_compass_warning)
+        } else {
+          stringResource(R.string.qibla_no_sensor)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(bottom = 8.dp)
+      )
+    }
   }
 }
 

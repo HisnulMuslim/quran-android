@@ -2,6 +2,7 @@ package com.quran.myprayers.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.quran.myprayers.widget.SalahWidgets
 import java.util.TimeZone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,20 @@ enum class AppThemeMode(val key: String) {
   companion object {
     fun fromKey(key: String?): AppThemeMode =
       entries.firstOrNull { it.key == key } ?: DARK
+  }
+}
+
+enum class WidgetTheme(val key: String) {
+  CHARCOAL("charcoal"),
+  CHARCOAL_GOLD("charcoal_gold"),
+  FROSTED_GLASS("frosted_glass"),
+  MIDNIGHT_GOLD("midnight_gold"),
+  EMERALD("emerald"),
+  LIGHT("light");
+
+  companion object {
+    fun fromKey(key: String?): WidgetTheme =
+      entries.firstOrNull { it.key == key } ?: CHARCOAL
   }
 }
 
@@ -47,7 +62,9 @@ data class PrayerSettings(
   val ringtoneTitle: String?,
   val vibrateEnabled: Boolean,
   val language: AppLanguage,
-  val themeMode: AppThemeMode
+  val themeMode: AppThemeMode,
+  val widgetTheme: WidgetTheme = WidgetTheme.CHARCOAL,
+  val hijriStartsAtMaghrib: Boolean = true
 ) {
   fun iqamaMinutesFor(slot: PrayerSlot): Int =
     iqamaMinutes[slot] ?: slot.defaultIqamaMinutes
@@ -76,6 +93,8 @@ object PrayerPreferences {
   private const val KEY_VIBRATE = "vibrate_enabled"
   private const val KEY_LANGUAGE = "language"
   private const val KEY_THEME_MODE = "theme_mode"
+  private const val KEY_WIDGET_THEME = "widget_theme"
+  private const val KEY_HIJRI_AT_MAGHRIB = "hijri_starts_at_maghrib"
   private const val KEY_IQAMA_PREFIX = "iqama_min_"
 
   @Volatile
@@ -128,7 +147,9 @@ object PrayerPreferences {
       ringtoneTitle = p.getString(KEY_RINGTONE_TITLE, null),
       vibrateEnabled = p.getBoolean(KEY_VIBRATE, true),
       language = AppLanguage.fromKey(p.getString(KEY_LANGUAGE, null)),
-      themeMode = AppThemeMode.fromKey(p.getString(KEY_THEME_MODE, null))
+      themeMode = AppThemeMode.fromKey(p.getString(KEY_THEME_MODE, null)),
+      widgetTheme = WidgetTheme.fromKey(p.getString(KEY_WIDGET_THEME, null)),
+      hijriStartsAtMaghrib = p.getBoolean(KEY_HIJRI_AT_MAGHRIB, true)
     )
   }
 
@@ -144,6 +165,7 @@ object PrayerPreferences {
         stateFlow = MutableStateFlow(updated)
       }
     }
+    runCatching { SalahWidgets.updateAll(context) }
     return updated
   }
 
@@ -169,6 +191,8 @@ object PrayerPreferences {
       putBoolean(KEY_VIBRATE, s.vibrateEnabled)
       putString(KEY_LANGUAGE, s.language.key)
       putString(KEY_THEME_MODE, s.themeMode.key)
+      putString(KEY_WIDGET_THEME, s.widgetTheme.key)
+      putBoolean(KEY_HIJRI_AT_MAGHRIB, s.hijriStartsAtMaghrib)
       apply()
     }
   }

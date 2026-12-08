@@ -6,31 +6,36 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -174,20 +179,16 @@ Locale: $locale
       title = "Noble Quran Encyclopedia (QuranEnc)",
       summary = "Verified translations across multiple languages",
       url = "https://quranenc.com"
-    ),
-    DataSourceCredit(
-      title = "Tanzil Project",
-      summary = "Verified Quran text & translations",
-      url = "https://tanzil.net"
     )
   )
 }
 
 @Composable
-fun AboutUsDialog(
+fun AboutScreen(
   palette: ReelsUiPalette,
   onDismiss: () -> Unit
 ) {
+  BackHandler(onBack = onDismiss)
   val context = LocalContext.current
   val versionLabel = remember(context) {
     runCatching {
@@ -195,48 +196,80 @@ fun AboutUsDialog(
     }.getOrNull() ?: BuildConfig.VERSION_NAME
   }
 
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    containerColor = palette.cardSurface,
-    titleContentColor = palette.textPrimary,
-    textContentColor = palette.textSecondary,
-    title = {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        Surface(
-          shape = CircleShape,
-          color = palette.emeraldAccent.copy(alpha = 0.14f),
-          modifier = Modifier.size(36.dp)
+  Surface(
+    modifier = Modifier.fillMaxSize(),
+    color = palette.background,
+    contentColor = palette.textPrimary
+  ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      Surface(color = palette.toolbarBg) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .height(56.dp)
+            .padding(start = 6.dp, end = 12.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Icon(
-            imageVector = Icons.Filled.Info,
-            contentDescription = null,
-            tint = palette.emeraldAccent,
-            modifier = Modifier.padding(8.dp)
-          )
-        }
-        Column {
+          IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.reels_about_close),
+              tint = palette.textPrimary
+            )
+          }
+          Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = stringResource(R.string.app_name),
+            text = stringResource(R.string.reels_about_us_title),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = palette.textPrimary
           )
-          Text(
-            text = stringResource(R.string.reels_about_version_format, versionLabel),
-            fontSize = 12.sp,
-            color = palette.textSecondary
-          )
         }
       }
-    },
-    text = {
+
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
       Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = palette.emeraldAccent.copy(alpha = 0.14f),
+            modifier = Modifier.size(42.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Info,
+              contentDescription = null,
+              tint = palette.emeraldAccent,
+              modifier = Modifier.padding(10.dp)
+            )
+          }
+          Column {
+            Text(
+              text = stringResource(R.string.app_name),
+              fontSize = 18.sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.textPrimary
+            )
+            Text(
+              text = stringResource(R.string.reels_about_version_format, versionLabel),
+              fontSize = 12.sp,
+              color = palette.textSecondary
+            )
+          }
+        }
+
         Text(
           text = stringResource(R.string.reels_about_us_body),
           fontSize = 13.5.sp,
@@ -249,6 +282,7 @@ fun AboutUsDialog(
           lineHeight = 18.sp,
           color = palette.textSecondary
         )
+
         Surface(
           shape = RoundedCornerShape(12.dp),
           color = palette.surfaceElevated,
@@ -270,64 +304,33 @@ fun AboutUsDialog(
             )
           }
         }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) {
-        Text(
-          text = stringResource(R.string.reels_about_close),
-          color = palette.emeraldAccent,
-          fontWeight = FontWeight.SemiBold
-        )
-      }
-    }
-  )
-}
 
-@Composable
-fun AboutSourcesDialog(
-  palette: ReelsUiPalette,
-  onDismiss: () -> Unit
-) {
-  val context = LocalContext.current
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    containerColor = palette.cardSurface,
-    titleContentColor = palette.textPrimary,
-    textContentColor = palette.textSecondary,
-    title = {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Public,
-          contentDescription = null,
-          tint = palette.emeraldAccent,
-          modifier = Modifier.size(22.dp)
-        )
-        Text(
-          text = stringResource(R.string.reels_about_sources_title),
-          fontSize = 18.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-      }
-    },
-    text = {
-      Column(
-        modifier = Modifier
-          .heightIn(max = 380.dp)
-          .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
+        HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Public,
+            contentDescription = null,
+            tint = palette.emeraldAccent,
+            modifier = Modifier.size(20.dp)
+          )
+          Text(
+            text = stringResource(R.string.reels_about_sources_title),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary
+          )
+        }
         Text(
           text = stringResource(R.string.reels_about_sources_intro),
           fontSize = 12.5.sp,
           lineHeight = 18.sp,
           color = palette.textSecondary
         )
-        Spacer(modifier = Modifier.height(2.dp))
+
         Surface(
           shape = RoundedCornerShape(12.dp),
           color = palette.surfaceElevated,
@@ -379,18 +382,52 @@ fun AboutSourcesDialog(
             }
           }
         }
-      }
-    },
-    confirmButton = {
-      TextButton(onClick = onDismiss) {
-        Text(
-          text = stringResource(R.string.reels_about_close),
-          color = palette.emeraldAccent,
-          fontWeight = FontWeight.SemiBold
-        )
+
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = palette.surfaceElevated,
+          border = BorderStroke(1.dp, palette.cardStroke),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { ReelsAppInfoActions.openContactUs(context) }
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Email,
+              contentDescription = null,
+              tint = palette.iconNeutral,
+              modifier = Modifier.size(19.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.reels_contact_us_title),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary
+              )
+              Text(
+                text = stringResource(R.string.reels_contact_email),
+                fontSize = 11.5.sp,
+                color = palette.textSecondary
+              )
+            }
+            Icon(
+              imageVector = Icons.Filled.ChevronRight,
+              contentDescription = null,
+              tint = palette.textSecondary,
+              modifier = Modifier.size(16.dp)
+            )
+          }
+        }
       }
     }
-  )
+  }
 }
 
 @Composable

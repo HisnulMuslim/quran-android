@@ -128,7 +128,7 @@ fun ReelsPrayerTimesSheet(
     ReelsPrayerTimesWidget.computeState(context, Calendar.getInstance().apply { timeInMillis = now })
   }
   val snapshot = remember(minute, planState) {
-    if (planState.isActive && !planState.isPaused && !state.isTomorrow) {
+    if (planState.isActive && !planState.isPaused) {
       ReelsKhatmahStore.buildSnapshot(context, { ReelsTodayWidget.surahNameForPage(context, it) })
     } else null
   }
@@ -141,7 +141,9 @@ fun ReelsPrayerTimesSheet(
   }
   val eveningDone = remember(minute, shownEveningKey) { ReelsNightRecitation.isCompleted(context, shownEveningKey) }
   // After midnight last night's Before Sleep can still be recited (until Fajr), above today's list.
-  val lastNightOpen = !state.isTomorrow && currentNightKey != null && currentNightKey != shownEveningKey && !nightDone
+  val lastNightOpen = currentNightKey != null && currentNightKey != shownEveningKey && !nightDone
+  // Tonight's Before Sleep is open (after Isha, before midnight).
+  val tonightOpen = currentNightKey != null && currentNightKey == shownEveningKey
   val nightOpensAt = remember(minute) { ReelsNightRecitation.windowFor(context, Calendar.getInstance()).first }
 
   BackHandler(onBack = onDismiss)
@@ -229,8 +231,7 @@ fun ReelsPrayerTimesSheet(
         DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), Date(state.dayMillis)
       ).toString()
       Text(
-        text = (if (state.isTomorrow) context.getString(R.string.reels_prayer_widget_tomorrow_fmt, gregorian) else gregorian) +
-          " · " + planState.cityName,
+        text = gregorian + " · " + planState.cityName,
         fontSize = 13.sp,
         color = palette.textSecondary
       )
@@ -290,7 +291,7 @@ fun ReelsPrayerTimesSheet(
             onClick = { handleBlockTap(block) }
           )
         }
-        if (snapshot == null && !state.isTomorrow) {
+        if (snapshot == null) {
           ReadingLine(
             icon = Icons.AutoMirrored.Filled.MenuBook,
             text = context.getString(R.string.reels_widget_start_detail),
@@ -302,7 +303,7 @@ fun ReelsPrayerTimesSheet(
         }
         // Before Sleep shown once at the bottom (no top/bottom duplicate).
         if (nightOn) {
-          val showTonight = state.isTomorrow || lastNightOpen
+          val showTonight = tonightOpen || lastNightOpen
           val isDone = if (showTonight) nightDone else eveningDone
           val nightText = when {
             isDone -> context.getString(R.string.reels_prayer_sheet_night_done)

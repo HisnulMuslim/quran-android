@@ -67,6 +67,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bedtime
@@ -80,21 +81,21 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
@@ -273,6 +274,8 @@ class ReelsMainActivity : AppCompatActivity() {
     super.onStop()
     // Leaving the app: the widget shows the latest page, plan ticks and Before Sleep state.
     ReelsTodayWidget.requestUpdate(this)
+    ReelsDailyAyahWidget.requestUpdate(this)
+    ReelsJourneyWidget.requestUpdate(this)
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -392,8 +395,11 @@ private fun ReelsAppRoot(
   }
   var showTranslationsSheet by remember { mutableStateOf(false) }
   var showDisplaySheet by remember { mutableStateOf(false) }
+  var showHomeSettingsScreen by rememberSaveable { mutableStateOf(false) }
   var showAudioManagerSheet by remember { mutableStateOf(false) }
   var showReadingJournalSheet by rememberSaveable { mutableStateOf(false) }
+  var showWidgetsScreen by rememberSaveable { mutableStateOf(false) }
+  var showAboutScreen by rememberSaveable { mutableStateOf(false) }
   var showKhatmahSheet by rememberSaveable { mutableStateOf(false) }
   var showPrayerTimesSheet by rememberSaveable { mutableStateOf(false) }
   // A Firebase "message" push: title (optional) and text, shown over the app with Share.
@@ -634,6 +640,7 @@ private fun ReelsAppRoot(
     showJumpDialog = false
     showTranslationsSheet = false
     showDisplaySheet = false
+    showHomeSettingsScreen = false
     showAudioManagerSheet = false
     showSurahPicker = false
     previewLaunchSeq += 1
@@ -731,8 +738,11 @@ private fun ReelsAppRoot(
     showSurahPicker = false
     showTranslationsSheet = false
     showDisplaySheet = false
+    showHomeSettingsScreen = false
     showAudioManagerSheet = false
     showReadingJournalSheet = false
+    showWidgetsScreen = false
+    showAboutScreen = false
     showKhatmahSheet = false
     showPrayerTimesSheet = false
     showNightCustomizeSheet = false
@@ -826,6 +836,19 @@ private fun ReelsAppRoot(
         selectedHomeTab = ReelsHomeTab.HOME
         showPrayerTimesSheet = true
       }
+      ReelsJourneyWidget.ACTION_OPEN_JOURNEY -> {
+        selectedHomeTab = ReelsHomeTab.HOME
+        showReadingJournalSheet = true
+      }
+      ReelsDailyAyahWidget.ACTION_OPEN_DAILY_AYAH -> {
+        openEntryInPreview(
+          ReelsDailyVerseEntry(
+            sura = req.sura,
+            startAyah = req.startAyah,
+            endAyah = req.endAyah
+          )
+        )
+      }
       ReelsPush.ACTION_HOME -> {
         selectedHomeTab = ReelsHomeTab.HOME
       }
@@ -854,7 +877,7 @@ private fun ReelsAppRoot(
       }
       ReelsPush.ACTION_DAILY_VERSE -> {
         selectedHomeTab = ReelsHomeTab.HOME
-        showDisplaySheet = true
+        showHomeSettingsScreen = true
       }
       ReelsPush.ACTION_MESSAGE -> {
         selectedHomeTab = ReelsHomeTab.HOME
@@ -934,9 +957,9 @@ private fun ReelsAppRoot(
         pendingScrollTarget = pendingScrollTarget,
         onClearPendingScroll = { pendingScrollTarget = null },
         isVideoMode = isReaderVideoMode,
-        rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet ||
+        rootOverlayOpen = showJumpDialog || showSurahPicker || showTranslationsSheet || showDisplaySheet || showHomeSettingsScreen ||
           showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showNightCustomizeSheet || showProtectionSheet || showRuqyahSheet || customRoutineSheet != null ||
-          showRecitationsScreen || showPrayerTimesSheet || showSavedTagsScreen || tagPickerFromHomeItem != null,
+          showRecitationsScreen || showPrayerTimesSheet || showWidgetsScreen || showAboutScreen || showSavedTagsScreen || tagPickerFromHomeItem != null,
         pendingAutoPlayVideoTarget = if (pendingAutoPlayVideoSura != null && pendingAutoPlayVideoAyah != null) {
           Triple(
             pendingAutoPlayVideoSura!!,
@@ -1103,8 +1126,8 @@ private fun ReelsAppRoot(
         val useDarkIcons = !palette.isDark && !useImmersivePreviewChrome
         onSystemBarStylesRequested(useDarkIcons, useDarkIcons)
       }
-      val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet ||
-        showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showPrayerTimesSheet ||
+      val anyHomeModalOpen = showJumpDialog || showTranslationsSheet || showDisplaySheet || showHomeSettingsScreen ||
+        showAudioManagerSheet || showReadingJournalSheet || showKhatmahSheet || showPrayerTimesSheet || showWidgetsScreen || showAboutScreen ||
         tagPickerFromHomeItem != null
       val homeTabStateHolder = rememberSaveableStateHolder()
       Column(
@@ -1133,8 +1156,9 @@ private fun ReelsAppRoot(
                   onOpenJumpDialog = { showJumpDialog = true },
                   onOpenSavedTags = { showSavedTagsScreen = true },
                   onOpenTranslations = { showTranslationsSheet = true },
-                  onOpenDisplaySettings = { showDisplaySheet = true },
+                  onOpenDisplaySettings = { showHomeSettingsScreen = true },
                   onOpenReadingJournal = { showReadingJournalSheet = true },
+                  onOpenWidgets = { showWidgetsScreen = true },
                   onOpenKhatmahPlan = { showKhatmahSheet = true },
                   onOpenPrayerTimes = { showPrayerTimesSheet = true },
                   onOpenKhatmahBlock = openKhatmahBlock,
@@ -1150,6 +1174,7 @@ private fun ReelsAppRoot(
                   onStartCustomRoutine = startCustomRoutine,
                   onOpenCustomRoutine = { customRoutineSheet = it ?: NEW_ROUTINE },
                   onOpenRecitations = { showRecitationsScreen = true },
+                  onOpenAbout = { showAboutScreen = true },
                   onStartFridayKahf = startFridayKahf,
                   onReadKahf = {
                     selectedHomeTab = ReelsHomeTab.HOME
@@ -1213,6 +1238,26 @@ private fun ReelsAppRoot(
       )
     }
 
+    if (showHomeSettingsScreen) {
+      HomeSettingsScreen(
+        catalog = catalog,
+        dataRevision = dataRevision,
+        onOpenTranslations = { showTranslationsSheet = true },
+        onStyleChanged = { styleRevision++ },
+        onContentModeChanged = {
+          dataRevision++
+          styleRevision++
+        },
+        onDailyNotificationChanged = { notifRevision++ },
+        onOpenAudioManager = { showAudioManagerSheet = true },
+        nightRevision = nightRevision,
+        onNightChanged = { nightRevision++ },
+        onOpenNightCustomize = { showNightCustomizeSheet = true },
+        onOpenProtectionCustomize = { showProtectionSheet = true },
+        onDismiss = { showHomeSettingsScreen = false }
+      )
+    }
+
     if (showTranslationsSheet) {
       TranslationsManagerSheet(
         catalog = catalog,
@@ -1228,15 +1273,9 @@ private fun ReelsAppRoot(
 
     if (showDisplaySheet) {
       DisplaySettingsSheet(
-        openedFromHome = activeReaderPage !in 1..604,
-        onOpenNightCustomize = {
-          showDisplaySheet = false
-          showNightCustomizeSheet = true
-        },
-        onOpenProtectionCustomize = {
-          showDisplaySheet = false
-          showProtectionSheet = true
-        },
+        catalog = catalog,
+        dataRevision = dataRevision,
+        onOpenTranslations = { showTranslationsSheet = true },
         onStyleChanged = {
           styleRevision++
         },
@@ -1244,13 +1283,7 @@ private fun ReelsAppRoot(
           dataRevision++
           styleRevision++
         },
-        onDailyNotificationChanged = { notifRevision++ },
         onOpenAudioManager = { showAudioManagerSheet = true },
-        onOpenReadingJournal = { showReadingJournalSheet = true },
-        onOpenPrayerTimes = {
-          showDisplaySheet = false
-          showPrayerTimesSheet = true
-        },
         onDismiss = { showDisplaySheet = false }
       )
     }
@@ -1267,18 +1300,29 @@ private fun ReelsAppRoot(
       )
     }
 
+    if (showWidgetsScreen) {
+      ReelsWidgetsScreen(onDismiss = { showWidgetsScreen = false })
+    }
+
+    if (showAboutScreen) {
+      AboutScreen(palette = palette, onDismiss = { showAboutScreen = false })
+    }
+
     if (showPrayerTimesSheet) {
       ReelsPrayerTimesSheet(
         onOpenBlock = { block ->
           showPrayerTimesSheet = false
+          showHomeSettingsScreen = false
           openKhatmahBlock(block, false)
         },
         onReciteNight = {
           showPrayerTimesSheet = false
+          showHomeSettingsScreen = false
           startNightRecitation()
         },
         onOpenPlan = {
           showPrayerTimesSheet = false
+          showHomeSettingsScreen = false
           showKhatmahSheet = true
         },
         onDismiss = { showPrayerTimesSheet = false }
@@ -1314,6 +1358,7 @@ private fun ReelsAppRoot(
         nightRevision = nightRevision,
         onPlay = { entry ->
           showRecitationsScreen = false
+          showHomeSettingsScreen = false
           when (entry.settings) {
             RecitationSettings.BEFORE_SLEEP -> startNightRecitation()
             RecitationSettings.PROTECTION -> startProtection(null)
@@ -1467,6 +1512,7 @@ private fun ReelsIndexShell(
   onOpenTranslations: () -> Unit,
   onOpenDisplaySettings: () -> Unit,
   onOpenReadingJournal: () -> Unit,
+  onOpenWidgets: () -> Unit = {},
   onOpenKhatmahPlan: () -> Unit,
   onOpenPrayerTimes: () -> Unit = {},
   onOpenKhatmahBlock: (KhatmahBlock, Boolean) -> Unit,
@@ -1482,6 +1528,7 @@ private fun ReelsIndexShell(
   onStartCustomRoutine: (String) -> Unit = {},
   onOpenCustomRoutine: (String?) -> Unit = {},
   onOpenRecitations: () -> Unit = {},
+  onOpenAbout: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit
@@ -1492,8 +1539,6 @@ private fun ReelsIndexShell(
   var searchQuery by remember { mutableStateOf("") }
   val searchFocusRequester = remember { FocusRequester() }
   var showMoreMenu by remember { mutableStateOf(false) }
-  var showAboutUsDialog by remember { mutableStateOf(false) }
-  var showAboutSourcesDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(isSearchExpanded) {
     if (isSearchExpanded) {
@@ -1773,6 +1818,30 @@ private fun ReelsIndexShell(
                   onOpenReadingJournal()
                 }
               )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_routines_settings_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null, tint = palette.iconNeutral) },
+                onClick = {
+                  showMoreMenu = false
+                  onOpenRecitations()
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_prayer_settings_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null, tint = palette.iconNeutral) },
+                onClick = {
+                  showMoreMenu = false
+                  onOpenPrayerTimes()
+                }
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reels_widgets_title), color = palette.textPrimary) },
+                leadingIcon = { Icon(Icons.Filled.Widgets, contentDescription = null, tint = palette.iconNeutral) },
+                onClick = {
+                  showMoreMenu = false
+                  onOpenWidgets()
+                }
+              )
               HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.reels_rate_app_title), color = palette.textPrimary) },
@@ -1791,14 +1860,6 @@ private fun ReelsIndexShell(
                 }
               )
               DropdownMenuItem(
-                text = { Text(stringResource(R.string.reels_contact_us_title), color = palette.textPrimary) },
-                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, tint = palette.iconNeutral) },
-                onClick = {
-                  showMoreMenu = false
-                  ReelsAppInfoActions.openContactUs(context)
-                }
-              )
-              DropdownMenuItem(
                 text = { Text(stringResource(R.string.reels_more_apps_title), color = palette.textPrimary) },
                 leadingIcon = { Icon(Icons.Filled.Apps, contentDescription = null, tint = palette.iconNeutral) },
                 onClick = {
@@ -1806,41 +1867,18 @@ private fun ReelsIndexShell(
                   ReelsAppInfoActions.openMoreApps(context)
                 }
               )
-              HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.reels_about_us_title), color = palette.textPrimary) },
                 leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null, tint = palette.iconNeutral) },
                 onClick = {
                   showMoreMenu = false
-                  showAboutUsDialog = true
-                }
-              )
-              DropdownMenuItem(
-                text = { Text(stringResource(R.string.reels_about_sources_title), color = palette.textPrimary) },
-                leadingIcon = { Icon(Icons.Filled.Public, contentDescription = null, tint = palette.iconNeutral) },
-                onClick = {
-                  showMoreMenu = false
-                  showAboutSourcesDialog = true
+                  onOpenAbout()
                 }
               )
             }
           }
         }
       }
-    }
-
-    if (showAboutUsDialog) {
-      AboutUsDialog(
-        palette = palette,
-        onDismiss = { showAboutUsDialog = false }
-      )
-    }
-
-    if (showAboutSourcesDialog) {
-      AboutSourcesDialog(
-        palette = palette,
-        onDismiss = { showAboutSourcesDialog = false }
-      )
     }
 
     HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
@@ -2596,6 +2634,7 @@ private fun ReelsSurahsIndexContent(
   onStartCustomRoutine: (String) -> Unit = {},
   onOpenCustomRoutine: (String?) -> Unit = {},
   onOpenRecitations: () -> Unit = {},
+  onOpenAbout: () -> Unit = {},
   onStartFridayKahf: () -> Unit = {},
   onReadKahf: () -> Unit = {},
   onOpenSurah: (ReelsSurahInfo, Int?) -> Unit

@@ -47,17 +47,40 @@ import androidx.core.content.ContextCompat
 internal object ReelsNotificationAsk {
   private const val PREFS = "reels_notification_ask"
   private const val KEY_DONE = "done"
+  private const val KEY_SNOOZE_UNTIL_MS = "snooze_until_ms"
+  private const val KEY_NOT_NOW_COUNT = "not_now_count"
+  private const val SNOOZE_DAYS_MS = 14L * 24L * 60L * 60L * 1000L
 
   fun isGranted(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
       ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-  fun shouldAsk(context: Context): Boolean =
-    !isGranted(context) && !prefs(context).getBoolean(KEY_DONE, false) && ReelsQuranDays.totalDays(context) > 0
+  fun shouldAsk(context: Context): Boolean {
+    if (isGranted(context)) return false
+    val p = prefs(context)
+    if (p.getBoolean(KEY_DONE, false)) return false
+    val snoozeUntil = p.getLong(KEY_SNOOZE_UNTIL_MS, 0L)
+    if (snoozeUntil > 0L && System.currentTimeMillis() < snoozeUntil) return false
+    return ReelsQuranDays.totalDays(context) > 0
+  }
 
   fun markDone(context: Context, result: String) {
     prefs(context).edit().putBoolean(KEY_DONE, true).apply()
     ReelsAnalytics.logEvent(context, "notification_ask", mapOf("result" to result))
+  }
+
+  /** First "Not now" snoozes for 14 days; second "Not now" hides permanently. */
+  fun markNotNow(context: Context) {
+    val p = prefs(context)
+    val count = p.getInt(KEY_NOT_NOW_COUNT, 0) + 1
+    val editor = p.edit().putInt(KEY_NOT_NOW_COUNT, count)
+    if (count >= 2) {
+      editor.putBoolean(KEY_DONE, true)
+    } else {
+      editor.putLong(KEY_SNOOZE_UNTIL_MS, System.currentTimeMillis() + SNOOZE_DAYS_MS)
+    }
+    editor.apply()
+    ReelsAnalytics.logEvent(context, "notification_ask", mapOf("result" to "not_now", "count" to count.toString()))
   }
 
   private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -100,10 +123,10 @@ internal fun NotificationAskHomeRow(palette: ReelsUiPalette) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
         Button(
           onClick = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-          colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldAccent, contentColor = Color.White)
+          colors = ButtonDefaults.buttonColors(containerColor = palette.accentFill, contentColor = palette.onAccentFill)
         ) { Text("Turn On", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         TextButton(onClick = {
-          ReelsNotificationAsk.markDone(context, "not_now")
+          ReelsNotificationAsk.markNotNow(context)
           answered = true
         }) { Text("Not now", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary) }
       }

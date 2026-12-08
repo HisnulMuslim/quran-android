@@ -48,7 +48,6 @@ class ReelsPrayerTimesWidgetTest {
   fun afternoon_showsSixTimes_withNextHighlighted() {
     val state = ReelsPrayerTimesWidget.computeState(context, at(13))
     assertThat(state.rows.map { it.kind }).containsExactlyElementsIn(PrayerTimesRowKind.entries).inOrder()
-    assertThat(state.isTomorrow).isFalse()
     assertThat(state.next.kind).isEqualTo(PrayerTimesRowKind.ASR)
     assertThat(rowAt(state, PrayerTimesRowKind.ASR).status).isEqualTo(PrayerRowStatus.NEXT)
     assertThat(rowAt(state, PrayerTimesRowKind.FAJR).status).isEqualTo(PrayerRowStatus.PAST)
@@ -80,19 +79,18 @@ class ReelsPrayerTimesWidgetTest {
   }
 
   @Test
-  fun afterIsha_keepsTodayForHalfAnHour_thenShowsTomorrow() {
+  fun afterIsha_keepsTodayUntilMidnight() {
     val isha = rowAt(ReelsPrayerTimesWidget.computeState(context, at(13)), PrayerTimesRowKind.ISHA).atMillis
     val during = ReelsPrayerTimesWidget.computeState(context, Calendar.getInstance(riyadh).apply { timeInMillis = isha + 5 * 60_000L })
-    assertThat(during.isTomorrow).isFalse()
     assertThat(rowAt(during, PrayerTimesRowKind.ISHA).status).isEqualTo(PrayerRowStatus.NOW)
     assertThat(during.next.kind).isEqualTo(PrayerTimesRowKind.FAJR)
 
+    // Late at night the list is still today's: every prayer past, the next is tomorrow's Fajr.
     val night = ReelsPrayerTimesWidget.computeState(context, at(23))
-    assertThat(night.isTomorrow).isTrue()
-    assertThat(night.rows.first().status).isEqualTo(PrayerRowStatus.NEXT)
-    assertThat(night.rows.drop(1).map { it.status }.toSet()).containsExactly(PrayerRowStatus.UPCOMING)
-    // The Hijri date is tomorrow's too.
-    assertThat(night.hijri).isEqualTo(ReelsPrayerTimesWidget.computeState(context, at(13, day = 6)).hijri)
+    assertThat(night.rows.map { it.status }.toSet()).containsExactly(PrayerRowStatus.PAST)
+    assertThat(night.next.kind).isEqualTo(PrayerTimesRowKind.FAJR)
+    // The Hijri date is still today's.
+    assertThat(night.hijri).isEqualTo(ReelsPrayerTimesWidget.computeState(context, at(13)).hijri)
   }
 
   @Test
@@ -116,6 +114,22 @@ class ReelsPrayerTimesWidgetTest {
     val dhuhr = rowAt(state, PrayerTimesRowKind.DHUHR).atMillis
     val now = Calendar.getInstance(riyadh).apply { timeInMillis = dhuhr + 60_000L }
     assertThat(ReelsPrayerTimesWidget.nextChangeMillis(context, now)).isEqualTo(dhuhr + ReelsPrayerTimesWidget.NOW_WINDOW_MILLIS)
+  }
+
+  @Test
+  fun everyTheme_rendersEveryLayout() {
+    val state = ReelsPrayerTimesWidget.computeState(context, at(13))
+    ReelsWidgetTheme.entries.forEach { theme ->
+      ReelsPrayerTimesWidget.Size.entries.forEach { size ->
+        assertThat(ReelsPrayerTimesWidget.views(context, state, size, theme).apply(context, FrameLayout(context))).isNotNull()
+      }
+      ReelsTodayWidget.Size.entries.forEach { size ->
+        val today = ReelsTodayWidget.computeState(context, at(13))
+        assertThat(ReelsTodayWidget.views(context, today, size, theme).apply(context, FrameLayout(context))).isNotNull()
+        val rows = ReelsRecitationsWidget.rows(context)
+        assertThat(ReelsRecitationsWidget.views(context, rows, size, theme).apply(context, FrameLayout(context))).isNotNull()
+      }
+    }
   }
 
   @Test

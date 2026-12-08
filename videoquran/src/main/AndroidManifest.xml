@@ -96,6 +96,32 @@
           android:resource="@xml/reels_widget_prayer_info" />
     </receiver>
 
+    <receiver
+        android:name=".ReelsDailyAyahWidgetProvider"
+        android:exported="false"
+        android:label="@string/reels_daily_ayah_widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.DATE_CHANGED" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/reels_widget_daily_ayah_info" />
+    </receiver>
+
+    <receiver
+        android:name=".ReelsJourneyWidgetProvider"
+        android:exported="false"
+        android:label="@string/reels_journey_widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.DATE_CHANGED" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/reels_widget_journey_info" />
+    </receiver>
+
     <service
         android:name=".ReelsPlaybackMediaService"
         android:exported="false"

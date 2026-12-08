@@ -3,10 +3,10 @@
   <string name="app_name">Salah Times</string>
 
   <!-- Navigation Tabs -->
-  <string name="tab_prayer_times">Prayer Times</string>
+  <string name="tab_prayer_times">Prayers</string>
   <string name="tab_calendar">Calendar</string>
-  <string name="tab_qibla">Qibla Direction</string>
-  <string name="tab_location">Selected Location</string>
+  <string name="tab_qibla">Qibla</string>
+  <string name="tab_location">Location</string>
 
   <!-- Prayer Names -->
   <string name="prayer_fajr">Fajr</string>
@@ -17,7 +17,7 @@
   <string name="prayer_isha">Isha</string>
 
   <!-- Prayer Times Screen -->
-  <string name="next_prayer_at">%1$s at %2$s</string>
+  <string name="next_prayer_at">%1$s · %2$s</string>
   <string name="countdown_hours_minutes">%1$dH %2$02dM</string>
   <string name="countdown_minutes_only">%1$dM</string>
   <string name="countdown_now">NOW</string>
@@ -83,6 +83,12 @@
   <string name="settings_exact_alarm_title">Exact Prayer Timing</string>
   <string name="settings_exact_alarm_granted">Enabled (exact to the minute)</string>
   <string name="settings_exact_alarm_needed">Tap to allow exact alarm timing</string>
+  <string name="settings_battery_title">Fix delayed notifications</string>
+  <string name="settings_battery_desc">Set Battery to “Unrestricted” so adhan alerts aren’t held back</string>
+  <string name="exact_alarm_ask_title">Alerts on time</string>
+  <string name="exact_alarm_ask_body">Allow “Alarms &amp; reminders” so adhan and iqama alerts arrive exactly on time. Without it, Android may deliver them several minutes late.</string>
+  <string name="exact_alarm_ask_allow">Allow</string>
+  <string name="exact_alarm_ask_later">Not now</string>
   <string name="cd_toggle_prayer_alert">Toggle alert for %1$s</string>
   <string name="settings_iqama_title">Iqama Notifications</string>
   <string name="settings_iqama_enabled">Enabled</string>
@@ -115,4 +121,44 @@
   <string name="notif_prayer_body">%1$s prayer time has begun (%2$s)</string>
   <string name="notif_iqama_title">%1$s Iqama</string>
   <string name="notif_iqama_body">Iqama for %1$s prayer (%2$s)</string>
+
+  <!-- Widgets -->
+  <string name="cd_widgets">Home Screen Widgets</string>
+  <string name="widgets_screen_title">Home Screen Widgets</string>
+  <string name="widgets_settings_section">Home Screen Widgets</string>
+  <string name="widgets_settings_item">Add Widgets</string>
+  <string name="widgets_settings_desc">Add prayer times, upcoming salah, or Hijri date &amp; time widgets</string>
+  <string name="widgets_add_button">Add to Home Screen</string>
+  <string name="widgets_pin_manual">Touch and hold your Home Screen, tap Widgets, and choose Salah Times.</string>
+
+  <string name="widget_prayer_name">Prayer Times</string>
+  <string name="widget_prayer_desc">Full daily prayer schedule with Hijri date, highlighted bands, and live countdown.</string>
+  <string name="widget_upcoming_name">Upcoming Salah</string>
+  <string name="widget_upcoming_desc">Compact widget showing only the next prayer time and live countdown.</string>
+  <string name="widget_datetime_name">Date &amp; Time</string>
+  <string name="widget_datetime_desc">Compact live clock with Hijri and Gregorian dates.</string>
+
+  <string name="widget_next">Next</string>
+  <string name="widget_now">Now</string>
+  <string name="widget_tomorrow_fmt">Tomorrow · %1$s</string>
+  <string name="widget_next_salah_label">NEXT SALAH</string>
+
+  <string name="widget_style_title">Widget Style</string>
+  <string name="widget_style_charcoal">Charcoal Mint</string>
+  <string name="widget_style_charcoal_gold">Charcoal Gold</string>
+  <string name="widget_style_frosted_glass">Dark Indigo</string>
+  <string name="widget_style_midnight_gold">Midnight Blue</string>
+  <string name="widget_style_emerald">Deep Emerald</string>
+  <string name="widget_style_light">Light</string>
+
+  <string name="cd_theme">App &amp; Widget Theme</string>
+  <string name="theme_picker_title">Choose Theme</string>
+  <string name="settings_hijri_maghrib_title">Hijri Day Starts at Maghrib</string>
+  <string name="settings_hijri_maghrib_desc">Advance the Hijri date at sunset</string>
+  <string name="iqama_in_fmt">%1$s Iqama in %2$s</string>
+  <string name="iqama_short_fmt">Iqama in %s</string>
+  <string name="iqama_badge_fmt">IQ %1$dM</string>
+  <string name="widget_prayer_in_fmt">%1$s · %2$s</string>
+  <string name="last_third_label">Last Third of the Night</string>
+  <string name="last_third_short">Last Third of Night</string>
 </resources>

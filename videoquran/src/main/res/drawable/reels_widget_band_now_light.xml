@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Now" (a prayer that began < 30 min ago): the plain band with a gold bar on the leading edge, so only "Next" is filled. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item>
+    <shape android:shape="rectangle">
+      <solid android:color="#0A181A20" />
+    </shape>
+  </item>
+  <item android:gravity="start|fill_vertical" android:width="3dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#9A6B1E" />
+    </shape>
+  </item>
+</layer-list>

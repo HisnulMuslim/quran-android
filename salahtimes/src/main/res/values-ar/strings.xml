@@ -3,10 +3,10 @@
   <string name="app_name">مواقيت الصلاة</string>
 
   <!-- Navigation Tabs -->
-  <string name="tab_prayer_times">أوقات الصلاة</string>
+  <string name="tab_prayer_times">الصلاة</string>
   <string name="tab_calendar">التقويم</string>
-  <string name="tab_qibla">اتجاه القبلة</string>
-  <string name="tab_location">الموقع المحدد</string>
+  <string name="tab_qibla">القبلة</string>
+  <string name="tab_location">الموقع</string>
 
   <!-- Prayer Names -->
   <string name="prayer_fajr">الفجر</string>
@@ -17,7 +17,7 @@
   <string name="prayer_isha">العشاء</string>
 
   <!-- Prayer Times Screen -->
-  <string name="next_prayer_at">%1$s الساعة %2$s</string>
+  <string name="next_prayer_at">%1$s · %2$s</string>
   <string name="countdown_hours_minutes">%1$dس %2$02dد</string>
   <string name="countdown_minutes_only">%1$dد</string>
   <string name="countdown_now">الآن</string>
@@ -83,6 +83,12 @@
   <string name="settings_exact_alarm_title">دقة وقت التنبيه</string>
   <string name="settings_exact_alarm_granted">مفعّل (دقيق بالدقيقة)</string>
   <string name="settings_exact_alarm_needed">اضغط للسماح بالتنبيهات الدقيقة</string>
+  <string name="settings_battery_title">إصلاح تأخر التنبيهات</string>
+  <string name="settings_battery_desc">اضبط البطارية على «غير مقيدة» حتى لا تتأخر تنبيهات الأذان</string>
+  <string name="exact_alarm_ask_title">تنبيهات في وقتها</string>
+  <string name="exact_alarm_ask_body">اسمح بـ «المنبهات والتذكيرات» لتصلك تنبيهات الأذان والإقامة في وقتها تمامًا. بدون ذلك قد يؤخرها أندرويد عدة دقائق.</string>
+  <string name="exact_alarm_ask_allow">السماح</string>
+  <string name="exact_alarm_ask_later">ليس الآن</string>
   <string name="cd_toggle_prayer_alert">تبديل تنبيه صلاة %1$s</string>
   <string name="settings_iqama_title">تنبيهات الإقامة</string>
   <string name="settings_iqama_enabled">مفعّلة</string>
@@ -115,4 +121,44 @@
   <string name="notif_prayer_body">دخل وقت صلاة %1$s (%2$s)</string>
   <string name="notif_iqama_title">إقامة صلاة %1$s</string>
   <string name="notif_iqama_body">حان وقت إقامة صلاة %1$s (%2$s)</string>
+
+  <!-- Widgets -->
+  <string name="cd_widgets">ودجات الشاشة الرئيسية</string>
+  <string name="widgets_screen_title">ودجات الشاشة الرئيسية</string>
+  <string name="widgets_settings_section">ودجات الشاشة الرئيسية</string>
+  <string name="widgets_settings_item">إضافة الودجات</string>
+  <string name="widgets_settings_desc">أضف ودجت أوقات الصلاة أو الصلاة القادمة أو التاريخ والوقت</string>
+  <string name="widgets_add_button">إضافة إلى الشاشة الرئيسية</string>
+  <string name="widgets_pin_manual">اضغط مطولاً على الشاشة الرئيسية، واختر الودجات، ثم مواقيت الصلاة.</string>
+
+  <string name="widget_prayer_name">أوقات الصلاة</string>
+  <string name="widget_prayer_desc">جدول أوقات الصلاة الكامل مع التاريخ الهجري والأشرطة المميزة والعد التنازلي.</string>
+  <string name="widget_upcoming_name">الصلاة القادمة</string>
+  <string name="widget_upcoming_desc">ودجت صغير يعرض الصلاة القادمة والعد التنازلي المباشر فقط.</string>
+  <string name="widget_datetime_name">التاريخ والوقت</string>
+  <string name="widget_datetime_desc">ساعة مباشرة كبيرة مع التاريخ الهجري والميلادي.</string>
+
+  <string name="widget_next">التالي</string>
+  <string name="widget_now">الآن</string>
+  <string name="widget_tomorrow_fmt">غداً · %1$s</string>
+  <string name="widget_next_salah_label">الصلاة القادمة</string>
+
+  <string name="widget_style_title">نمط الودجت</string>
+  <string name="widget_style_charcoal">فحمي نعناعي</string>
+  <string name="widget_style_charcoal_gold">فحمي ذهبي</string>
+  <string name="widget_style_frosted_glass">داكن نيلي</string>
+  <string name="widget_style_midnight_gold">أزرق ليلي</string>
+  <string name="widget_style_emerald">زمردي عميق</string>
+  <string name="widget_style_light">فاتح</string>
+
+  <string name="cd_theme">سمة التطبيق والودجت</string>
+  <string name="theme_picker_title">اختر السمة</string>
+  <string name="settings_hijri_maghrib_title">بداية اليوم الهجري عند المغرب</string>
+  <string name="settings_hijri_maghrib_desc">تقديم التاريخ الهجري عند غروب الشمس</string>
+  <string name="iqama_in_fmt">إقامة %1$s بعد %2$s</string>
+  <string name="iqama_short_fmt">الإقامة بعد %s</string>
+  <string name="iqama_badge_fmt">إق %1$dد</string>
+  <string name="widget_prayer_in_fmt">%1$s · %2$s</string>
+  <string name="last_third_label">الثلث الأخير من الليل</string>
+  <string name="last_third_short">الثلث الأخير من الليل</string>
 </resources>

@@ -165,14 +165,14 @@ object HijriCalendar {
   }
 
   fun formatGregorianFull(cal: Calendar, locale: Locale = Locale.getDefault()): String {
+    val weekday = weekdayName(cal.get(Calendar.DAY_OF_WEEK), locale)
     val day = cal.get(Calendar.DAY_OF_MONTH)
     val month = gregorianMonthName(cal.get(Calendar.MONTH) + 1, locale)
     val year = cal.get(Calendar.YEAR)
-    return String.format(locale, "%02d %s %d", day, month, year)
+    return String.format(locale, "%s, %02d %s %d", weekday, day, month, year)
   }
 
   fun formatHijriFull(cal: Calendar, offsetDays: Int = 0, locale: Locale = Locale.getDefault()): String {
-    val weekday = weekdayName(cal.get(Calendar.DAY_OF_WEEK), locale)
     val hijri = gregorianToHijri(
       cal.get(Calendar.YEAR),
       cal.get(Calendar.MONTH) + 1,
@@ -180,7 +180,7 @@ object HijriCalendar {
       offsetDays
     )
     val month = hijriMonthName(hijri.month1Based, locale)
-    return "$weekday ${hijri.day} $month ${hijri.year}"
+    return "${hijri.day} $month ${hijri.year}"
   }
 
   fun formatHijriMonthSpan(

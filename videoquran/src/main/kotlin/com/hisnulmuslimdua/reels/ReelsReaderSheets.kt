@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import android.text.format.DateFormat
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -17,12 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,8 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -46,6 +48,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,7 +103,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.sharestudio.ShareStudioQari
 import com.quran.mobile.feature.sharestudio.VideoExportCoordinator
@@ -651,29 +655,29 @@ private fun SettingsTabStrip(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Full-page Home Settings: General (theme, daily verse, routines, prayer times, Hijri date, cache),
+ * Reading (with live preview), and Audio. Sub-flows open over it so Back returns to Settings.
+ */
 @Composable
-fun DisplaySettingsSheet(
-  openedFromHome: Boolean = false,
-  /** Opens the Before Sleep schedule & reminder sheet. */
-  onOpenNightCustomize: () -> Unit = {},
-  onOpenProtectionCustomize: () -> Unit = {},
-  /** Opens today's prayer times (with the reading after each Salah). */
-  onOpenPrayerTimes: () -> Unit = {},
+fun HomeSettingsScreen(
+  catalog: List<ReelsTranslationItem>,
+  dataRevision: Int,
+  onOpenTranslations: () -> Unit,
   onStyleChanged: () -> Unit,
   onContentModeChanged: () -> Unit = onStyleChanged,
   onDailyNotificationChanged: () -> Unit = {},
   onOpenAudioManager: () -> Unit = {},
-  onOpenReadingJournal: () -> Unit = {},
+  nightRevision: Int = 0,
+  onNightChanged: () -> Unit = {},
+  onOpenNightCustomize: () -> Unit = {},
+  onOpenProtectionCustomize: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
+  BackHandler(onBack = onDismiss)
   val context = LocalContext.current
   val palette = LocalReelsPalette.current
   val scope = rememberCoroutineScope()
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val qaris = remember {
-    (context.applicationContext as? ShareStudioHost)?.shareStudioDependencies?.getAvailableQaris().orEmpty()
-  }
 
   var appThemeMode by remember { mutableIntStateOf(ReelsPreferences.getAppThemeMode(context)) }
   var darkThemeStyle by remember { mutableIntStateOf(ReelsPreferences.getDarkThemeStyle(context)) }
@@ -684,21 +688,20 @@ fun DisplaySettingsSheet(
   var wantArabic by remember { mutableStateOf(ReelsPreferences.getWantArabicInTranslationView(context)) }
   var includeTranslation by remember { mutableStateOf(ReelsPreferences.getIsIncludeTranslation(context)) }
   var translationBlockStyle by remember { mutableIntStateOf(ReelsPreferences.getTranslationBlockStyle(context)) }
-  var selectedQariId by remember { mutableIntStateOf(ReelsPreferences.getDefaultQariId(context)) }
-  var showReciterPicker by remember { mutableStateOf(false) }
   var notifEnabled by remember { mutableStateOf(ReelsPreferences.isDailyNotificationEnabled(context)) }
-  var wordHighlightEnabled by remember { mutableStateOf(ReelsPreferences.isWordByWordHighlightEnabled(context)) }
-  var playbackSpeed by remember { mutableFloatStateOf(ReelsPreferences.getPlaybackSpeed(context)) }
   var notifHour by remember { mutableIntStateOf(ReelsPreferences.getDailyNotificationHour(context)) }
   var notifMinute by remember { mutableIntStateOf(ReelsPreferences.getDailyNotificationMinute(context)) }
   var pendingTestAfterGrant by remember { mutableStateOf(false) }
   var cacheSizeBytes by remember { mutableLongStateOf(0L) }
   var isClearingCache by remember { mutableStateOf(false) }
   val exportState by VideoExportCoordinator.state.collectAsState()
-  val journalSnapshot by RecitationMilestoneTracker.journalState.collectAsState()
+
+  LaunchedEffect(dataRevision) {
+    wantArabic = ReelsPreferences.getWantArabicInTranslationView(context)
+    includeTranslation = ReelsPreferences.getIsIncludeTranslation(context)
+  }
 
   LaunchedEffect(Unit) {
-    RecitationMilestoneTracker.currentJournalSnapshot(context)
     cacheSizeBytes = withContext(Dispatchers.IO) {
       ReelsCacheManager.calculateCacheSizeBytes(context)
     }
@@ -766,382 +769,55 @@ fun DisplaySettingsSheet(
     }
   }
 
-  val tabOrder = remember(openedFromHome) {
-    if (openedFromHome) {
-      listOf(SettingsSheetTab.GENERAL, SettingsSheetTab.READING, SettingsSheetTab.AUDIO)
-    } else {
-      listOf(SettingsSheetTab.READING, SettingsSheetTab.AUDIO, SettingsSheetTab.GENERAL)
-    }
+  val tabOrder = remember {
+    listOf(SettingsSheetTab.GENERAL, SettingsSheetTab.READING, SettingsSheetTab.AUDIO)
   }
-  var selectedTab by remember(openedFromHome) {
-    mutableStateOf(if (openedFromHome) SettingsSheetTab.GENERAL else SettingsSheetTab.READING)
-  }
-  val isReadingOverlay = !openedFromHome && selectedTab == SettingsSheetTab.READING
+  var selectedTab by remember { mutableStateOf(SettingsSheetTab.GENERAL) }
 
-  val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = sheetShape,
-    containerColor = palette.cardSurface,
-    scrimColor = when {
-      isReadingOverlay -> Color.Black.copy(alpha = 0.12f)
-      palette.isDark -> Color.Black.copy(alpha = 0.68f)
-      else -> BottomSheetDefaults.ScrimColor
-    },
-    dragHandle = null
+  Surface(
+    modifier = Modifier.fillMaxSize(),
+    color = palette.background,
+    contentColor = palette.textPrimary
   ) {
-    val renderDailyReminderCard: @Composable () -> Unit = {
-        DailyNotificationSettingsCard(
-          enabled = notifEnabled,
-          selectedHour = notifHour,
-          selectedMinute = notifMinute,
-          palette = palette,
-          onToggle = { nextEnabled ->
-            if (nextEnabled) {
-              requestOrRunWithNotifPermission(false) {
-                enableAndScheduleReminder(notifHour, notifMinute)
-              }
-            } else {
-              notifEnabled = false
-              ReelsPreferences.setDailyNotificationEnabled(context, false)
-              ReelsDailyNotificationManager.cancelDailyReminder(context)
-              ReelsAnalytics.logDailyReminderToggled(context, false)
-              onDailyNotificationChanged()
-              Toast.makeText(context, R.string.reels_daily_notif_disabled_toast, Toast.LENGTH_SHORT).show()
-            }
-          },
-          onSelectTime = { h, m ->
-            notifHour = h
-            notifMinute = m
-            ReelsPreferences.setDailyNotificationTime(context, h, m)
-            requestOrRunWithNotifPermission(false) {
-              enableAndScheduleReminder(h, m)
-            }
-          },
-          onTestNow = {
-            requestOrRunWithNotifPermission(true) {
-              sendTestNotification()
-            }
-          }
-        )
-      }
-
-      val renderReciterCard: @Composable () -> Unit = {
-        val activeQari = remember(qaris, selectedQariId) {
-          qaris.firstOrNull { it.id == selectedQariId } ?: qaris.firstOrNull()
-        }
-        val activeSupportsWordSync by produceState(
-          initialValue = false,
-          key1 = activeQari?.id,
-          key2 = activeQari?.databasePath
-        ) {
-          value = withContext(Dispatchers.IO) {
-            activeQari != null && ReelsWordTimingEngine.supportsWordSync(context, activeQari)
-          }
-        }
-        Surface(
-          shape = RoundedCornerShape(14.dp),
-          color = palette.surfaceElevated,
-          border = BorderStroke(1.dp, palette.cardStroke),
+    Column(modifier = Modifier.fillMaxSize()) {
+      Surface(color = palette.toolbarBg) {
+        Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = qaris.isNotEmpty()) { showReciterPicker = true }
+            .statusBarsPadding()
+            .height(56.dp)
+            .padding(start = 6.dp, end = 12.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Row(
-              modifier = Modifier.weight(1f),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Filled.GraphicEq,
-                contentDescription = null,
-                tint = palette.iconNeutral,
-                modifier = Modifier.size(19.dp)
-              )
-              Text(
-                text = activeQari?.name ?: stringResource(R.string.reels_audio_select_reciter),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-              )
-              if (activeSupportsWordSync) {
-                Surface(
-                  shape = RoundedCornerShape(999.dp),
-                  color = palette.goldAccent.copy(alpha = 0.14f),
-                  border = BorderStroke(0.75.dp, palette.goldAccent.copy(alpha = 0.4f))
-                ) {
-                  Text(
-                    text = stringResource(R.string.reels_video_mode_word_sync),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.goldAccent,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                  )
-                }
-              }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = palette.pillActionBg,
-              border = BorderStroke(1.dp, palette.pillActionBorder)
-            ) {
-              Text(
-                text = stringResource(com.quran.mobile.feature.sharestudio.R.string.share_range_change),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.emeraldAccent,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-              )
-            }
-          }
-        }
-      }
-
-      val renderOfflineStorageSection: @Composable () -> Unit = {
-        val offlineAudioBytes by produceState(initialValue = 0L, key1 = qaris) {
-          value = withContext(Dispatchers.IO) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = stringResource(R.string.reels_audio_section_offline_storage),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.textSecondary
-          )
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = palette.surfaceElevated,
-            border = BorderStroke(1.dp, palette.cardStroke),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable {
-                onDismiss()
-                onOpenAudioManager()
-              }
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Filled.CloudDownload,
-                contentDescription = null,
-                tint = palette.iconNeutral,
-                modifier = Modifier.size(19.dp)
-              )
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = stringResource(R.string.reels_audio_mgr_entry_title),
-                  fontSize = 13.5.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = palette.textPrimary
-                )
-                Text(
-                  text = if (offlineAudioBytes > 0L) {
-                    ReelsAudioStorage.formatStorageSize(offlineAudioBytes)
-                  } else {
-                    stringResource(R.string.reels_audio_mgr_entry_empty)
-                  },
-                  fontSize = 11.sp,
-                  color = if (offlineAudioBytes > 0L) palette.emeraldAccent else palette.textSecondary
-                )
-              }
-              Icon(
-                imageVector = Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = palette.textSecondary,
-                modifier = Modifier.size(18.dp)
-              )
-            }
-          }
-        }
-      }
-
-      val renderWordHighlightCard: @Composable () -> Unit = {
-        Surface(
-          shape = RoundedCornerShape(14.dp),
-          color = palette.surfaceElevated,
-          border = BorderStroke(1.dp, palette.cardStroke)
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
+          IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
             Icon(
-              imageVector = Icons.Filled.AutoAwesome,
-              contentDescription = null,
-              tint = if (wordHighlightEnabled) palette.iconNeutral else palette.textSecondary,
-              modifier = Modifier.size(19.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = stringResource(R.string.reels_word_highlight_title),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary
-              )
-              Text(
-                text = stringResource(R.string.reels_word_highlight_subtitle),
-                fontSize = 11.sp,
-                lineHeight = 14.5.sp,
-                color = palette.textSecondary
-              )
-            }
-            Switch(
-              checked = wordHighlightEnabled,
-              onCheckedChange = { nextEnabled ->
-                wordHighlightEnabled = nextEnabled
-                ReelsPreferences.setWordByWordHighlightEnabled(context, nextEnabled)
-                onStyleChanged()
-              },
-              colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.onAccentFill,
-                checkedTrackColor = palette.accentFill,
-                checkedBorderColor = palette.activeBorder,
-                uncheckedThumbColor = palette.textSecondary,
-                uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
-                uncheckedBorderColor = palette.cardStroke
-              )
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.reels_about_close),
+              tint = palette.textPrimary
             )
           }
-        }
-      }
-
-      val renderReaderAppearance: @Composable () -> Unit = {
-        ReaderDisplayControlsSection(
-          readingTheme = readingTheme,
-          ayahSize = ayahSize,
-          translationSize = translationSize,
-          arabicFont = arabicFont,
-          wantArabic = wantArabic,
-          includeTranslation = includeTranslation,
-          translationBlockStyle = translationBlockStyle,
-          palette = palette,
-          onReadingThemeSelect = { themeId ->
-            readingTheme = themeId
-            ReelsPreferences.setReadingTheme(context, themeId)
-            onStyleChanged()
-          },
-          onTextModeSelect = { nextWantArabic, nextIncludeTranslation ->
-            wantArabic = nextWantArabic
-            includeTranslation = nextIncludeTranslation
-            ReelsPreferences.setWantArabicInTranslationView(context, nextWantArabic)
-            ReelsPreferences.setIsIncludeTranslation(context, nextIncludeTranslation)
-            onContentModeChanged()
-          },
-          onTranslationBlockStyleSelect = { nextStyle ->
-            translationBlockStyle = nextStyle
-            ReelsPreferences.setTranslationBlockStyle(context, nextStyle)
-            onStyleChanged()
-          },
-          onArabicFontSelect = { fontAsset ->
-            arabicFont = fontAsset
-            ReelsPreferences.setArabicFont(context, fontAsset)
-            onStyleChanged()
-          },
-          onTextSizeChange = { nextAyah, nextTrans ->
-            ayahSize = nextAyah
-            translationSize = nextTrans
-            ReelsPreferences.setTextSizes(context, nextAyah, nextTrans)
-            onStyleChanged()
-          }
-        )
-      }
-
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(sheetShape)
-        .drawWithContent {
-          drawContent()
-          val strokePx = 1.dp.toPx()
-          val radiusPx = 24.dp.toPx().coerceAtMost(size.width / 2f)
-          val inset = strokePx / 2f
-          val path = Path().apply {
-            moveTo(inset, radiusPx)
-            arcTo(
-              rect = Rect(inset, inset, radiusPx * 2f - inset, radiusPx * 2f - inset),
-              startAngleDegrees = 180f,
-              sweepAngleDegrees = 90f,
-              forceMoveTo = false
-            )
-            lineTo(size.width - radiusPx, inset)
-            arcTo(
-              rect = Rect(size.width - radiusPx * 2f + inset, inset, size.width - inset, radiusPx * 2f - inset),
-              startAngleDegrees = 270f,
-              sweepAngleDegrees = 90f,
-              forceMoveTo = false
-            )
-          }
-          drawPath(
-            path = path,
-            color = palette.sheetTopRim,
-            style = Stroke(width = strokePx)
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = stringResource(R.string.reels_home_settings_title),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary
           )
         }
-        .heightIn(
-          min = when {
-            isReadingOverlay -> 0.dp
-            openedFromHome -> 580.dp
-            else -> 430.dp
-          },
-          max = if (isReadingOverlay) 430.dp else 640.dp
-        )
-        .navigationBarsPadding()
-    ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 10.dp, bottom = 6.dp),
-        contentAlignment = Alignment.Center
-      ) {
-        Box(
-          modifier = Modifier
-            .size(width = 36.dp, height = 4.dp)
-            .clip(CircleShape)
-            .background(palette.textSecondary.copy(alpha = 0.45f))
-        )
       }
 
-      Text(
-        text = stringResource(
-          if (openedFromHome) R.string.reels_home_settings_title else R.string.reels_display_settings_title
-        ),
-        fontSize = 19.sp,
-        fontWeight = FontWeight.Bold,
-        color = palette.textPrimary,
-        modifier = Modifier.padding(horizontal = 20.dp)
-      )
-
-      Spacer(modifier = Modifier.height(8.dp))
-
-      SettingsTabStrip(
-        tabs = tabOrder,
-        selectedTab = selectedTab,
-        palette = palette,
-        onSelect = { selectedTab = it }
-      )
+      Surface(color = palette.toolbarBg) {
+        SettingsTabStrip(
+          tabs = tabOrder,
+          selectedTab = selectedTab,
+          palette = palette,
+          onSelect = { selectedTab = it }
+        )
+      }
 
       HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
 
-      if (openedFromHome && selectedTab == SettingsSheetTab.READING) {
+      if (selectedTab == SettingsSheetTab.READING) {
         Box(
           modifier = Modifier
             .fillMaxWidth()
@@ -1164,15 +840,15 @@ fun DisplaySettingsSheet(
       key(selectedTab) {
         Column(
           modifier = Modifier
-            .weight(1f, fill = false)
+            .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
           when (selectedTab) {
             SettingsSheetTab.GENERAL -> {
-              // App Theme Segmented Switch
               SegmentedSettingRow(
                 label = stringResource(R.string.reels_app_theme_label),
                 options = listOf(
@@ -1202,30 +878,54 @@ fun DisplaySettingsSheet(
                 )
               }
 
-              if (openedFromHome) {
-                ReadingJournalEntryCard(
-                  snapshot = journalSnapshot,
-                  palette = palette,
-                  onClick = {
-                    onDismiss()
-                    onOpenReadingJournal()
-                  }
-                )
-              }
-
-              renderDailyReminderCard()
-
-              NightRecitationSettingsRow(
-                palette = palette,
-                onChanged = onDailyNotificationChanged,
-                onOpenSchedule = onOpenNightCustomize
+              Text(
+                text = stringResource(R.string.reels_reminders_section_label),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (palette.isDark) palette.textSecondary else palette.emeraldAccent
               )
 
-              ProtectionSettingsRow(palette = palette, onOpenSettings = onOpenProtectionCustomize)
+              DailyNotificationSettingsCard(
+                enabled = notifEnabled,
+                selectedHour = notifHour,
+                selectedMinute = notifMinute,
+                palette = palette,
+                onToggle = { nextEnabled ->
+                  if (nextEnabled) {
+                    requestOrRunWithNotifPermission(false) {
+                      enableAndScheduleReminder(notifHour, notifMinute)
+                    }
+                  } else {
+                    notifEnabled = false
+                    ReelsPreferences.setDailyNotificationEnabled(context, false)
+                    ReelsDailyNotificationManager.cancelDailyReminder(context)
+                    ReelsAnalytics.logDailyReminderToggled(context, false)
+                    onDailyNotificationChanged()
+                    Toast.makeText(context, R.string.reels_daily_notif_disabled_toast, Toast.LENGTH_SHORT).show()
+                  }
+                },
+                onSelectTime = { h, m ->
+                  notifHour = h
+                  notifMinute = m
+                  ReelsPreferences.setDailyNotificationTime(context, h, m)
+                  requestOrRunWithNotifPermission(false) {
+                    enableAndScheduleReminder(h, m)
+                  }
+                },
+                onTestNow = {
+                  requestOrRunWithNotifPermission(true) {
+                    sendTestNotification()
+                  }
+                }
+              )
 
-              PrayerTimesSettingsRow(palette = palette, onClick = onOpenPrayerTimes)
-
-              TodayWidgetSettingsRow(palette = palette)
+              RoutineRemindersSettings(
+                nightRevision = nightRevision,
+                palette = palette,
+                onNightChanged = onNightChanged,
+                onOpenNightCustomize = onOpenNightCustomize,
+                onOpenProtectionCustomize = onOpenProtectionCustomize
+              )
 
               HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
 
@@ -1326,47 +1026,652 @@ fun DisplaySettingsSheet(
             }
 
             SettingsSheetTab.READING -> {
-              renderReaderAppearance()
+              ReaderDisplayControlsSection(
+                readingTheme = readingTheme,
+                ayahSize = ayahSize,
+                translationSize = translationSize,
+                arabicFont = arabicFont,
+                wantArabic = wantArabic,
+                includeTranslation = includeTranslation,
+                translationBlockStyle = translationBlockStyle,
+                catalog = catalog,
+                dataRevision = dataRevision,
+                palette = palette,
+                onOpenTranslations = onOpenTranslations,
+                onReadingThemeSelect = { themeId ->
+                  readingTheme = themeId
+                  ReelsPreferences.setReadingTheme(context, themeId)
+                  onStyleChanged()
+                },
+                onTextModeSelect = { nextWantArabic, nextIncludeTranslation ->
+                  wantArabic = nextWantArabic
+                  includeTranslation = nextIncludeTranslation
+                  ReelsPreferences.setWantArabicInTranslationView(context, nextWantArabic)
+                  ReelsPreferences.setIsIncludeTranslation(context, nextIncludeTranslation)
+                  onContentModeChanged()
+                },
+                onTranslationBlockStyleSelect = { nextStyle ->
+                  translationBlockStyle = nextStyle
+                  ReelsPreferences.setTranslationBlockStyle(context, nextStyle)
+                  onStyleChanged()
+                },
+                onArabicFontSelect = { fontAsset ->
+                  arabicFont = fontAsset
+                  ReelsPreferences.setArabicFont(context, fontAsset)
+                  onStyleChanged()
+                },
+                onTextSizeChange = { nextAyah, nextTrans ->
+                  ayahSize = nextAyah
+                  translationSize = nextTrans
+                  ReelsPreferences.setTextSizes(context, nextAyah, nextTrans)
+                  onStyleChanged()
+                }
+              )
             }
 
             SettingsSheetTab.AUDIO -> {
-              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                  text = stringResource(R.string.reels_audio_section_recitation),
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = palette.textSecondary
-                )
-                renderReciterCard()
-                renderWordHighlightCard()
-                SegmentedSettingRow(
-                  label = stringResource(R.string.reels_audio_playback_speed_label),
-                  options = ReelsPreferences.SUPPORTED_PLAYBACK_SPEEDS.map { speedOption ->
-                    speedOption to ReelsAudioControls.formatPlaybackSpeedLabel(speedOption)
-                  },
-                  selectedOption = playbackSpeed,
-                  palette = palette,
-                  onSelect = { nextSpeed ->
-                    playbackSpeed = nextSpeed
-                    val audioPlayer = (context.applicationContext as? ReelsApplication)?.reelsAudioPlayer
-                    if (audioPlayer != null) {
-                      audioPlayer.setPlaybackSpeed(nextSpeed)
-                    } else {
-                      ReelsPreferences.setPlaybackSpeed(context, nextSpeed)
-                    }
-                    onStyleChanged()
-                  }
-                )
-              }
-
-              HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
-
-              renderOfflineStorageSection()
+              AudioSettingsTabContent(
+                palette = palette,
+                onStyleChanged = onStyleChanged,
+                onOpenAudioManager = onOpenAudioManager
+              )
             }
           }
 
           Spacer(modifier = Modifier.height(8.dp))
         }
+      }
+    }
+  }
+}
+
+/**
+ * Before Sleep and Morning & Evening reminders in Home Settings > General (iOS VQSettingsForm).
+ * Switching one on also turns its card on, since a reminder only fires while the card is on;
+ * switching it off leaves the card alone. Tapping the row opens the routine's own page.
+ */
+@Composable
+private fun RoutineRemindersSettings(
+  nightRevision: Int,
+  palette: ReelsUiPalette,
+  onNightChanged: () -> Unit,
+  onOpenNightCustomize: () -> Unit,
+  onOpenProtectionCustomize: () -> Unit
+) {
+  val context = LocalContext.current
+  val protectionRevision by ReelsProtection.revision.collectAsState()
+  var localRevision by remember { mutableIntStateOf(0) }
+  val nightOn = remember(nightRevision, localRevision) {
+    ReelsNightRecitation.isEnabled(context) && ReelsNightRecitation.isReminderEnabled(context)
+  }
+  val nightSummary = remember(nightRevision, localRevision) { ReelsNightRecitation.scheduleSummary(context) }
+  val protectionOn = remember(protectionRevision, localRevision) {
+    ReelsProtection.isEnabled(context) && ReelsProtection.isReminderEnabled(context)
+  }
+
+  fun enableNight() {
+    ReelsNightRecitation.setEnabled(context, true)
+    ReelsNightRecitation.setReminderEnabled(context, true)
+    localRevision++
+    onNightChanged()
+  }
+
+  fun enableProtection() {
+    ReelsProtection.setEnabled(context, true)
+    ReelsProtection.setReminderEnabled(context, true)
+    localRevision++
+  }
+
+  var pendingGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
+  var deniedMessage by remember { mutableIntStateOf(0) }
+  val permissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    val action = pendingGrant
+    pendingGrant = null
+    if (granted || ReelsDailyNotificationManager.hasNotificationPermission(context)) {
+      action?.invoke()
+    } else if (deniedMessage != 0) {
+      Toast.makeText(context, deniedMessage, Toast.LENGTH_LONG).show()
+    }
+  }
+
+  fun turnOn(denied: Int, enable: () -> Unit) {
+    if (ReelsDailyNotificationManager.hasNotificationPermission(context) ||
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    ) {
+      enable()
+    } else {
+      pendingGrant = enable
+      deniedMessage = denied
+      permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+
+  RoutineReminderRow(
+    icon = Icons.Filled.Bedtime,
+    title = stringResource(R.string.reels_night_reminder_settings_title),
+    subtitle = nightSummary,
+    checked = nightOn,
+    palette = palette,
+    onClick = onOpenNightCustomize,
+    onCheckedChange = { next ->
+      if (next) {
+        turnOn(R.string.reels_night_reminder_denied) { enableNight() }
+      } else {
+        ReelsNightRecitation.setReminderEnabled(context, false)
+        localRevision++
+        onNightChanged()
+      }
+    }
+  )
+
+  RoutineReminderRow(
+    icon = Icons.Filled.WbSunny,
+    title = stringResource(R.string.reels_protection_reminder_settings_title),
+    subtitle = stringResource(R.string.reels_protection_reminder_settings_subtitle),
+    checked = protectionOn,
+    palette = palette,
+    onClick = onOpenProtectionCustomize,
+    onCheckedChange = { next ->
+      if (next) {
+        turnOn(R.string.reels_protection_reminder_denied) { enableProtection() }
+      } else {
+        ReelsProtection.setReminderEnabled(context, false)
+        localRevision++
+      }
+    }
+  )
+}
+
+@Composable
+private fun RoutineReminderRow(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  palette: ReelsUiPalette,
+  onClick: () -> Unit,
+  onCheckedChange: (Boolean) -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surfaceElevated,
+    border = BorderStroke(1.dp, if (checked) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (checked) palette.iconNeutral else palette.textSecondary,
+        modifier = Modifier.size(20.dp)
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.textPrimary
+        )
+        Text(
+          text = subtitle,
+          fontSize = 11.5.sp,
+          lineHeight = 15.sp,
+          color = palette.textSecondary
+        )
+      }
+      Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = palette.onAccentFill,
+          checkedTrackColor = palette.accentFill,
+          checkedBorderColor = palette.activeBorder,
+          uncheckedThumbColor = palette.textSecondary,
+          uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+          uncheckedBorderColor = palette.cardStroke
+        )
+      )
+    }
+  }
+}
+
+/**
+ * Reader-only bottom sheet ("Reader & Reciter Settings"): Reading & Audio tabs.
+ * Keeps a light scrim and ~half-height cap on Reading so the page stays visible behind it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DisplaySettingsSheet(
+  catalog: List<ReelsTranslationItem>,
+  dataRevision: Int,
+  onOpenTranslations: () -> Unit = {},
+  onStyleChanged: () -> Unit,
+  onContentModeChanged: () -> Unit = onStyleChanged,
+  onOpenAudioManager: () -> Unit = {},
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val palette = LocalReelsPalette.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  var readingTheme by remember { mutableIntStateOf(ReelsPreferences.getReadingTheme(context)) }
+  var ayahSize by remember { mutableIntStateOf(ReelsPreferences.getAyahTextSize(context)) }
+  var translationSize by remember { mutableIntStateOf(ReelsPreferences.getTranslationTextSize(context)) }
+  var arabicFont by remember { mutableStateOf(ReelsPreferences.getArabicFont(context)) }
+  var wantArabic by remember { mutableStateOf(ReelsPreferences.getWantArabicInTranslationView(context)) }
+  var includeTranslation by remember { mutableStateOf(ReelsPreferences.getIsIncludeTranslation(context)) }
+  var translationBlockStyle by remember { mutableIntStateOf(ReelsPreferences.getTranslationBlockStyle(context)) }
+
+  LaunchedEffect(dataRevision) {
+    wantArabic = ReelsPreferences.getWantArabicInTranslationView(context)
+    includeTranslation = ReelsPreferences.getIsIncludeTranslation(context)
+  }
+
+  val tabOrder = remember { listOf(SettingsSheetTab.READING, SettingsSheetTab.AUDIO) }
+  var selectedTab by remember { mutableStateOf(SettingsSheetTab.READING) }
+  val isReadingOverlay = selectedTab == SettingsSheetTab.READING
+
+  val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    shape = sheetShape,
+    containerColor = palette.cardSurface,
+    scrimColor = when {
+      isReadingOverlay -> Color.Black.copy(alpha = 0.12f)
+      palette.isDark -> Color.Black.copy(alpha = 0.68f)
+      else -> BottomSheetDefaults.ScrimColor
+    },
+    dragHandle = null
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(sheetShape)
+        .drawWithContent {
+          drawContent()
+          val strokePx = 1.dp.toPx()
+          val radiusPx = 24.dp.toPx().coerceAtMost(size.width / 2f)
+          val inset = strokePx / 2f
+          val path = Path().apply {
+            moveTo(inset, radiusPx)
+            arcTo(
+              rect = Rect(inset, inset, radiusPx * 2f - inset, radiusPx * 2f - inset),
+              startAngleDegrees = 180f,
+              sweepAngleDegrees = 90f,
+              forceMoveTo = false
+            )
+            lineTo(size.width - radiusPx, inset)
+            arcTo(
+              rect = Rect(size.width - radiusPx * 2f + inset, inset, size.width - inset, radiusPx * 2f - inset),
+              startAngleDegrees = 270f,
+              sweepAngleDegrees = 90f,
+              forceMoveTo = false
+            )
+          }
+          drawPath(
+            path = path,
+            color = palette.sheetTopRim,
+            style = Stroke(width = strokePx)
+          )
+        }
+        .heightIn(
+          min = if (isReadingOverlay) 0.dp else 430.dp,
+          max = if (isReadingOverlay) 430.dp else 640.dp
+        )
+        .navigationBarsPadding()
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        Box(
+          modifier = Modifier
+            .size(width = 36.dp, height = 4.dp)
+            .clip(CircleShape)
+            .background(palette.textSecondary.copy(alpha = 0.45f))
+        )
+      }
+
+      Text(
+        text = stringResource(R.string.reels_display_settings_title),
+        fontSize = 19.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.textPrimary,
+        modifier = Modifier.padding(horizontal = 20.dp)
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      SettingsTabStrip(
+        tabs = tabOrder,
+        selectedTab = selectedTab,
+        palette = palette,
+        onSelect = { selectedTab = it }
+      )
+
+      HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+      key(selectedTab) {
+        Column(
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          when (selectedTab) {
+            SettingsSheetTab.READING -> {
+              ReaderDisplayControlsSection(
+                readingTheme = readingTheme,
+                ayahSize = ayahSize,
+                translationSize = translationSize,
+                arabicFont = arabicFont,
+                wantArabic = wantArabic,
+                includeTranslation = includeTranslation,
+                translationBlockStyle = translationBlockStyle,
+                catalog = catalog,
+                dataRevision = dataRevision,
+                palette = palette,
+                onOpenTranslations = {
+                  onDismiss()
+                  onOpenTranslations()
+                },
+                onReadingThemeSelect = { themeId ->
+                  readingTheme = themeId
+                  ReelsPreferences.setReadingTheme(context, themeId)
+                  onStyleChanged()
+                },
+                onTextModeSelect = { nextWantArabic, nextIncludeTranslation ->
+                  wantArabic = nextWantArabic
+                  includeTranslation = nextIncludeTranslation
+                  ReelsPreferences.setWantArabicInTranslationView(context, nextWantArabic)
+                  ReelsPreferences.setIsIncludeTranslation(context, nextIncludeTranslation)
+                  onContentModeChanged()
+                },
+                onTranslationBlockStyleSelect = { nextStyle ->
+                  translationBlockStyle = nextStyle
+                  ReelsPreferences.setTranslationBlockStyle(context, nextStyle)
+                  onStyleChanged()
+                },
+                onArabicFontSelect = { fontAsset ->
+                  arabicFont = fontAsset
+                  ReelsPreferences.setArabicFont(context, fontAsset)
+                  onStyleChanged()
+                },
+                onTextSizeChange = { nextAyah, nextTrans ->
+                  ayahSize = nextAyah
+                  translationSize = nextTrans
+                  ReelsPreferences.setTextSizes(context, nextAyah, nextTrans)
+                  onStyleChanged()
+                }
+              )
+            }
+
+            SettingsSheetTab.AUDIO -> {
+              AudioSettingsTabContent(
+                palette = palette,
+                onStyleChanged = onStyleChanged,
+                onOpenAudioManager = {
+                  onDismiss()
+                  onOpenAudioManager()
+                }
+              )
+            }
+
+            SettingsSheetTab.GENERAL -> Unit
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AudioSettingsTabContent(
+  palette: ReelsUiPalette,
+  onStyleChanged: () -> Unit,
+  onOpenAudioManager: () -> Unit
+) {
+  val context = LocalContext.current
+  val qaris = remember {
+    (context.applicationContext as? ShareStudioHost)?.shareStudioDependencies?.getAvailableQaris().orEmpty()
+  }
+  var selectedQariId by remember { mutableIntStateOf(ReelsPreferences.getDefaultQariId(context)) }
+  var showReciterPicker by remember { mutableStateOf(false) }
+  var wordHighlightEnabled by remember { mutableStateOf(ReelsPreferences.isWordByWordHighlightEnabled(context)) }
+  var playbackSpeed by remember { mutableFloatStateOf(ReelsPreferences.getPlaybackSpeed(context)) }
+
+  val activeQari = remember(qaris, selectedQariId) {
+    qaris.firstOrNull { it.id == selectedQariId } ?: qaris.firstOrNull()
+  }
+  val activeSupportsWordSync by produceState(
+    initialValue = false,
+    key1 = activeQari?.id,
+    key2 = activeQari?.databasePath
+  ) {
+    value = withContext(Dispatchers.IO) {
+      activeQari != null && ReelsWordTimingEngine.supportsWordSync(context, activeQari)
+    }
+  }
+  val offlineAudioBytes by produceState(initialValue = 0L, key1 = qaris) {
+    value = withContext(Dispatchers.IO) { ReelsAudioStorage.computeTotalOfflineBytes(qaris) }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(
+      text = stringResource(R.string.reels_audio_section_recitation),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable(enabled = qaris.isNotEmpty()) { showReciterPicker = true }
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Filled.GraphicEq,
+            contentDescription = null,
+            tint = palette.iconNeutral,
+            modifier = Modifier.size(19.dp)
+          )
+          Text(
+            text = activeQari?.name ?: stringResource(R.string.reels_audio_select_reciter),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+          )
+          if (activeSupportsWordSync) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = palette.goldAccent.copy(alpha = 0.14f),
+              border = BorderStroke(0.75.dp, palette.goldAccent.copy(alpha = 0.4f))
+            ) {
+              Text(
+                text = stringResource(R.string.reels_video_mode_word_sync),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.goldAccent,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+              )
+            }
+          }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = palette.pillActionBg,
+          border = BorderStroke(1.dp, palette.pillActionBorder)
+        ) {
+          Text(
+            text = stringResource(com.quran.mobile.feature.sharestudio.R.string.share_range_change),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.emeraldAccent,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+          )
+        }
+      }
+    }
+
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Filled.AutoAwesome,
+          contentDescription = null,
+          tint = if (wordHighlightEnabled) palette.iconNeutral else palette.textSecondary,
+          modifier = Modifier.size(19.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_word_highlight_title),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = stringResource(R.string.reels_word_highlight_subtitle),
+            fontSize = 11.sp,
+            lineHeight = 14.5.sp,
+            color = palette.textSecondary
+          )
+        }
+        Switch(
+          checked = wordHighlightEnabled,
+          onCheckedChange = { nextEnabled ->
+            wordHighlightEnabled = nextEnabled
+            ReelsPreferences.setWordByWordHighlightEnabled(context, nextEnabled)
+            onStyleChanged()
+          },
+          colors = SwitchDefaults.colors(
+            checkedThumbColor = palette.onAccentFill,
+            checkedTrackColor = palette.accentFill,
+            checkedBorderColor = palette.activeBorder,
+            uncheckedThumbColor = palette.textSecondary,
+            uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
+            uncheckedBorderColor = palette.cardStroke
+          )
+        )
+      }
+    }
+
+    SegmentedSettingRow(
+      label = stringResource(R.string.reels_audio_playback_speed_label),
+      options = ReelsPreferences.SUPPORTED_PLAYBACK_SPEEDS.map { speedOption ->
+        speedOption to ReelsAudioControls.formatPlaybackSpeedLabel(speedOption)
+      },
+      selectedOption = playbackSpeed,
+      palette = palette,
+      onSelect = { nextSpeed ->
+        playbackSpeed = nextSpeed
+        val audioPlayer = (context.applicationContext as? ReelsApplication)?.reelsAudioPlayer
+        if (audioPlayer != null) {
+          audioPlayer.setPlaybackSpeed(nextSpeed)
+        } else {
+          ReelsPreferences.setPlaybackSpeed(context, nextSpeed)
+        }
+        onStyleChanged()
+      }
+    )
+  }
+
+  HorizontalDivider(color = palette.rowDivider, thickness = 0.8.dp)
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = stringResource(R.string.reels_audio_section_offline_storage),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary
+    )
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onOpenAudioManager)
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Filled.CloudDownload,
+          contentDescription = null,
+          tint = palette.iconNeutral,
+          modifier = Modifier.size(19.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_audio_mgr_entry_title),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = if (offlineAudioBytes > 0L) {
+              ReelsAudioStorage.formatStorageSize(offlineAudioBytes)
+            } else {
+              stringResource(R.string.reels_audio_mgr_entry_empty)
+            },
+            fontSize = 11.sp,
+            color = if (offlineAudioBytes > 0L) palette.emeraldAccent else palette.textSecondary
+          )
+        }
+        Icon(
+          imageVector = Icons.Filled.ChevronRight,
+          contentDescription = null,
+          tint = palette.textSecondary,
+          modifier = Modifier.size(18.dp)
+        )
       }
     }
   }
@@ -1381,307 +1686,10 @@ fun DisplaySettingsSheet(
       },
       onOpenAudioManager = {
         showReciterPicker = false
-        onDismiss()
         onOpenAudioManager()
       },
       onDismiss = { showReciterPicker = false }
     )
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NightRecitationSettingsRow(
-  palette: ReelsUiPalette,
-  onChanged: () -> Unit,
-  onOpenSchedule: () -> Unit
-) {
-  val context = LocalContext.current
-  var enabled by remember { mutableStateOf(ReelsNightRecitation.isEnabled(context)) }
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = palette.surfaceElevated,
-    border = BorderStroke(1.dp, if (enabled) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke)
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Icon(
-        Icons.Filled.Bedtime,
-        contentDescription = null,
-        tint = if (enabled) palette.iconNeutral else palette.textSecondary,
-        modifier = Modifier.size(20.dp)
-      )
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(R.string.reels_night_settings_title),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-        Text(
-          text = stringResource(R.string.reels_night_settings_subtitle_fmt, ReelsNightRecitation.scheduleSummary(context)),
-          fontSize = 11.5.sp,
-          lineHeight = 15.sp,
-          color = palette.textSecondary
-        )
-        if (enabled) {
-          Text(
-            text = stringResource(R.string.reels_night_settings_schedule_link),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.emeraldAccent,
-            modifier = Modifier
-              .padding(top = 4.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .clickable(onClick = onOpenSchedule)
-              .padding(vertical = 2.dp)
-          )
-        }
-      }
-      Switch(
-        checked = enabled,
-        onCheckedChange = { next ->
-          enabled = next
-          ReelsNightRecitation.setEnabled(context, next)
-          onChanged()
-        },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = palette.onAccentFill,
-          checkedTrackColor = palette.accentFill,
-          checkedBorderColor = palette.activeBorder,
-          uncheckedThumbColor = palette.textSecondary,
-          uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
-          uncheckedBorderColor = palette.cardStroke
-        )
-      )
-    }
-  }
-}
-
-/** Morning & Evening card on/off, with a link to its recitations and reminder. */
-@Composable
-private fun ProtectionSettingsRow(palette: ReelsUiPalette, onOpenSettings: () -> Unit) {
-  val context = LocalContext.current
-  var enabled by remember { mutableStateOf(ReelsProtection.isEnabled(context)) }
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = palette.surfaceElevated,
-    border = BorderStroke(1.dp, if (enabled) palette.activeBorder.copy(alpha = 0.65f) else palette.cardStroke)
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Icon(
-        ProtectionPeriod.MORNING.icon,
-        contentDescription = null,
-        tint = if (enabled) palette.iconNeutral else palette.textSecondary,
-        modifier = Modifier.size(20.dp)
-      )
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(R.string.reels_protection_settings_title),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-        Text(
-          text = stringResource(R.string.reels_protection_settings_subtitle),
-          fontSize = 11.5.sp,
-          lineHeight = 15.sp,
-          color = palette.textSecondary
-        )
-        if (enabled) {
-          Text(
-            text = stringResource(R.string.reels_protection_settings_link),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.emeraldAccent,
-            modifier = Modifier
-              .padding(top = 4.dp)
-              .clip(RoundedCornerShape(6.dp))
-              .clickable(onClick = onOpenSettings)
-              .padding(vertical = 2.dp)
-          )
-        }
-      }
-      Switch(
-        checked = enabled,
-        onCheckedChange = { next ->
-          enabled = next
-          ReelsProtection.setEnabled(context, next)
-        },
-        colors = SwitchDefaults.colors(
-          checkedThumbColor = palette.onAccentFill,
-          checkedTrackColor = palette.accentFill,
-          checkedBorderColor = palette.activeBorder,
-          uncheckedThumbColor = palette.textSecondary,
-          uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
-          uncheckedBorderColor = palette.cardStroke
-        )
-      )
-    }
-  }
-}
-
-/** "Prayer Times": opens today's times with the reading after each Salah. */
-@Composable
-private fun PrayerTimesSettingsRow(palette: ReelsUiPalette, onClick: () -> Unit) {
-  val context = LocalContext.current
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = palette.surfaceElevated,
-    border = BorderStroke(1.dp, palette.cardStroke),
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
-      .clickable(onClick = onClick)
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Icon(Icons.Filled.Schedule, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = stringResource(R.string.reels_prayer_settings_title),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Bold,
-          color = palette.textPrimary
-        )
-        Text(
-          text = stringResource(R.string.reels_prayer_settings_desc) + " · " + ReelsHijriAdjustment.todayLabel(context),
-          fontSize = 11.5.sp,
-          lineHeight = 15.sp,
-          color = palette.textSecondary
-        )
-      }
-      Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
-    }
-  }
-}
-
-/**
- * "Add a widget": the Today or Prayer Times widget, placed by the launcher (it shows its own
- * confirmation), and the Hijri date adjustment the Prayer Times widget shows.
- */
-@Composable
-private fun TodayWidgetSettingsRow(palette: ReelsUiPalette) {
-  val context = LocalContext.current
-  var hijriOffset by remember { mutableIntStateOf(ReelsHijriAdjustment.get(context)) }
-  val pin: (() -> Boolean) -> Unit = { request ->
-    if (!request()) Toast.makeText(context, R.string.reels_widget_pin_manual, Toast.LENGTH_LONG).show()
-  }
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = palette.surfaceElevated,
-    border = BorderStroke(1.dp, palette.cardStroke),
-    modifier = Modifier.fillMaxWidth()
-  ) {
-    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Filled.Widgets, contentDescription = null, tint = palette.iconNeutral, modifier = Modifier.size(20.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.reels_widget_settings_title),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary
-          )
-          Text(
-            text = stringResource(R.string.reels_widget_settings_desc),
-            fontSize = 11.5.sp,
-            lineHeight = 15.sp,
-            color = palette.textSecondary
-          )
-        }
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        WidgetPinChip(stringResource(R.string.reels_widget_add_today), palette, Modifier.weight(1f)) {
-          pin { ReelsTodayWidget.requestPin(context) }
-        }
-        WidgetPinChip(stringResource(R.string.reels_widget_add_prayer), palette, Modifier.weight(1f)) {
-          pin { ReelsPrayerTimesWidget.requestPin(context) }
-        }
-        WidgetPinChip(stringResource(R.string.reels_widget_add_recitations), palette, Modifier.weight(1f)) {
-          pin { ReelsRecitationsWidget.requestPin(context) }
-        }
-      }
-      HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = palette.cardStroke)
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.reels_hijri_adjust_title),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary
-          )
-          Text(
-            text = ReelsHijriAdjustment.todayLabel(context) +
-              if (hijriOffset != 0) "  (" + (if (hijriOffset > 0) "+" else "−") + kotlin.math.abs(hijriOffset) + ")" else "",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.emeraldAccent
-          )
-          Text(
-            text = stringResource(R.string.reels_hijri_adjust_desc),
-            fontSize = 11.5.sp,
-            lineHeight = 15.sp,
-            color = palette.textSecondary
-          )
-        }
-        IconButton(
-          onClick = {
-            hijriOffset = (hijriOffset - 1).coerceIn(ReelsHijriAdjustment.RANGE)
-            ReelsHijriAdjustment.set(context, hijriOffset)
-          },
-          enabled = hijriOffset > ReelsHijriAdjustment.RANGE.first
-        ) {
-          Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.reels_hijri_adjust_earlier), tint = palette.textPrimary)
-        }
-        IconButton(
-          onClick = {
-            hijriOffset = (hijriOffset + 1).coerceIn(ReelsHijriAdjustment.RANGE)
-            ReelsHijriAdjustment.set(context, hijriOffset)
-          },
-          enabled = hijriOffset < ReelsHijriAdjustment.RANGE.last
-        ) {
-          Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.reels_hijri_adjust_later), tint = palette.textPrimary)
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun WidgetPinChip(label: String, palette: ReelsUiPalette, modifier: Modifier, onClick: () -> Unit) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.emeraldAccent.copy(alpha = 0.14f),
-    border = BorderStroke(1.dp, palette.emeraldAccent.copy(alpha = 0.45f)),
-    modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-  ) {
-    Row(
-      modifier = Modifier.padding(vertical = 9.dp),
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Icon(Icons.Filled.Add, contentDescription = null, tint = palette.emeraldAccent, modifier = Modifier.size(16.dp))
-      Spacer(Modifier.width(4.dp))
-      Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.emeraldAccent)
-    }
   }
 }
 
@@ -2105,7 +2113,10 @@ private fun ReaderDisplayControlsSection(
   wantArabic: Boolean,
   includeTranslation: Boolean,
   translationBlockStyle: Int,
+  catalog: List<ReelsTranslationItem>,
+  dataRevision: Int,
   palette: ReelsUiPalette,
+  onOpenTranslations: () -> Unit,
   onReadingThemeSelect: (Int) -> Unit,
   onTextModeSelect: (Boolean, Boolean) -> Unit,
   onTranslationBlockStyleSelect: (Int) -> Unit,
@@ -2299,7 +2310,71 @@ private fun ReaderDisplayControlsSection(
       }
     }
 
-    // 4. Text Mode Segmented Switch
+    // 4. Active Translation Picker Row
+    val activeTranslationFile = remember(includeTranslation, dataRevision) {
+      if (includeTranslation) {
+        ReelsPreferences.getActiveTranslationFileNames(context).firstOrNull()
+      } else {
+        null
+      }
+    }
+    val activeTranslationLabel = remember(activeTranslationFile, catalog) {
+      if (activeTranslationFile == null) {
+        null
+      } else {
+        catalog.firstOrNull { it.fileName == activeTranslationFile }?.let { item ->
+          val translator = item.translator.ifBlank { item.displayName }
+          if (translator.isNotBlank()) "${item.languageNative} · $translator" else item.languageNative
+        } ?: activeTranslationFile
+      }
+    }
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = palette.surfaceElevated,
+      border = BorderStroke(1.dp, palette.cardStroke),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .clickable(onClick = onOpenTranslations)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Translate,
+          contentDescription = null,
+          tint = palette.iconNeutral,
+          modifier = Modifier.size(19.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.reels_reading_translation_label),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = activeTranslationLabel ?: stringResource(R.string.reels_mode_arabic),
+            fontSize = 11.5.sp,
+            color = if (activeTranslationLabel != null) palette.emeraldAccent else palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Icon(
+          imageVector = Icons.Filled.ChevronRight,
+          contentDescription = null,
+          tint = palette.textSecondary,
+          modifier = Modifier.size(18.dp)
+        )
+      }
+    }
+
+    // 5. Text Mode Segmented Switch
     val modeIndex = when {
       wantArabic && includeTranslation -> 0
       !wantArabic && includeTranslation -> 1

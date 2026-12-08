@@ -13,11 +13,13 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
         <ImageView
+            android:id="@+id/rwt_7"
             android:layout_width="13dp"
             android:layout_height="13dp"
             android:importantForAccessibility="no"
             android:src="@drawable/reels_widget_ic_recitations" />
         <TextView
+            android:id="@+id/rwt_8"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
@@ -75,6 +77,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
         <ImageView
+            android:id="@+id/rwt_9"
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:background="@drawable/reels_widget_play_bg"
@@ -130,6 +133,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
         <ImageView
+            android:id="@+id/rwt_10"
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:background="@drawable/reels_widget_play_bg"
@@ -185,6 +189,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
         <ImageView
+            android:id="@+id/rwt_11"
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:background="@drawable/reels_widget_play_bg"
@@ -240,6 +245,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
         <ImageView
+            android:id="@+id/rwt_12"
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:background="@drawable/reels_widget_play_bg"
@@ -295,6 +301,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
         <ImageView
+            android:id="@+id/rwt_13"
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:background="@drawable/reels_widget_play_bg"

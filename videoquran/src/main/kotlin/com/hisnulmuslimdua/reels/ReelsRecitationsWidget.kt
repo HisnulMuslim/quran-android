@@ -110,6 +110,8 @@ object ReelsRecitationsWidget {
         mapOf(
           SizeF(110f, 100f) to views(context, rows, ReelsTodayWidget.Size.SMALL),
           SizeF(250f, 100f) to views(context, rows, ReelsTodayWidget.Size.MEDIUM),
+          // 2×3 and other tall, narrow sizes: the list, so several routines fit (not one in a tall box).
+          SizeF(110f, 220f) to views(context, rows, ReelsTodayWidget.Size.LARGE),
           SizeF(250f, 250f) to views(context, rows, ReelsTodayWidget.Size.LARGE)
         )
       )
@@ -117,7 +119,7 @@ object ReelsRecitationsWidget {
     val width = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
     val height = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
     val size = when {
-      width >= 250 && height >= 250 -> ReelsTodayWidget.Size.LARGE
+      height >= 220 -> ReelsTodayWidget.Size.LARGE
       width >= 250 -> ReelsTodayWidget.Size.MEDIUM
       else -> ReelsTodayWidget.Size.SMALL
     }
@@ -134,13 +136,19 @@ object ReelsRecitationsWidget {
 
   private data class RowIds(val row: Int, val icon: Int, val title: Int, val detail: Int)
 
-  internal fun views(context: Context, rows: List<RecitationsWidgetRow>, size: ReelsTodayWidget.Size): RemoteViews {
+  internal fun views(
+    context: Context,
+    rows: List<RecitationsWidgetRow>,
+    size: ReelsTodayWidget.Size,
+    theme: ReelsWidgetTheme = ReelsWidgetTheme.get(context)
+  ): RemoteViews {
     val layout = when (size) {
       ReelsTodayWidget.Size.SMALL -> R.layout.reels_widget_recitations_small
       ReelsTodayWidget.Size.MEDIUM -> R.layout.reels_widget_recitations_medium
       ReelsTodayWidget.Size.LARGE -> R.layout.reels_widget_recitations_large
     }
     val views = RemoteViews(context.packageName, layout)
+    ReelsWidgetTheming.apply(context, views, layout, theme)
     if (size == ReelsTodayWidget.Size.SMALL) {
       val first = rows.firstOrNull() ?: return views
       views.setImageViewResource(R.id.widget_row_icon_0, icon(first.id))

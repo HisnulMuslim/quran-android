@@ -60,9 +60,33 @@ class ReelsMotivationTest {
 
   @Test
   fun virtues_andLandmarks_comeFromTheMushaf() {
-    val kursiPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(2, 255)
+    val info = ReelsQuranRepository.quranInfo
+    val kursiPage = info.getPageFromSuraAyah(2, 255)
     assertThat(ReelsVirtue.first(kursiPage..kursiPage)?.line).startsWith("Ayat al-Kursi")
     assertThat(ReelsMilestones.next(kursiPage)?.title).isEqualTo("Ayat al-Kursi")
+
+    val alImranEndPage = info.getPageFromSuraAyah(3, 200)
+    assertThat(ReelsMilestones.next(alImranEndPage)?.title).isEqualTo("the end of Al ‘Imran")
+    assertThat(ReelsMilestones.next(151)?.title).isEqualTo("a quarter of the Qur’an")
+
+    val yusufPage = info.getPageFromSuraAyah(12, 1)
+    assertThat(ReelsMilestones.next(yusufPage)?.title).isEqualTo("Surah Yusuf")
+
+    val israPage = info.getPageFromSuraAyah(17, 1)
+    assertThat(ReelsMilestones.next(israPage)?.title).isEqualTo("Surah Al-Isra")
+    assertThat(ReelsVirtue.first(israPage..israPage)?.line).contains("Tirmidhi 2920")
+
+    val sajdahPage = info.getPageFromSuraAyah(32, 1)
+    assertThat(ReelsMilestones.next(sajdahPage)?.title).isEqualTo("Surah As-Sajdah")
+    assertThat(ReelsVirtue.first(sajdahPage..sajdahPage)?.line).contains("Bukhari 891")
+
+    val fathPage = info.getPageFromSuraAyah(48, 1)
+    assertThat(ReelsMilestones.next(fathPage)?.title).isEqualTo("Surah Al-Fath")
+    assertThat(ReelsVirtue.first(fathPage..fathPage)?.line).contains("Bukhari 4177")
+
+    val jumuahPage = info.getPageFromSuraAyah(62, 1)
+    assertThat(ReelsMilestones.next(jumuahPage)?.title).isEqualTo("Surah Al-Jumu‘ah")
+    assertThat(ReelsVirtue.first(jumuahPage..jumuahPage)?.line).contains("Muslim 877")
   }
 
   @Test

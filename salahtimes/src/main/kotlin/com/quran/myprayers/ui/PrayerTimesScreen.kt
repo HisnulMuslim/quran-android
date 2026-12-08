@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,10 +47,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.quran.myprayers.R
@@ -76,6 +80,10 @@ fun PrayerTimesScreen(
   val context = LocalContext.current
   val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
   var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  var showExactAlarmAsk by remember { mutableStateOf(false) }
+  if (showExactAlarmAsk) {
+    ExactAlarmDialog(onDismiss = { showExactAlarmAsk = false })
+  }
 
   LaunchedEffect(Unit) {
     while (true) {
@@ -88,8 +96,32 @@ fun PrayerTimesScreen(
   val todayCal = remember(nowMillis, tz) {
     Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
   }
+  val yesterdayCal = remember(todayCal) {
+    (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+  }
   val tomorrowCal = remember(todayCal) {
     (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+  }
+
+  val yesterdaySchedule = remember(
+    yesterdayCal.get(Calendar.YEAR),
+    yesterdayCal.get(Calendar.DAY_OF_YEAR),
+    settings.latitude,
+    settings.longitude,
+    settings.timeZoneId,
+    settings.calcMethod,
+    settings.asrMadhab
+  ) {
+    PrayerTimeCalculator.calculateForDate(
+      year = yesterdayCal.get(Calendar.YEAR),
+      month1Based = yesterdayCal.get(Calendar.MONTH) + 1,
+      dayOfMonth = yesterdayCal.get(Calendar.DAY_OF_MONTH),
+      latitude = settings.latitude,
+      longitude = settings.longitude,
+      timeZone = tz,
+      method = settings.calcMethod,
+      madhab = settings.asrMadhab
+    )
   }
 
   val todaySchedule = remember(
@@ -135,66 +167,255 @@ fun PrayerTimesScreen(
   }
 
   val nowMinutes = todayCal.get(Calendar.HOUR_OF_DAY) * 60 + todayCal.get(Calendar.MINUTE)
+  // Today's times stay on screen until midnight (Isha's time runs to about then); only the next
+  // prayer and its countdown look ahead to tomorrow's Fajr. Same rule as Video Quran.
+  val nextIsTomorrow = nowMinutes >= todaySchedule.ishaMinutes
+  val shownSchedule = todaySchedule
+  val activeIqamaSlot = PrayerSlot.obligatorySlots.lastOrNull { slot ->
+    val start = todaySchedule.minutesFor(slot)
+    val end = start + settings.iqamaMinutesFor(slot)
+    nowMinutes in start until end
+  }
+  val activeIqamaRemainingMins = activeIqamaSlot?.let { slot ->
+    (todaySchedule.minutesFor(slot) + settings.iqamaMinutesFor(slot) - nowMinutes).coerceAtLeast(1)
+  }
   val rows = remember(todaySchedule, tomorrowSchedule, nowMinutes) {
-    PrayerTimeCalculator.buildRowCountdowns(todaySchedule, tomorrowSchedule, nowMinutes)
+    PrayerTimeCalculator.buildRowCountdowns(todaySchedule, tomorrowSchedule, nowMinutes).map { row ->
+      // After Isha the next row is tomorrow's Fajr: show its time, not today's.
+      if (row.isNext && todaySchedule.minutesFor(row.slot) <= nowMinutes) {
+        row.copy(minutesOfDay = tomorrowSchedule.minutesFor(row.slot))
+      } else {
+        row
+      }
+    }
   }
   val nextRow = rows.firstOrNull { it.isNext } ?: rows.first()
   val locale = Locale.getDefault()
 
+  val isAfterMaghrib = nowMinutes >= todaySchedule.maghribMinutes
+  val effectiveHijriOffset = settings.hijriOffsetDays +
+    if (settings.hijriStartsAtMaghrib && isAfterMaghrib) 1 else 0
   val gregorianLabel = remember(todayCal, locale) {
     HijriCalendar.formatGregorianFull(todayCal, locale)
   }
-  val hijriLabel = remember(todayCal, settings.hijriOffsetDays, locale) {
-    HijriCalendar.formatHijriFull(todayCal, settings.hijriOffsetDays, locale)
+  val hijriLabel = remember(todayCal, effectiveHijriOffset, locale) {
+    HijriCalendar.formatHijriFull(todayCal, effectiveHijriOffset, locale)
+  }
+  val (nightStartMin, nightEndMin) = if (nowMinutes < todaySchedule.fajrMinutes) {
+    yesterdaySchedule.maghribMinutes to (todaySchedule.fajrMinutes + 1440)
+  } else {
+    todaySchedule.maghribMinutes to (tomorrowSchedule.fajrMinutes + 1440)
+  }
+  val lastThirdMinutes = (nightEndMin - (nightEndMin - nightStartMin) / 3) % 1440
+  val lastThirdFormatted = PrayerTimeCalculator.formatMinutes(lastThirdMinutes, is24Hour)
+  val bannerText = if (activeIqamaSlot != null && activeIqamaRemainingMins != null) {
+    stringResource(
+      R.string.iqama_in_fmt,
+      stringResource(activeIqamaSlot.labelRes()),
+      formatCountdown(activeIqamaRemainingMins)
+    )
+  } else {
+    val nextAt = stringResource(
+      R.string.next_prayer_at,
+      stringResource(nextRow.slot.labelRes()),
+      PrayerTimeCalculator.formatMinutes(nextRow.minutesOfDay, is24Hour)
+    )
+    if (nextIsTomorrow) stringResource(R.string.widget_tomorrow_fmt, nextAt) else nextAt
   }
 
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .verticalScroll(rememberScrollState())
-  ) {
-    HeroBanner(
-      gregorianDate = gregorianLabel,
-      hijriDate = hijriLabel,
-      nextPrayerName = stringResource(nextRow.slot.labelRes()),
-      nextPrayerTime = PrayerTimeCalculator.formatMinutes(nextRow.minutesOfDay, is24Hour),
-      cityName = settings.cityName,
-      onLocationClick = onLocationClick
-    )
+  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val minRowHeight = (56f * fontScale).dp
+    val minHeroHeight = (140f * fontScale).dp
+    val footerHeight = (34f * fontScale).dp
+    val minFitHeight = minHeroHeight + minRowHeight * rows.size + footerHeight + 12.dp
+    val fitsViewport = maxHeight >= minFitHeight
+    val extraHeight = (maxHeight - minFitHeight).coerceAtLeast(0.dp)
+    val heroVPadding = (12.dp + extraHeight * 0.04f).coerceIn(10.dp, 24.dp)
 
-    Spacer(modifier = Modifier.height(4.dp))
+    if (fitsViewport) {
+      Column(modifier = Modifier.fillMaxSize()) {
+        HeroBanner(
+          gregorianDate = gregorianLabel,
+          hijriDate = hijriLabel,
+          bannerText = bannerText,
+          isIqamaActive = activeIqamaSlot != null,
+          cityName = settings.cityName,
+          verticalPadding = heroVPadding,
+          onLocationClick = onLocationClick
+        )
 
-    rows.forEachIndexed { index, row ->
-      PrayerTimeRow(
-        row = row,
-        formattedTime = PrayerTimeCalculator.formatMinutes(row.minutesOfDay, is24Hour),
-        countdownLabel = formatCountdown(row.minutesUntil),
-        isAlertEnabled = settings.isPrayerAlertEnabled(row.slot),
-        onToggleAlert = if (row.slot.isObligatory) {
-          {
-            PrayerPreferences.update(context) { current ->
-              val nextMuted = if (row.slot in current.mutedPrayers) {
-                current.mutedPrayers - row.slot
+        BoxWithConstraints(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        ) {
+          val rowHeight = ((maxHeight - 5.dp) / rows.size.coerceAtLeast(1)).coerceAtLeast(minRowHeight)
+          val badgeSize = (rowHeight - 18.dp).coerceIn(46.dp, 54.dp)
+          Column(modifier = Modifier.fillMaxSize()) {
+            rows.forEachIndexed { index, row ->
+              val isNowIqama = activeIqamaSlot == row.slot
+              val isPast = !row.isNext && !isNowIqama &&
+                nowMinutes >= shownSchedule.minutesFor(row.slot) + settings.iqamaMinutesFor(row.slot)
+              val badgeLabel = if (isNowIqama && activeIqamaRemainingMins != null) {
+                stringResource(R.string.iqama_badge_fmt, activeIqamaRemainingMins)
               } else {
-                current.mutedPrayers + row.slot
+                formatCountdown(row.minutesUntil)
               }
-              current.copy(mutedPrayers = nextMuted)
+              PrayerTimeRow(
+                row = row,
+                isNowIqama = isNowIqama,
+                isPast = isPast,
+                formattedTime = PrayerTimeCalculator.formatMinutes(row.minutesOfDay, is24Hour),
+                countdownLabel = badgeLabel,
+                isAlertEnabled = settings.isPrayerAlertEnabled(row.slot),
+                badgeSize = badgeSize,
+                onToggleAlert = if (row.slot.isObligatory) {
+                  {
+                    PrayerPreferences.update(context) { current ->
+                      val nextMuted = if (row.slot in current.mutedPrayers) {
+                        current.mutedPrayers - row.slot
+                      } else {
+                        current.mutedPrayers + row.slot
+                      }
+                      current.copy(mutedPrayers = nextMuted)
+                    }
+                    PrayerNotificationScheduler.rescheduleAll(context)
+                    if (row.slot in settings.mutedPrayers && settings.notificationsEnabled &&
+                      ExactAlarmPrompt.shouldAsk(context)
+                    ) {
+                      showExactAlarmAsk = true
+                    }
+                  }
+                } else {
+                  null
+                },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .weight(1f)
+              )
+              if (index < rows.lastIndex) {
+                HorizontalDivider(
+                  modifier = Modifier.padding(horizontal = 20.dp),
+                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+              }
             }
-            PrayerNotificationScheduler.rescheduleAll(context)
           }
-        } else {
-          null
         }
-      )
-      if (index < rows.lastIndex) {
-        HorizontalDivider(
-          modifier = Modifier.padding(horizontal = 20.dp),
-          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+
+        LastThirdFooter(
+          formattedTime = lastThirdFormatted,
+          modifier = Modifier.fillMaxWidth()
         )
       }
-    }
+    } else {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+      ) {
+        HeroBanner(
+          gregorianDate = gregorianLabel,
+          hijriDate = hijriLabel,
+          bannerText = bannerText,
+          isIqamaActive = activeIqamaSlot != null,
+          cityName = settings.cityName,
+          verticalPadding = 12.dp,
+          onLocationClick = onLocationClick
+        )
 
-    Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+
+        rows.forEachIndexed { index, row ->
+          val isNowIqama = activeIqamaSlot == row.slot
+          val isPast = !row.isNext && !isNowIqama &&
+            nowMinutes >= shownSchedule.minutesFor(row.slot) + settings.iqamaMinutesFor(row.slot)
+          val badgeLabel = if (isNowIqama && activeIqamaRemainingMins != null) {
+            stringResource(R.string.iqama_badge_fmt, activeIqamaRemainingMins)
+          } else {
+            formatCountdown(row.minutesUntil)
+          }
+          PrayerTimeRow(
+            row = row,
+            isNowIqama = isNowIqama,
+            isPast = isPast,
+            formattedTime = PrayerTimeCalculator.formatMinutes(row.minutesOfDay, is24Hour),
+            countdownLabel = badgeLabel,
+            isAlertEnabled = settings.isPrayerAlertEnabled(row.slot),
+            badgeSize = 50.dp,
+            onToggleAlert = if (row.slot.isObligatory) {
+              {
+                PrayerPreferences.update(context) { current ->
+                  val nextMuted = if (row.slot in current.mutedPrayers) {
+                    current.mutedPrayers - row.slot
+                  } else {
+                    current.mutedPrayers + row.slot
+                  }
+                  current.copy(mutedPrayers = nextMuted)
+                }
+                PrayerNotificationScheduler.rescheduleAll(context)
+                if (row.slot in settings.mutedPrayers && settings.notificationsEnabled &&
+                  ExactAlarmPrompt.shouldAsk(context)
+                ) {
+                  showExactAlarmAsk = true
+                }
+              }
+            } else {
+              null
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(vertical = 4.dp)
+          )
+          if (index < rows.lastIndex) {
+            HorizontalDivider(
+              modifier = Modifier.padding(horizontal = 20.dp),
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+          }
+        }
+
+        LastThirdFooter(
+          formattedTime = lastThirdFormatted,
+          modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun LastThirdFooter(
+  formattedTime: String,
+  modifier: Modifier = Modifier
+) {
+  Column(modifier = modifier) {
+    HorizontalDivider(
+      modifier = Modifier.padding(horizontal = 20.dp),
+      color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    )
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = stringResource(R.string.last_third_label),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.secondary,
+        fontWeight = FontWeight.Medium
+      )
+      Text(
+        text = formattedTime,
+        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.secondary,
+        fontWeight = FontWeight.SemiBold
+      )
+    }
   }
 }
 
@@ -202,9 +423,10 @@ fun PrayerTimesScreen(
 private fun HeroBanner(
   gregorianDate: String,
   hijriDate: String,
-  nextPrayerName: String,
-  nextPrayerTime: String,
+  bannerText: String,
+  isIqamaActive: Boolean,
   cityName: String,
+  verticalPadding: Dp,
   onLocationClick: () -> Unit
 ) {
   val colors = MaterialTheme.colorScheme
@@ -222,7 +444,7 @@ private fun HeroBanner(
           )
         )
       )
-      .padding(horizontal = 20.dp, vertical = 14.dp)
+      .padding(horizontal = 20.dp, vertical = verticalPadding)
   ) {
     // Subtle minimalist crescent silhouette behind the date & next prayer
     Canvas(modifier = Modifier.matchParentSize()) {
@@ -272,10 +494,10 @@ private fun HeroBanner(
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = stringResource(R.string.next_prayer_at, nextPrayerName, nextPrayerTime),
+        text = bannerText,
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.SemiBold,
-        color = colors.primary,
+        color = if (isIqamaActive) colors.secondary else colors.primary,
         textAlign = TextAlign.Center
       )
       Spacer(modifier = Modifier.height(8.dp))
@@ -311,26 +533,47 @@ private fun HeroBanner(
 @Composable
 private fun PrayerTimeRow(
   row: PrayerRowCountdown,
+  isNowIqama: Boolean,
+  isPast: Boolean,
   formattedTime: String,
   countdownLabel: String,
   isAlertEnabled: Boolean,
-  onToggleAlert: (() -> Unit)?
+  badgeSize: Dp,
+  onToggleAlert: (() -> Unit)?,
+  modifier: Modifier = Modifier
 ) {
   val colors = MaterialTheme.colorScheme
-  val highlightBg = if (row.isNext) colors.primaryContainer.copy(alpha = 0.28f) else Color.Transparent
-  val primaryTextColor = if (row.isNext) colors.primary else colors.onBackground
-  val badgeBorderColor = if (row.isNext) colors.primary else colors.outline
+  val highlightBg = when {
+    isNowIqama -> colors.secondary.copy(alpha = 0.14f)
+    row.isNext -> colors.primaryContainer.copy(alpha = 0.28f)
+    else -> Color.Transparent
+  }
+  val primaryTextColor = when {
+    isNowIqama -> colors.secondary
+    row.isNext -> colors.primary
+    isPast -> colors.onBackground.copy(alpha = 0.52f)
+    else -> colors.onBackground
+  }
+  val badgeBorderColor = when {
+    isNowIqama -> colors.secondary
+    row.isNext -> colors.primary
+    else -> colors.onSurfaceVariant.copy(alpha = 0.45f)
+  }
 
   Row(
-    modifier = Modifier
-      .fillMaxWidth()
+    modifier = modifier
       .background(highlightBg)
-      .padding(horizontal = 18.dp, vertical = 10.dp),
+      .padding(horizontal = 18.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
     PrayerSlotIcon(
       slot = row.slot,
-      tint = if (row.isNext) colors.primary else colors.onSurfaceVariant,
+      tint = when {
+        isNowIqama -> colors.secondary
+        row.isNext -> colors.primary
+        isPast -> colors.onSurfaceVariant.copy(alpha = 0.52f)
+        else -> colors.onSurfaceVariant
+      },
       modifier = Modifier.size(28.dp)
     )
 
@@ -339,8 +582,10 @@ private fun PrayerTimeRow(
     Text(
       text = stringResource(row.slot.labelRes()),
       style = MaterialTheme.typography.titleMedium,
-      fontWeight = if (row.isNext) FontWeight.SemiBold else FontWeight.Normal,
+      fontWeight = if (row.isNext || isNowIqama) FontWeight.SemiBold else FontWeight.Normal,
       color = primaryTextColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f)
     )
 
@@ -372,27 +617,41 @@ private fun PrayerTimeRow(
 
     Text(
       text = formattedTime,
-      style = MaterialTheme.typography.titleMedium,
+      style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
       fontWeight = if (row.isNext) FontWeight.SemiBold else FontWeight.Normal,
-      color = primaryTextColor
+      color = primaryTextColor,
+      maxLines = 1,
+      softWrap = false
     )
 
     Spacer(modifier = Modifier.width(14.dp))
 
     Surface(
       shape = CircleShape,
-      color = if (row.isNext) colors.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+      color = when {
+        isNowIqama -> colors.secondary.copy(alpha = 0.18f)
+        row.isNext -> colors.primaryContainer.copy(alpha = 0.55f)
+        else -> Color.Transparent
+      },
       border = BorderStroke(1.5.dp, badgeBorderColor),
-      modifier = Modifier.size(54.dp)
+      modifier = Modifier.size(badgeSize)
     ) {
       Box(contentAlignment = Alignment.Center) {
         Text(
           text = countdownLabel,
-          fontSize = 11.sp,
-          fontWeight = if (row.isNext) FontWeight.SemiBold else FontWeight.Medium,
-          color = if (row.isNext) colors.primary else colors.onSurfaceVariant,
+          fontSize = 10.sp,
+          letterSpacing = (-0.2).sp,
+          fontWeight = if (row.isNext || isNowIqama) FontWeight.SemiBold else FontWeight.Medium,
+          color = when {
+            isNowIqama -> colors.secondary
+            row.isNext -> colors.primary
+            isPast -> colors.onSurfaceVariant.copy(alpha = 0.52f)
+            else -> colors.onSurfaceVariant
+          },
           textAlign = TextAlign.Center,
-          maxLines = 1
+          maxLines = 1,
+          softWrap = false,
+          modifier = Modifier.padding(horizontal = 4.dp)
         )
       }
     }

@@ -180,7 +180,10 @@ object ReelsTodayWidget {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     // Wakes only when the content changes (prayer, block, Before Sleep): the countdown itself is a
     // Chronometer the launcher ticks while it is on screen, so this app never runs to count.
-    alarmManager.setWindow(AlarmManager.RTC, atMillis, 60_000L, tickIntent(context))
+    // Refresh when the countdown reaches 0 (a Chronometer runs on past zero into "−0:42" until
+    // then). A one-shot window is stretched to ~10 min by Android, but a 1-minute repeating alarm
+    // gets only ~45 s, with no exact-alarm permission; the refresh replaces it with the next one.
+    alarmManager.setRepeating(AlarmManager.RTC, atMillis, 60_000L, tickIntent(context))
   }
 
   internal fun cancelTick(context: Context) {
@@ -247,13 +250,20 @@ object ReelsTodayWidget {
     return views(context, state, size)
   }
 
-  internal fun views(context: Context, state: TodayWidgetState, size: Size): RemoteViews {
+  internal fun views(
+    context: Context,
+    state: TodayWidgetState,
+    size: Size,
+    theme: ReelsWidgetTheme = ReelsWidgetTheme.get(context)
+  ): RemoteViews {
     val layout = when (size) {
       Size.SMALL -> R.layout.reels_widget_today_small
       Size.MEDIUM -> R.layout.reels_widget_today_medium
       Size.LARGE -> R.layout.reels_widget_today_large
     }
     val views = RemoteViews(context.packageName, layout)
+    ReelsWidgetTheming.apply(context, views, layout, theme)
+    val colors = theme.colors
     val focusIntent = focusIntent(context, state.focus)
     val prayersIntent = mainIntent(context, REQUEST_PRAYERS, ACTION_OPEN_PRAYER_TIMES, 1, 1)
 
@@ -270,7 +280,7 @@ object ReelsTodayWidget {
         views.setOnClickPendingIntent(R.id.widget_root, focusIntent)
       }
       Size.MEDIUM, Size.LARGE -> {
-        bindFocusCard(context, views, state)
+        bindFocusCard(context, views, state, theme)
         views.setOnClickPendingIntent(R.id.widget_prayer_area, prayersIntent)
         views.setOnClickPendingIntent(R.id.widget_focus_card, focusIntent)
       }
@@ -291,11 +301,15 @@ object ReelsTodayWidget {
         val isNext = prayer.slot == state.next.slot && prayer.atMillis == state.next.atMillis
         val isPast = prayer.atMillis <= state.nowMillis
         val color = when {
-          isNext -> MINT
-          isPast -> WHITE_DIM
-          else -> WHITE_SOFT
+          isNext -> colors.accent
+          isPast -> colors.secondary
+          else -> colors.textSoft
         }
-        views.setInt(ids.first, "setBackgroundResource", if (isNext) R.drawable.reels_widget_cell_next else R.drawable.reels_widget_cell)
+        views.setInt(
+          ids.first,
+          "setBackgroundResource",
+          ReelsWidgetTheming.drawable(theme, if (isNext) R.drawable.reels_widget_cell_next else R.drawable.reels_widget_cell)
+        )
         views.setTextViewText(ids.second, slotName(context, prayer.slot))
         views.setTextViewText(ids.third, formatTime(context, prayer.atMillis))
         views.setTextColor(ids.second, color)
@@ -305,7 +319,8 @@ object ReelsTodayWidget {
     return views
   }
 
-  private fun bindFocusCard(context: Context, views: RemoteViews, state: TodayWidgetState) {
+  private fun bindFocusCard(context: Context, views: RemoteViews, state: TodayWidgetState, theme: ReelsWidgetTheme) {
+    val colors = theme.colors
     val focus = state.focus
     val isNight = focus is TodayWidgetFocus.Night || focus is TodayWidgetFocus.Protection
     views.setTextViewText(
@@ -320,7 +335,7 @@ object ReelsTodayWidget {
         }
       )
     )
-    views.setTextColor(R.id.widget_focus_label, if (isNight) GOLD else WHITE_DIM)
+    views.setTextColor(R.id.widget_focus_label, if (isNight) colors.gold else colors.secondary)
     views.setTextViewText(R.id.widget_focus_title, focusTitle(context, focus))
     views.setTextViewText(R.id.widget_focus_detail, focusDetail(context, focus))
     val sub = when (focus) {
@@ -343,7 +358,7 @@ object ReelsTodayWidget {
     views.setTextViewText(R.id.widget_focus_status, status)
     views.setTextColor(
       R.id.widget_focus_status,
-      if ((focus is TodayWidgetFocus.Block && focus.readyAtMinutes != null) || focus is TodayWidgetFocus.Protection) WHITE_DIM else MINT
+      if ((focus is TodayWidgetFocus.Block && focus.readyAtMinutes != null) || focus is TodayWidgetFocus.Protection) colors.secondary else colors.accent
     )
 
     val action = when (focus) {
@@ -360,8 +375,9 @@ object ReelsTodayWidget {
       views.setInt(
         R.id.widget_focus_action,
         "setBackgroundResource",
-        if (isNight) R.drawable.reels_widget_pill_gold else R.drawable.reels_widget_pill
+        ReelsWidgetTheming.drawable(theme, if (isNight) R.drawable.reels_widget_pill_gold else R.drawable.reels_widget_pill)
       )
+      views.setTextColor(R.id.widget_focus_action, colors.onAccent)
     }
   }
 
@@ -468,10 +484,6 @@ object ReelsTodayWidget {
   internal fun surahNameForPage(context: Context, page: Int): String =
     surahName(context, ReelsQuranRepository.quranInfo.getSuraOnPage(page.coerceIn(1, ReelsKhatmahPlanEngine.TOTAL_MUSHAF_PAGES)))
 
-  private const val MINT = 0xFF6FD3B8.toInt()
-  private const val GOLD = 0xFFE8C987.toInt()
-  private const val WHITE_SOFT = 0xE6FFFFFF.toInt()
-  private const val WHITE_DIM = 0xADFFFFFF.toInt()
 }
 
 class ReelsTodayWidgetProvider : AppWidgetProvider() {
