@@ -76,7 +76,6 @@
   <string name="share_edit_ayah_range">ಆಯತ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ</string>
   <string name="share_ayah_start_label">ಪ್ರಾರಂಭದ ಆಯತ್</string>
   <string name="share_ayah_end_label">ಕೊನೆಯ ಆಯತ್</string>
-  <string name="share_ayah_picker_go">ಸರಿ</string>
   <string name="share_ayah_range_preset_single">1 ಆಯತ್</string>
   <string name="share_ayah_range_preset_count">%1$d ಆಯತ್‌ಗಳು</string>
   <string name="share_apply">ಅನ್ವಯಿಸಿ</string>

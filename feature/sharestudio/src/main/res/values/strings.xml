@@ -78,7 +78,6 @@
   <string name="share_edit_ayah_range">Select Ayahs</string>
   <string name="share_ayah_start_label">Start Ayah</string>
   <string name="share_ayah_end_label">End Ayah</string>
-  <string name="share_ayah_picker_go">Go</string>
   <string name="share_ayah_range_preset_single">1 Ayah</string>
   <string name="share_ayah_range_preset_count">%1$d Ayahs</string>
   <string name="share_apply">Apply</string>

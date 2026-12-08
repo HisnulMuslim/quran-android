@@ -76,7 +76,6 @@
   <string name="share_edit_ayah_range">اختر الآيات</string>
   <string name="share_ayah_start_label">آية البداية</string>
   <string name="share_ayah_end_label">آية النهاية</string>
-  <string name="share_ayah_picker_go">اذهب</string>
   <string name="share_ayah_range_preset_single">آية واحدة</string>
   <string name="share_ayah_range_preset_count">%1$d آيات</string>
   <string name="share_apply">تطبيق</string>
