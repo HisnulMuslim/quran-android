@@ -539,8 +539,11 @@ fun ReelsVideoModeStage(
     mutableStateOf(ReelsPreferences.isVideoModeImageMotionEnabled(context))
   }
   var showBackdropSheet by remember { mutableStateOf(false) }
+  // Backdrops that failed offline load again once the connection is back.
+  val isOnline by rememberReelsOnline()
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(isOnline) {
+    if (bgCatalog.isNotEmpty() && !isOnline) return@LaunchedEffect
     val cached = withContext(Dispatchers.IO) { bgRepository.cachedCatalogItems() }
     if (cached.isNotEmpty()) {
       bgCatalog = cached
@@ -580,8 +583,10 @@ fun ReelsVideoModeStage(
   }
   var isLoadingVideoBackdrop by remember(resolvedBgItem?.id) { mutableStateOf(false) }
 
-  LaunchedEffect(resolvedBgItem?.id) {
+  LaunchedEffect(resolvedBgItem?.id, isOnline) {
     val item = resolvedBgItem
+    // Already showing the video: nothing to retry.
+    if (item != null && backgroundVideoFile != null) return@LaunchedEffect
     if (item == null) {
       backgroundBitmap = null
       backgroundVideoFile = null

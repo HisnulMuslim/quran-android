@@ -257,10 +257,13 @@ fun PreviewTabScreen(
   }
 
   val bgRepository = remember(context) { RemoteBackgroundRepository(context) }
+  // Loads that failed offline key on this and run again when the connection is back.
+  val isOnline by rememberReelsOnline()
   var catalogItems by remember { mutableStateOf<List<RemoteAyahBackgroundItem>>(emptyList()) }
   var cachedVideoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-  LaunchedEffect(bgRepository) {
+  LaunchedEffect(bgRepository, isOnline) {
+    if (catalogItems.isNotEmpty() && !isOnline) return@LaunchedEffect
     val cachedPair = withContext(Dispatchers.IO) {
       val items = bgRepository.cachedCatalogItems()
       val vidIds = if (items.isNotEmpty()) bgRepository.filterCachedVideoIds(items) else emptySet()
@@ -671,7 +674,8 @@ fun PreviewTabScreen(
     entries,
     previewOverrideQariId,
     defaultQariId,
-    audioPlaybackAllowed
+    audioPlaybackAllowed,
+    isOnline
   ) {
     val page = settledActivePage
     if (!audioPlaybackAllowed || page < 0 || entries.isEmpty()) return@LaunchedEffect
@@ -2002,7 +2006,8 @@ private fun PreviewReelSurface(
   }
   var backgroundVideoFile by remember(backgroundItem?.id) { mutableStateOf<File?>(null) }
 
-  LaunchedEffect(backgroundItem?.id, isVideoMountAllowed) {
+  val isOnline by rememberReelsOnline()
+  LaunchedEffect(backgroundItem?.id, isVideoMountAllowed, isOnline) {
     val item = backgroundItem
     if (item == null) {
       backgroundBitmap = null

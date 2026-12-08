@@ -1357,13 +1357,7 @@ class ReelsAudioPlayer(
   private fun connectivity(): ConnectivityManager? =
     context.applicationContext.getSystemService(ConnectivityManager::class.java)
 
-  /** A validated internet connection (not just a network with no internet behind it). */
-  private fun isOnline(): Boolean {
-    val cm = connectivity() ?: return true
-    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-  }
+  private fun isOnline(): Boolean = context.isReelsOnline()
 
   private fun waitForNetworkThenRetry(sura: Int, ayah: Int) {
     cancelNetworkWait()
