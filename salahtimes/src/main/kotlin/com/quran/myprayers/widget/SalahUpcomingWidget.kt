@@ -35,17 +35,23 @@ object SalahUpcomingWidget {
     val state = SalahWidgets.computeState(context, now)
     val views = views(context, state)
     ids.forEach { id -> manager.updateAppWidget(id, views) }
-    SalahWidgets.scheduleTick(context, SalahWidgets.nextChangeMillis(context, now), tickIntent(context))
+    SalahWidgets.scheduleTick(
+      context,
+      SalahWidgets.nextChangeMillis(context, now),
+      tickIntent(context),
+      tickIntent(context, backup = true)
+    )
   }
 
   internal fun cancelTick(context: Context) {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     alarmManager.cancel(tickIntent(context))
+    alarmManager.cancel(tickIntent(context, backup = true))
   }
 
-  private fun tickIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+  private fun tickIntent(context: Context, backup: Boolean = false): PendingIntent = PendingIntent.getBroadcast(
     context,
-    TICK_REQUEST_CODE,
+    if (backup) TICK_REQUEST_CODE + 50 else TICK_REQUEST_CODE,
     Intent(context, SalahUpcomingWidgetProvider::class.java).setAction(ACTION_TICK),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
   )

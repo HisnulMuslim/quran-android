@@ -1,6 +1,7 @@
 package com.quran.myprayers.widget
 
 import android.app.AlarmManager
+import androidx.core.app.AlarmManagerCompat
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -254,20 +255,28 @@ object SalahWidgets {
   /**
    * Re-renders the widget when its countdown reaches 0 (a prayer or iqama starts/ends). A
    * countdown Chronometer keeps going past zero (into "−0:42") until that refresh.
-   * - "Alarms & reminders" allowed: an exact alarm, refreshed on the second.
-   * - Not allowed: Android stretches a one-shot window to ~10 min, but a 1-minute repeating
-   *   alarm only gets a ~45 s window (no permission needed), so start one at the zero moment;
-   *   the refresh it triggers replaces it with the next change's alarm.
-   * Non-wakeup: with the screen off it simply fires as soon as the screen comes back on.
+   * - "Alarms & reminders" allowed: one exact allow-while-idle alarm, on the second.
+   * - Not allowed: a 1-minute repeating alarm (~45 s window, no permission needed) started at
+   *   the zero moment, plus an allow-while-idle backup: Battery Saver holds plain alarms back
+   *   indefinitely, and only allow-while-idle ones get through. Whichever fires first refreshes
+   *   the widget, which re-schedules (replaces) both for the next change.
+   * Non-wakeup: with the screen off they fire as soon as the screen comes back on.
    */
-  internal fun scheduleTick(context: Context, triggerAtMillis: Long, intent: PendingIntent) {
+  internal fun scheduleTick(
+    context: Context,
+    triggerAtMillis: Long,
+    intent: PendingIntent,
+    backupIntent: PendingIntent
+  ) {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     runCatching {
       val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
       if (canExact) {
-        alarmManager.setExact(AlarmManager.RTC, triggerAtMillis, intent)
+        alarmManager.cancel(backupIntent)
+        AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, AlarmManager.RTC, triggerAtMillis, intent)
       } else {
         alarmManager.setRepeating(AlarmManager.RTC, triggerAtMillis, 60_000L, intent)
+        AlarmManagerCompat.setAndAllowWhileIdle(alarmManager, AlarmManager.RTC, triggerAtMillis, backupIntent)
       }
     }
   }

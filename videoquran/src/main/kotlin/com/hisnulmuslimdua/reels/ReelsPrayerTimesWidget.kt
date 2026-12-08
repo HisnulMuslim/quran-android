@@ -171,22 +171,23 @@ object ReelsPrayerTimesWidget {
     val now = Calendar.getInstance()
     val state = computeState(context, now)
     ids.forEach { id -> manager.updateAppWidget(id, buildViews(context, state, manager.getAppWidgetOptions(id))) }
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-    // Wakes only when the content changes; RTC never wakes a sleeping phone.
-    // Refresh when the countdown reaches 0 (a Chronometer runs on past zero into "−0:42" until
-    // then). A one-shot window is stretched to ~10 min by Android, but a 1-minute repeating alarm
-    // gets only ~45 s, with no exact-alarm permission; the refresh replaces it with the next one.
-    alarmManager.setRepeating(AlarmManager.RTC, nextChangeMillis(context, now), 60_000L, tickIntent(context))
+    ReelsWidgetTick.schedule(
+      context,
+      nextChangeMillis(context, now),
+      tickIntent(context),
+      tickIntent(context, backup = true)
+    )
   }
 
   internal fun cancelTick(context: Context) {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     alarmManager.cancel(tickIntent(context))
+    alarmManager.cancel(tickIntent(context, backup = true))
   }
 
-  private fun tickIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+  private fun tickIntent(context: Context, backup: Boolean = false): PendingIntent = PendingIntent.getBroadcast(
     context,
-    TICK_REQUEST_CODE,
+    if (backup) TICK_REQUEST_CODE + 50 else TICK_REQUEST_CODE,
     Intent(context, ReelsPrayerTimesWidgetProvider::class.java).setAction(ACTION_TICK),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
   )
