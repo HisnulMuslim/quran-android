@@ -90,6 +90,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -161,6 +166,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.foundation.layout.statusBars
@@ -303,7 +309,10 @@ private data class VideoAyahSlotKey(
 private data class CachedVideoAyahRender(
   val arabicText: String,
   val highlightResult: WordHighlightedArabicTextResult,
-  val cleanTranslation: String
+  val cleanTranslation: String,
+  /** Split long ayahs: the ayah's parts and the one showing (null = shown whole). */
+  val parts: VideoAyahParts? = null,
+  val part: Int = 0
 )
 
 data class WordHighlightedArabicTextResult(
@@ -627,8 +636,37 @@ fun ReelsVideoModeStage(
       playbackState.activeAyah == displayAyah &&
       playbackState.phase == ReelsPlaybackPhase.PLAYING
 
-  val activeWordForDisplay = playbackState.activeWord?.takeIf { isActiveAyahPlaying && wordHighlightEnabled }
-  val hasWordTimingsNow = wordHighlightEnabled && playbackState.hasWordTimings && isActiveAyahPlaying
+  // Display (iOS VQVideoDisplaySheet): word highlight on/off and its colour, Split long ayahs.
+  var highlightOn by remember(wordHighlightEnabled) { mutableStateOf(wordHighlightEnabled) }
+  var highlightColor by remember { mutableStateOf(ReelsPreferences.getWordHighlightColor(context)) }
+  var splitLongAyahs by remember { mutableStateOf(ReelsPreferences.isSplitLongAyahsEnabled(context)) }
+  var showDisplaySheet by remember { mutableStateOf(false) }
+  val activeWordForDisplay = playbackState.activeWord?.takeIf { isActiveAyahPlaying && highlightOn }
+  val hasWordTimingsNow = highlightOn && playbackState.hasWordTimings && isActiveAyahPlaying
+
+  // Split long ayahs: the parts of the ayah on screen (measured in the stage) and the one showing.
+  // Silent (or Audio stopped) steps through the parts before the next or previous ayah; a recitation
+  // moves them by the recited word, or by how far the ayah's audio has played without word timings.
+  var currentParts by remember(surah.number, displayAyah) { mutableStateOf<VideoAyahParts?>(null) }
+  var partIndex by remember(surah.number, displayAyah) { mutableIntStateOf(0) }
+  val stepsThroughParts = isSilentFocusMode || !playbackState.isActive
+  val hasNextPart = stepsThroughParts && (currentParts?.let { partIndex < it.count - 1 } ?: false)
+  val hasPreviousPart = stepsThroughParts && partIndex > 0 && currentParts?.isSplit == true
+  val stageOnNext: () -> Unit = { if (hasNextPart) partIndex++ else onNext() }
+  val stageOnPrevious: () -> Unit = { if (hasPreviousPart) partIndex-- else onPrevious() }
+  LaunchedEffect(playbackState.activeWord, playbackState.ayahProgress, currentParts, ayahWordCharRanges) {
+    val parts = currentParts ?: return@LaunchedEffect
+    if (!parts.isSplit || isSilentFocusMode) return@LaunchedEffect
+    if (playbackState.activeSura != surah.number || playbackState.activeAyah != displayAyah) return@LaunchedEffect
+    val word = playbackState.activeWord
+    if (word != null) {
+      val charIndex = ayahWordCharRanges[word]?.minOfOrNull { it.first } ?: return@LaunchedEffect
+      partIndex = parts.partOfChar(charIndex)
+    } else if (!playbackState.hasWordTimings) {
+      val progress = playbackState.ayahProgress ?: return@LaunchedEffect
+      partIndex = ReelsAyahSplit.partAtProgress(progress, parts.fractions)
+    }
+  }
 
   Box(
     modifier = Modifier
@@ -719,8 +757,8 @@ fun ReelsVideoModeStage(
       mutableStateOf(!(isSilentFocusMode && isHifzBlurEnabled))
     }
     val latestShowAppearance by rememberUpdatedState(showAppearancePopover)
-    val latestOnNext by rememberUpdatedState(onNext)
-    val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnNext by rememberUpdatedState(stageOnNext)
+    val latestOnPrevious by rememberUpdatedState(stageOnPrevious)
     val latestOnTogglePauseResume by rememberUpdatedState(onTogglePauseResume)
     var isPinchingNow by remember { mutableStateOf(false) }
     // The ayah lives between the bars that are showing (measured, so a taller top bar, the mode
@@ -894,257 +932,364 @@ fun ReelsVideoModeStage(
           ),
         contentAlignment = Alignment.Center
       ) {
-        val currentSlotKey = VideoAyahSlotKey(surah.number, displayAyah)
-        val highlightResult = remember(
-          arabicText,
-          surah.number,
-          displayAyah,
-          ayahWordCharRanges,
-          activeWordForDisplay,
-          hasWordTimingsNow
-        ) {
-          buildWordHighlightedArabicText(
-            arabicText = arabicText,
-            sura = surah.number,
-            ayah = displayAyah,
-            wordCharRanges = ayahWordCharRanges,
-            activeWord = activeWordForDisplay,
-            hasWordTimings = hasWordTimingsNow
-          )
-        }
-        val cleanTransNow = remember(showTranslation, translationText) {
-          if (showTranslation && translationText.isNotBlank()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          // Split long ayahs: measure the whole ayah at the stage width; if it does not fit, cut it
+          // into parts that do. Parts are cut for the stage with the controls showing, so they stay
+          // the same when the controls step aside (fullscreen only adds room around them).
+          val stageWidthPx = constraints.maxWidth
+          val stageHeightPx = constraints.maxHeight
+          var chromedHeightPx by remember { mutableIntStateOf(0) }
+          LaunchedEffect(isFullscreen, stageHeightPx) {
+            if (!isFullscreen) chromedHeightPx = stageHeightPx
+          }
+          val roomPx = if (chromedHeightPx > 0) minOf(stageHeightPx, chromedHeightPx) else stageHeightPx
+          val textMeasurer = rememberTextMeasurer()
+          val measureTranslation = if (showTranslation && translationText.isNotBlank()) {
             ReelsQuranRepository.stripInlineFootnoteMarkers(translationText)
           } else {
             ""
           }
-        }
-        val cachedRenders = remember { mutableStateMapOf<VideoAyahSlotKey, CachedVideoAyahRender>() }
-        cachedRenders[currentSlotKey] = CachedVideoAyahRender(
-          arabicText = arabicText,
-          highlightResult = highlightResult,
-          cleanTranslation = cleanTransNow
-        )
-        if (cachedRenders.size > 4) {
-          cachedRenders.keys
-            .filter { it != currentSlotKey }
-            .dropLast(1)
-            .forEach { cachedRenders.remove(it) }
-        }
-
-        AnimatedContent(
-          targetState = currentSlotKey,
-          contentAlignment = Alignment.Center,
-          transitionSpec = {
-            val isForward = targetState >= initialState
-            val enter = fadeIn(
-              animationSpec = tween(durationMillis = 320, delayMillis = 45, easing = FastOutSlowInEasing)
-            ) + slideInVertically(
-              animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
-              initialOffsetY = { fullHeight ->
-                val step = (fullHeight / 14).coerceIn(18, 48)
-                if (isForward) step else -step
-              }
-            )
-            val exit = fadeOut(
-              animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-            ) + slideOutVertically(
-              animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-              targetOffsetY = { fullHeight ->
-                val step = (fullHeight / 16).coerceIn(16, 42)
-                if (isForward) -step else step
-              }
-            )
-            (enter togetherWith exit).using(
-              SizeTransform(clip = false) { _, _ ->
-                tween(durationMillis = 340, easing = FastOutSlowInEasing)
-              }
-            )
-          },
-          label = "video_mode_ayah_transition"
-        ) { slotKey ->
-          val slotRender = cachedRenders[slotKey] ?: CachedVideoAyahRender(
-            arabicText = if (slotKey == currentSlotKey) arabicText else "",
-            highlightResult = if (slotKey == currentSlotKey) {
-              highlightResult
-            } else {
-              WordHighlightedArabicTextResult(AnnotatedString(""), null, emptyList())
-            },
-            cleanTranslation = if (slotKey == currentSlotKey) cleanTransNow else ""
+          val measureTypography = resolveVideoStageTypography(
+            baseArabicSp = arabicTextSizeSp,
+            baseTranslationSp = translationTextSizeSp,
+            arabicLength = arabicText.length,
+            cleanTranslationLength = measureTranslation.length,
+            showTranslation = showTranslation
           )
-          val slideScrollState = rememberScrollState()
-          var slideTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-
-          LaunchedEffect(
-            if (slotKey == currentSlotKey) slotRender.highlightResult.activeCharIndex else null,
-            slideTextLayout
+          val showsBismillahNow = displayAyah == 1 && surah.number != 1 && surah.number != 9
+          val stageParts = remember(
+            arabicText, splitLongAyahs, stageWidthPx, roomPx, measureTypography, measureTranslation,
+            arabicFont, showsBismillahNow, isSilentFocusMode
           ) {
-            if (slotKey != currentSlotKey) return@LaunchedEffect
-            val layout = slideTextLayout ?: return@LaunchedEffect
-            val charIdx = slotRender.highlightResult.activeCharIndex ?: return@LaunchedEffect
-            if (slideScrollState.maxValue <= 0) return@LaunchedEffect
-            val safeIdx = charIdx.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))
-            val box = layout.getBoundingBox(safeIdx)
-            val viewportHeight = layout.size.height.coerceAtLeast(1)
-            // Keep the recited word comfortably near the upper-middle of the scrollable container.
-            val desiredScroll = (box.top.toInt() - (viewportHeight / 4))
-              .coerceIn(0, slideScrollState.maxValue)
-            if (kotlin.math.abs(slideScrollState.value - desiredScroll) > 36) {
-              slideScrollState.animateScrollTo(desiredScroll, animationSpec = tween(220))
+            var count = 1
+            if (splitLongAyahs && arabicText.isNotBlank() && stageWidthPx > 0 && roomPx > 0) {
+              val arabicHeight = textMeasurer.measure(
+                text = arabicText + "\u00A0" + ReelsQuranRepository.toArabicIndicDigits(displayAyah),
+                style = TextStyle(
+                  fontFamily = arabicFont,
+                  fontSize = measureTypography.arabicSp.sp,
+                  lineHeight = (measureTypography.arabicSp * measureTypography.arabicLineHeightFactor).sp,
+                  textAlign = TextAlign.Center,
+                  textDirection = TextDirection.Rtl
+                ),
+                constraints = Constraints(maxWidth = stageWidthPx)
+              ).size.height.toFloat()
+              val translationHeight = if (measureTranslation.isNotBlank()) {
+                textMeasurer.measure(
+                  text = measureTranslation,
+                  style = TextStyle(
+                    fontSize = measureTypography.translationSp.sp,
+                    lineHeight = measureTypography.translationLineHeightSp.sp,
+                    textAlign = TextAlign.Center
+                  ),
+                  constraints = Constraints(maxWidth = (stageWidthPx - with(density) { 12.dp.roundToPx() }).coerceAtLeast(1))
+                ).size.height + with(density) { 16.dp.toPx() }
+              } else {
+                0f
+              }
+              // Room besides the Arabic: Bismillah above ayah 1, the column padding, the part dots.
+              val extras = with(density) {
+                ((if (showsBismillahNow) 50.dp else 0.dp) + 24.dp + 30.dp).toPx()
+              }
+              val room = roomPx.toFloat()
+              if (arabicHeight + translationHeight + extras > room) {
+                // The translation shows with the last part; when it is short, every part leaves it room.
+                val perPart = if (translationHeight <= room * 0.45f) {
+                  room - translationHeight - extras
+                } else {
+                  room * 0.85f - extras
+                }
+                count = ReelsAyahSplit.partCount(arabicHeight, perPart)
+              }
+            }
+            VideoAyahParts.of(surah.number, displayAyah, arabicText, count)
+          }
+          SideEffect { if (currentParts != stageParts) currentParts = stageParts }
+          val stagePart = partIndex.coerceIn(0, stageParts.count - 1)
+
+          val currentSlotKey = VideoAyahSlotKey(surah.number, displayAyah)
+          val highlightResult = remember(
+            arabicText,
+            surah.number,
+            displayAyah,
+            ayahWordCharRanges,
+            activeWordForDisplay,
+            hasWordTimingsNow,
+            highlightColor
+          ) {
+            buildWordHighlightedArabicText(
+              arabicText = arabicText,
+              sura = surah.number,
+              ayah = displayAyah,
+              wordCharRanges = ayahWordCharRanges,
+              activeWord = activeWordForDisplay,
+              hasWordTimings = hasWordTimingsNow,
+              activeHighlightColor = highlightColor.color
+            )
+          }
+          val cleanTransNow = remember(showTranslation, translationText) {
+            if (showTranslation && translationText.isNotBlank()) {
+              ReelsQuranRepository.stripInlineFootnoteMarkers(translationText)
+            } else {
+              ""
             }
           }
+          val cachedRenders = remember { mutableStateMapOf<VideoAyahSlotKey, CachedVideoAyahRender>() }
+          cachedRenders[currentSlotKey] = CachedVideoAyahRender(
+            arabicText = arabicText,
+            highlightResult = highlightResult,
+            cleanTranslation = cleanTransNow,
+            parts = stageParts.takeIf { it.isSplit },
+            part = stagePart
+          )
+          if (cachedRenders.size > 4) {
+            cachedRenders.keys
+              .filter { it != currentSlotKey }
+              .dropLast(1)
+              .forEach { cachedRenders.remove(it) }
+          }
 
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .verticalScroll(slideScrollState)
-              .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-          ) {
-            if (slotKey.ayahNumber == 1 && slotKey.surahNumber != 1 && slotKey.surahNumber != 9) {
-              val isBasmallahOpening =
-                slotKey == currentSlotKey &&
-                  wordHighlightEnabled &&
-                  isActiveAyahPlaying &&
-                  playbackState.hasWordTimings &&
-                  activeWordForDisplay == null
-              Text(
-                text = stringResource(R.string.reels_video_mode_bismillah),
-                color = if (isBasmallahOpening) Color(0xFFFFE082) else Color(0xFFEBD08A),
-                fontFamily = arabicFont,
-                fontSize = 21.sp,
-                lineHeight = 36.sp,
-                textAlign = TextAlign.Center,
-                style = TextStyle(
-                  textDirection = TextDirection.Rtl,
-                  shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.7f),
-                    offset = Offset(0f, 1.5f),
-                    blurRadius = 6f
-                  )
-                ),
-                modifier = Modifier.padding(bottom = 14.dp)
+          AnimatedContent(
+            targetState = currentSlotKey,
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+              val isForward = targetState >= initialState
+              val enter = fadeIn(
+                animationSpec = tween(durationMillis = 320, delayMillis = 45, easing = FastOutSlowInEasing)
+              ) + slideInVertically(
+                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                initialOffsetY = { fullHeight ->
+                  val step = (fullHeight / 14).coerceIn(18, 48)
+                  if (isForward) step else -step
+                }
               )
+              val exit = fadeOut(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+              ) + slideOutVertically(
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                targetOffsetY = { fullHeight ->
+                  val step = (fullHeight / 16).coerceIn(16, 42)
+                  if (isForward) -step else step
+                }
+              )
+              (enter togetherWith exit).using(
+                SizeTransform(clip = false) { _, _ ->
+                  tween(durationMillis = 340, easing = FastOutSlowInEasing)
+                }
+              )
+            },
+            label = "video_mode_ayah_transition"
+          ) { slotKey ->
+            val slotRender = cachedRenders[slotKey] ?: CachedVideoAyahRender(
+              arabicText = if (slotKey == currentSlotKey) arabicText else "",
+              highlightResult = if (slotKey == currentSlotKey) {
+                highlightResult
+              } else {
+                WordHighlightedArabicTextResult(AnnotatedString(""), null, emptyList())
+              },
+              cleanTranslation = if (slotKey == currentSlotKey) cleanTransNow else ""
+            )
+            val slideScrollState = rememberScrollState()
+            var slideTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            // A split ayah shows one part: its text, and the translation with the last part only.
+            val slotParts = slotRender.parts
+            val slotPart = slotRender.part.coerceIn(0, (slotParts?.count ?: 1) - 1)
+            val isLastPart = slotParts == null || slotPart == slotParts.count - 1
+            fun partText(part: Int): AnnotatedString {
+              val full = slotRender.highlightResult.annotatedText
+              val range = slotParts?.charRange(part) ?: return full
+              val end = if (part == slotParts.count - 1) full.length else range.last + 1
+              return full.subSequence(range.first.coerceIn(0, full.length), end.coerceIn(0, full.length))
+            }
+            LaunchedEffect(slotPart) { slideScrollState.scrollTo(0) }
+
+            LaunchedEffect(
+              if (slotKey == currentSlotKey) slotRender.highlightResult.activeCharIndex else null,
+              slideTextLayout
+            ) {
+              if (slotKey != currentSlotKey) return@LaunchedEffect
+              val layout = slideTextLayout ?: return@LaunchedEffect
+              val charIdx = (slotRender.highlightResult.activeCharIndex ?: return@LaunchedEffect) -
+                (slotParts?.charRange(slotPart)?.first ?: 0)
+              if (charIdx < 0) return@LaunchedEffect
+              if (slideScrollState.maxValue <= 0) return@LaunchedEffect
+              val safeIdx = charIdx.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))
+              val box = layout.getBoundingBox(safeIdx)
+              val viewportHeight = layout.size.height.coerceAtLeast(1)
+              // Keep the recited word comfortably near the upper-middle of the scrollable container.
+              val desiredScroll = (box.top.toInt() - (viewportHeight / 4))
+                .coerceIn(0, slideScrollState.maxValue)
+              if (kotlin.math.abs(slideScrollState.value - desiredScroll) > 36) {
+                slideScrollState.animateScrollTo(desiredScroll, animationSpec = tween(220))
+              }
             }
 
-            val stageTypography = resolveVideoStageTypography(
-              baseArabicSp = arabicTextSizeSp,
-              baseTranslationSp = translationTextSizeSp,
-              arabicLength = slotRender.arabicText.length,
-              cleanTranslationLength = slotRender.cleanTranslation.length,
-              showTranslation = showTranslation
-            )
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(slideScrollState)
+                .padding(vertical = 12.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center
+            ) {
+              if (slotKey.ayahNumber == 1 && slotKey.surahNumber != 1 && slotKey.surahNumber != 9) {
+                val isBasmallahOpening =
+                  slotKey == currentSlotKey &&
+                    highlightOn &&
+                    isActiveAyahPlaying &&
+                    playbackState.hasWordTimings &&
+                    activeWordForDisplay == null
+                Text(
+                  text = stringResource(R.string.reels_video_mode_bismillah),
+                  color = if (isBasmallahOpening) Color(0xFFFFE082) else Color(0xFFEBD08A),
+                  fontFamily = arabicFont,
+                  fontSize = 21.sp,
+                  lineHeight = 36.sp,
+                  textAlign = TextAlign.Center,
+                  style = TextStyle(
+                    textDirection = TextDirection.Rtl,
+                    shadow = Shadow(
+                      color = Color.Black.copy(alpha = 0.7f),
+                      offset = Offset(0f, 1.5f),
+                      blurRadius = 6f
+                    )
+                  ),
+                  modifier = Modifier.padding(bottom = 14.dp)
+                )
+              }
 
-            if (slotRender.arabicText.isBlank()) {
-              CircularProgressIndicator(
-                color = Color(0xFFEBD08A),
-                modifier = Modifier.size(28.dp),
-                strokeWidth = 2.dp
+              val stageTypography = resolveVideoStageTypography(
+                baseArabicSp = arabicTextSizeSp,
+                baseTranslationSp = translationTextSizeSp,
+                arabicLength = slotRender.arabicText.length,
+                cleanTranslationLength = slotRender.cleanTranslation.length,
+                showTranslation = showTranslation
               )
-            } else {
-              val isHiddenForHifz = isSilentFocusMode &&
-                isHifzBlurEnabled &&
-                !isHifzRevealed &&
-                slotKey == currentSlotKey
-              val animatedArabicSp by animateFloatAsState(
-                targetValue = stageTypography.arabicSp.toFloat(),
-                animationSpec = if (isPinchingNow) {
-                  snap()
-                } else {
-                  tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                },
-                label = "video_arabic_zoom_sp"
-              )
-              if (isHiddenForHifz) {
-                Surface(
-                  shape = RoundedCornerShape(999.dp),
-                  color = Color(0xFF0E5A47).copy(alpha = 0.85f),
-                  border = BorderStroke(1.dp, Color(0xFF80CBC4).copy(alpha = 0.65f)),
-                  modifier = Modifier
-                    .padding(bottom = 14.dp)
-                    .clickable {
-                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      isHifzRevealed = true
-                    }
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+              if (slotRender.arabicText.isBlank()) {
+                CircularProgressIndicator(
+                  color = Color(0xFFEBD08A),
+                  modifier = Modifier.size(28.dp),
+                  strokeWidth = 2.dp
+                )
+              } else {
+                val isHiddenForHifz = isSilentFocusMode &&
+                  isHifzBlurEnabled &&
+                  !isHifzRevealed &&
+                  slotKey == currentSlotKey
+                val animatedArabicSp by animateFloatAsState(
+                  targetValue = stageTypography.arabicSp.toFloat(),
+                  animationSpec = if (isPinchingNow) {
+                    snap()
+                  } else {
+                    tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                  },
+                  label = "video_arabic_zoom_sp"
+                )
+                if (isHiddenForHifz) {
+                  Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF0E5A47).copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, Color(0xFF80CBC4).copy(alpha = 0.65f)),
+                    modifier = Modifier
+                      .padding(bottom = 14.dp)
+                      .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isHifzRevealed = true
+                      }
                   ) {
-                    Icon(
-                      imageVector = Icons.Filled.Visibility,
-                      contentDescription = null,
-                      tint = Color.White,
-                      modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                      text = stringResource(R.string.reels_focus_hifz_reveal_hint),
-                      color = Color.White,
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Visibility,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                      )
+                      Text(
+                        text = stringResource(R.string.reels_focus_hifz_reveal_hint),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                      )
+                    }
                   }
                 }
+                Crossfade(
+                  targetState = slotPart,
+                  animationSpec = tween(durationMillis = 260),
+                  label = "video_ayah_part"
+                ) { shownPart ->
+                  Text(
+                    text = partText(shownPart),
+                    fontFamily = arabicFont,
+                    fontSize = animatedArabicSp.sp,
+                    lineHeight = (animatedArabicSp * stageTypography.arabicLineHeightFactor).sp,
+                    textAlign = TextAlign.Center,
+                    onTextLayout = { if (shownPart == slotPart) slideTextLayout = it },
+                    style = TextStyle(
+                      textDirection = TextDirection.Rtl,
+                      shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 8f
+                      )
+                    ),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .then(
+                        if (isHiddenForHifz) {
+                          Modifier.blur(12.dp).alpha(0.14f)
+                        } else {
+                          Modifier
+                        }
+                      )
+                  )
+                }
+                if (slotParts != null) {
+                  VideoAyahPartDots(
+                    count = slotParts.count,
+                    current = slotPart,
+                    activeColor = highlightColor.color,
+                    modifier = Modifier.padding(top = 14.dp)
+                  )
+                }
               }
-              Text(
-                text = slotRender.highlightResult.annotatedText,
-                fontFamily = arabicFont,
-                fontSize = animatedArabicSp.sp,
-                lineHeight = (animatedArabicSp * stageTypography.arabicLineHeightFactor).sp,
-                textAlign = TextAlign.Center,
-                onTextLayout = { slideTextLayout = it },
-                style = TextStyle(
-                  textDirection = TextDirection.Rtl,
-                  shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    offset = Offset(0f, 2f),
-                    blurRadius = 8f
-                  )
-                ),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .then(
-                    if (isHiddenForHifz) {
-                      Modifier.blur(12.dp).alpha(0.14f)
-                    } else {
-                      Modifier
-                    }
-                  )
-              )
-            }
 
-            if (showTranslation && slotRender.cleanTranslation.isNotBlank()) {
-              val isTransHiddenForHifz = isSilentFocusMode &&
-                isHifzBlurEnabled &&
-                !isHifzRevealed &&
-                slotKey == currentSlotKey
-              Spacer(modifier = Modifier.height(16.dp))
-              Text(
-                text = slotRender.cleanTranslation,
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = stageTypography.translationSp.sp,
-                lineHeight = stageTypography.translationLineHeightSp.sp,
-                textAlign = TextAlign.Center,
-                style = TextStyle(
-                  shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.75f),
-                    offset = Offset(0f, 1f),
-                    blurRadius = 6f
-                  )
-                ),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 6.dp)
-                  .then(
-                    if (isTransHiddenForHifz) {
-                      Modifier.blur(10.dp).alpha(0.12f)
-                    } else {
-                      Modifier
-                    }
-                  )
-              )
+              if (showTranslation && slotRender.cleanTranslation.isNotBlank() && isLastPart) {
+                val isTransHiddenForHifz = isSilentFocusMode &&
+                  isHifzBlurEnabled &&
+                  !isHifzRevealed &&
+                  slotKey == currentSlotKey
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                  text = slotRender.cleanTranslation,
+                  color = Color.White.copy(alpha = 0.88f),
+                  fontSize = stageTypography.translationSp.sp,
+                  lineHeight = stageTypography.translationLineHeightSp.sp,
+                  textAlign = TextAlign.Center,
+                  style = TextStyle(
+                    shadow = Shadow(
+                      color = Color.Black.copy(alpha = 0.75f),
+                      offset = Offset(0f, 1f),
+                      blurRadius = 6f
+                    )
+                  ),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .then(
+                      if (isTransHiddenForHifz) {
+                        Modifier.blur(10.dp).alpha(0.12f)
+                      } else {
+                        Modifier
+                      }
+                    )
+                )
+              }
             }
           }
         }
@@ -1214,16 +1359,22 @@ fun ReelsVideoModeStage(
               showBackdropSheet = true
             },
             onAdjustTextSizeDelta = onAdjustTextSizeDelta,
+            hasPreviousPart = hasPreviousPart,
+            hasNextPart = hasNextPart,
+            onOpenDisplay = {
+              showAppearancePopover = false
+              showDisplaySheet = true
+            },
             onPrevious = {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onPrevious()
+              stageOnPrevious()
             },
             onNextOrReveal = {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               if (isHifzBlurEnabled && !isHifzRevealed) {
                 isHifzRevealed = true
               } else {
-                onNext()
+                stageOnNext()
               }
             },
             onToggleHifzBlur = {
@@ -1241,17 +1392,18 @@ fun ReelsVideoModeStage(
             playbackState = playbackState,
             activeQariName = activeQariName,
             qariSupportsWordSync = qariSupportsWordSync,
-            wordHighlightEnabled = wordHighlightEnabled,
+            wordHighlightEnabled = highlightOn,
             activeTranslationLabel = activeTranslationLabel,
             hasTranslationPack = hasTranslationPack,
             arabicTextSizeSp = arabicTextSizeSp,
             onOpenTranslations = onOpenTranslations,
             onOpenBackdropPicker = { showBackdropSheet = true },
+            onOpenDisplay = { showDisplaySheet = true },
             onAdjustTextSizeDelta = onAdjustTextSizeDelta,
             onOpenReciterPicker = onOpenReciterPicker,
-            onPrevious = onPrevious,
+            onPrevious = stageOnPrevious,
             onTogglePauseResume = onTogglePauseResume,
-            onNext = onNext,
+            onNext = stageOnNext,
             onCycleRepeat = onCycleRepeat,
             onCycleSleepTimer = onCycleSleepTimer,
             sessionLabel = sessionBanner,
@@ -1343,7 +1495,7 @@ fun ReelsVideoModeStage(
       ) {
         if (isSilentFocusMode) {
           val awaitingReveal = isHifzBlurEnabled && !isHifzRevealed
-          val canAdvance = awaitingReveal || displayAyah < surah.ayahCount || nextSurah != null
+          val canAdvance = awaitingReveal || hasNextPart || displayAyah < surah.ayahCount || nextSurah != null
           Box(
             modifier = Modifier
               .fillMaxWidth()
@@ -1363,7 +1515,7 @@ fun ReelsVideoModeStage(
                 if (awaitingReveal) {
                   isHifzRevealed = true
                 } else {
-                  onNext()
+                  stageOnNext()
                 }
               }
             )
@@ -1371,6 +1523,27 @@ fun ReelsVideoModeStage(
         }
       }
     }
+  }
+
+  if (showDisplaySheet) {
+    VideoModeDisplaySheet(
+      highlightOn = highlightOn,
+      highlightColor = highlightColor,
+      splitLongAyahs = splitLongAyahs,
+      onHighlightOn = { enabled ->
+        highlightOn = enabled
+        ReelsPreferences.setWordByWordHighlightEnabled(context, enabled)
+      },
+      onHighlightColor = { color ->
+        highlightColor = color
+        ReelsPreferences.setWordHighlightColor(context, color)
+      },
+      onSplitLongAyahs = { enabled ->
+        splitLongAyahs = enabled
+        ReelsPreferences.setSplitLongAyahsEnabled(context, enabled)
+      },
+      onDismiss = { showDisplaySheet = false }
+    )
   }
 
   if (showBackdropSheet) {
@@ -1586,6 +1759,7 @@ private fun VideoModeTransportDock(
   arabicTextSizeSp: Int,
   onOpenTranslations: () -> Unit,
   onOpenBackdropPicker: () -> Unit,
+  onOpenDisplay: () -> Unit,
   onAdjustTextSizeDelta: (Int) -> Unit,
   onOpenReciterPicker: () -> Unit,
   onPrevious: () -> Unit,
@@ -1877,7 +2051,7 @@ private fun VideoModeTransportDock(
 
       HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.6.dp)
 
-      // Row 2: 4 aligned compact controls (Active Reciter · Language · Background · Size)
+      // Row 2: 5 aligned compact controls (Active Reciter · Language · Background · Display · Size)
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top
@@ -1911,6 +2085,16 @@ private fun VideoModeTransportDock(
           labelColor = Color.White.copy(alpha = 0.88f),
           onClick = onOpenBackdropPicker,
           modifier = Modifier.weight(0.95f)
+        )
+
+        VideoDockToolItem(
+          icon = Icons.Filled.TextFormat,
+          label = stringResource(R.string.reels_video_display_button),
+          contentDescription = stringResource(R.string.reels_video_display_cd),
+          iconTint = Color(0xFF80CBC4),
+          labelColor = Color.White.copy(alpha = 0.88f),
+          onClick = onOpenDisplay,
+          modifier = Modifier.weight(0.8f)
         )
 
         VideoDockTextSizeControl(
@@ -2087,13 +2271,17 @@ private fun SilentFocusTasbihDock(
   onOpenTranslations: () -> Unit,
   onOpenBackdropPicker: () -> Unit,
   onAdjustTextSizeDelta: (Int) -> Unit,
+  /** A split long ayah has parts before / after the one showing (they come before other ayahs). */
+  hasPreviousPart: Boolean = false,
+  hasNextPart: Boolean = false,
+  onOpenDisplay: () -> Unit = {},
   onPrevious: () -> Unit,
   onNextOrReveal: () -> Unit,
   onToggleHifzBlur: () -> Unit,
   onMarkKhatmahBlockDone: (KhatmahBlock) -> Unit
 ) {
-  val canGoPrev = displayAyah > 1 || prevSurah != null
-  val canGoNext = displayAyah < surah.ayahCount || nextSurah != null
+  val canGoPrev = hasPreviousPart || displayAyah > 1 || prevSurah != null
+  val canGoNext = hasNextPart || displayAyah < surah.ayahCount || nextSurah != null
 
   Column(
     modifier = Modifier
@@ -2178,6 +2366,16 @@ private fun SilentFocusTasbihDock(
             iconTint = Color(0xFFEBD08A),
             labelColor = Color.White.copy(alpha = 0.88f),
             onClick = onOpenBackdropPicker,
+            modifier = Modifier.weight(1f)
+          )
+
+          VideoDockToolItem(
+            icon = Icons.Filled.TextFormat,
+            label = stringResource(R.string.reels_video_display_button),
+            contentDescription = stringResource(R.string.reels_video_display_cd),
+            iconTint = Color(0xFF80CBC4),
+            labelColor = Color.White.copy(alpha = 0.88f),
+            onClick = onOpenDisplay,
             modifier = Modifier.weight(1f)
           )
 
@@ -2453,6 +2651,69 @@ private fun VideoTransportIconButton(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** Which part of a split ayah is showing. */
+@Composable
+private fun VideoAyahPartDots(count: Int, current: Int, activeColor: Color, modifier: Modifier = Modifier) {
+  val description = stringResource(R.string.reels_video_part_cd, current + 1, count)
+  Row(
+    modifier = modifier.semantics(mergeDescendants = true) { contentDescription = description },
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    repeat(count) { index ->
+      val width by animateDpAsState(if (index == current) 16.dp else 6.dp, label = "part_dot_width")
+      Box(
+        modifier = Modifier
+          .size(width = width, height = 6.dp)
+          .clip(RoundedCornerShape(999.dp))
+          .background(if (index == current) activeColor else Color.White.copy(alpha = 0.35f))
+      )
+    }
+  }
+}
+
+/** Video Mode "Display" (iOS VQVideoDisplaySheet): the same rows as Settings › Reading › Video Mode. */
+@Composable
+private fun VideoModeDisplaySheet(
+  highlightOn: Boolean,
+  highlightColor: ReelsWordHighlightColor,
+  splitLongAyahs: Boolean,
+  onHighlightOn: (Boolean) -> Unit,
+  onHighlightColor: (ReelsWordHighlightColor) -> Unit,
+  onSplitLongAyahs: (Boolean) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val palette = LocalReelsPalette.current
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = palette.cardSurface
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+    ) {
+      Text(
+        text = stringResource(R.string.reels_video_display_button),
+        color = palette.textPrimary,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 12.dp)
+      )
+      ReelsVideoDisplayRows(
+        highlightOn = highlightOn,
+        highlightColor = highlightColor,
+        splitLongAyahs = splitLongAyahs,
+        onHighlightOn = onHighlightOn,
+        onHighlightColor = onHighlightColor,
+        onSplitLongAyahs = onSplitLongAyahs
+      )
+    }
+  }
+}
+
 @Composable
 private fun VideoModeBackdropSheet(
   selectedBgId: String?,

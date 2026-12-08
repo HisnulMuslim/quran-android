@@ -1067,6 +1067,7 @@ fun HomeSettingsScreen(
                   onStyleChanged()
                 }
               )
+              ReelsVideoDisplaySettings(onStyleChanged = onStyleChanged)
             }
 
             SettingsSheetTab.AUDIO -> {
@@ -1421,6 +1422,7 @@ fun DisplaySettingsSheet(
                   onStyleChanged()
                 }
               )
+              ReelsVideoDisplaySettings(onStyleChanged = onStyleChanged)
             }
 
             SettingsSheetTab.AUDIO -> {
@@ -1456,7 +1458,6 @@ private fun AudioSettingsTabContent(
   }
   var selectedQariId by remember { mutableIntStateOf(ReelsPreferences.getDefaultQariId(context)) }
   var showReciterPicker by remember { mutableStateOf(false) }
-  var wordHighlightEnabled by remember { mutableStateOf(ReelsPreferences.isWordByWordHighlightEnabled(context)) }
   var playbackSpeed by remember { mutableFloatStateOf(ReelsPreferences.getPlaybackSpeed(context)) }
 
   val activeQari = remember(qaris, selectedQariId) {
@@ -1547,57 +1548,6 @@ private fun AudioSettingsTabContent(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
           )
         }
-      }
-    }
-
-    Surface(
-      shape = RoundedCornerShape(14.dp),
-      color = palette.surfaceElevated,
-      border = BorderStroke(1.dp, palette.cardStroke)
-    ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        Icon(
-          imageVector = Icons.Filled.AutoAwesome,
-          contentDescription = null,
-          tint = if (wordHighlightEnabled) palette.iconNeutral else palette.textSecondary,
-          modifier = Modifier.size(19.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.reels_word_highlight_title),
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.textPrimary
-          )
-          Text(
-            text = stringResource(R.string.reels_word_highlight_subtitle),
-            fontSize = 11.sp,
-            lineHeight = 14.5.sp,
-            color = palette.textSecondary
-          )
-        }
-        Switch(
-          checked = wordHighlightEnabled,
-          onCheckedChange = { nextEnabled ->
-            wordHighlightEnabled = nextEnabled
-            ReelsPreferences.setWordByWordHighlightEnabled(context, nextEnabled)
-            onStyleChanged()
-          },
-          colors = SwitchDefaults.colors(
-            checkedThumbColor = palette.onAccentFill,
-            checkedTrackColor = palette.accentFill,
-            checkedBorderColor = palette.activeBorder,
-            uncheckedThumbColor = palette.textSecondary,
-            uncheckedTrackColor = if (palette.isDark) palette.background else palette.cardSurface,
-            uncheckedBorderColor = palette.cardStroke
-          )
-        )
       }
     }
 

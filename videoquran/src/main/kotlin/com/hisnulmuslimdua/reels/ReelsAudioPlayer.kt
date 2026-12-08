@@ -75,7 +75,12 @@ data class ReelsPlaybackUiState(
   val downloadPercent: Int? = null,
   val downloadStatus: String? = null,
   val activeWord: Int? = null,
-  val hasWordTimings: Boolean = false
+  val hasWordTimings: Boolean = false,
+  /**
+   * How far through the active ayah's audio playback is (0…1, in 2% steps): Video Mode follows a
+   * split long ayah by it when the reciter has no word timings.
+   */
+  val ayahProgress: Float? = null
 ) {
   val isActive: Boolean
     get() = phase != ReelsPlaybackPhase.IDLE
@@ -511,7 +516,8 @@ class ReelsAudioPlayer(
         downloadPercent = null,
         downloadStatus = null,
         activeWord = null,
-        hasWordTimings = false
+        hasWordTimings = false,
+        ayahProgress = null
       )
     }
 
@@ -759,7 +765,8 @@ class ReelsAudioPlayer(
           downloadPercent = null,
           downloadStatus = null,
           activeWord = null,
-          hasWordTimings = hasWords
+          hasWordTimings = hasWords,
+          ayahProgress = null
         )
       }
       onActiveAyahCallback?.invoke(sura, ayah)
@@ -786,10 +793,11 @@ class ReelsAudioPlayer(
               } else {
                 null
               }
-              if (stateNow.activeWord != nextWord || stateNow.hasWordTimings != hasWords) {
+              val nextProgress = ayahProgressAt(posMs, part, limitMs, active.duration, isAyahPart = partIndex == parts.lastIndex)
+              if (stateNow.activeWord != nextWord || stateNow.hasWordTimings != hasWords || stateNow.ayahProgress != nextProgress) {
                 _state.update {
                   if (it.activeSura == sura && it.activeAyah == ayah && it.phase == ReelsPlaybackPhase.PLAYING) {
-                    it.copy(activeWord = nextWord, hasWordTimings = hasWords)
+                    it.copy(activeWord = nextWord, hasWordTimings = hasWords, ayahProgress = nextProgress)
                   } else {
                     it
                   }
@@ -806,6 +814,22 @@ class ReelsAudioPlayer(
       onErrorCallback?.invoke()
       stop(notify = true)
     }
+  }
+
+  /** Progress through the ayah's own audio part (a Bismillah part before it counts as 0), in 2% steps. */
+  private fun ayahProgressAt(
+    posMs: Long,
+    part: AyahVideoExporter.AudioTrackPart,
+    limitMs: Long?,
+    durationMs: Long,
+    isAyahPart: Boolean
+  ): Float? {
+    if (!isAyahPart) return 0f
+    val start = part.startMs.coerceAtLeast(0L)
+    val end = limitMs ?: durationMs.takeIf { it != C.TIME_UNSET && it > 0L } ?: return null
+    if (end <= start) return null
+    val fraction = ((posMs - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
+    return (fraction * 50f).toInt() / 50f
   }
 
   private fun handlePartFinished(

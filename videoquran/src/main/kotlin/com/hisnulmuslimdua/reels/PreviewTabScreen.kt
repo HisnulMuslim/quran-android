@@ -2257,6 +2257,8 @@ private fun PreviewReelStage(
               }
 
               val stageContext = LocalContext.current
+              // An in-memory preference read: changes from Video Mode's Display sheet show at once.
+              val highlightColor = ReelsPreferences.getWordHighlightColor(stageContext).color
               val cleanVerseArabic = remember(slide.arabicText) {
                 slide.arabicText.trimEnd().replace(PREVIEW_TRAILING_AYAH_REGEX, "").trimEnd()
               }
@@ -2299,7 +2301,8 @@ private fun PreviewReelStage(
                 slide.ayah,
                 wordCharRanges,
                 wordForSlide,
-                wordHighlightEnabled
+                wordHighlightEnabled,
+                highlightColor
               ) {
                 if (slide.sura in 1..114 && slide.ayah > 0 && cleanVerseArabic.isNotEmpty()) {
                   buildWordHighlightedArabicText(
@@ -2312,7 +2315,7 @@ private fun PreviewReelStage(
                     spokenColor = Color(0xFFFFFDF8),
                     upcomingColor = Color(0xFFFFFDF8),
                     fallbackAyahColor = Color(0xFFFFFDF8),
-                    activeHighlightColor = Color(0xFFFFC107),
+                    activeHighlightColor = highlightColor,
                     activeBackgroundColor = Color.Transparent,
                     ayahNumberColor = Color(0xFFD9BE78)
                   ).annotatedText

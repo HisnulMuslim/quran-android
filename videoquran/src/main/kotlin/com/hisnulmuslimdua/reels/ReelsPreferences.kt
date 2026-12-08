@@ -70,6 +70,8 @@ object ReelsPreferences {
   private const val KEY_VIDEO_SILENT_FOCUS_MODE = "reels_video_silent_focus_mode"
   private const val KEY_VIDEO_HIFZ_BLUR = "reels_video_hifz_blur"
   private const val KEY_WORD_BY_WORD_HIGHLIGHT = "word_by_word_highlight"
+  private const val KEY_WORD_HIGHLIGHT_COLOR = "word_highlight_color"
+  private const val KEY_SPLIT_LONG_AYAHS = "video_split_long_ayahs"
   private const val KEY_TRANSLATION_VERSION_PREFIX = "translation_installed_ver_"
   private const val KEY_AUDIO_UPDATE_REVISION = "audio_update_revision"
   private const val KEY_AUDIO_UPDATE_LAST_CHECK_MS = "audio_update_last_check_ms"
@@ -466,6 +468,22 @@ object ReelsPreferences {
 
   fun setWordByWordHighlightEnabled(context: Context, enabled: Boolean) {
     prefs(context).edit().putBoolean(KEY_WORD_BY_WORD_HIGHLIGHT, enabled).apply()
+  }
+
+  /** Colour of the recited word in Video Mode and For You (iOS VQSettings.wordHighlightColor). */
+  fun getWordHighlightColor(context: Context): ReelsWordHighlightColor =
+    ReelsWordHighlightColor.fromId(prefs(context).getString(KEY_WORD_HIGHLIGHT_COLOR, null))
+
+  fun setWordHighlightColor(context: Context, color: ReelsWordHighlightColor) {
+    prefs(context).edit().putString(KEY_WORD_HIGHLIGHT_COLOR, color.id).apply()
+  }
+
+  /** Video Mode: show an ayah too long for the screen in parts, split at its pause marks. */
+  fun isSplitLongAyahsEnabled(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_SPLIT_LONG_AYAHS, true)
+
+  fun setSplitLongAyahsEnabled(context: Context, enabled: Boolean) {
+    prefs(context).edit().putBoolean(KEY_SPLIT_LONG_AYAHS, enabled).apply()
   }
 
   @Volatile
