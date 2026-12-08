@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +58,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,7 +102,8 @@ internal fun StepperCard(
   canIncrease: Boolean,
   onDecrease: () -> Unit,
   onIncrease: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onValueClick: (() -> Unit)? = null
 ) {
   val palette = LocalShareStudioPalette.current
   Surface(
@@ -132,12 +144,19 @@ internal fun StepperCard(
             )
           }
         }
+        // Tap the number to choose any ayah from a grid (or type it); −/+ still step by one.
         Text(
           text = valueText,
           fontWeight = FontWeight.SemiBold,
           fontSize = 13.sp,
           color = palette.textPrimary,
-          modifier = Modifier.width(46.dp)
+          textAlign = TextAlign.Center,
+          textDecoration = if (onValueClick != null) TextDecoration.Underline else null,
+          modifier = Modifier
+            .width(46.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .then(if (onValueClick != null) Modifier.clickable(onClick = onValueClick) else Modifier)
+            .padding(vertical = 6.dp)
         )
         Surface(
           shape = RoundedCornerShape(8.dp),
@@ -194,6 +213,19 @@ internal fun AyahRangeControlsSection(
   modifier: Modifier = Modifier
 ) {
   val safeMax = surahAyahCount.coerceAtLeast(1)
+  var picking by remember { mutableStateOf<Boolean?>(null) } // true = start, false = end
+  picking?.let { pickingStart ->
+    AyahNumberPickerDialog(
+      title = stringResource(if (pickingStart) R.string.share_ayah_start_label else R.string.share_ayah_end_label),
+      ayahCount = safeMax,
+      selected = if (pickingStart) startAyah else endAyah,
+      onPick = { number ->
+        picking = null
+        if (pickingStart) onStartChange(number) else onEndChange(number)
+      },
+      onDismiss = { picking = null }
+    )
+  }
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -208,7 +240,8 @@ internal fun AyahRangeControlsSection(
         canDecrease = !isBusy && startAyah > 1,
         canIncrease = !isBusy && startAyah < safeMax,
         onDecrease = { onStartChange(startAyah - 1) },
-        onIncrease = { onStartChange(startAyah + 1) }
+        onIncrease = { onStartChange(startAyah + 1) },
+        onValueClick = if (isBusy) null else ({ picking = true })
       )
       StepperCard(
         label = stringResource(R.string.share_ayah_end_label),
@@ -216,7 +249,8 @@ internal fun AyahRangeControlsSection(
         canDecrease = !isBusy && endAyah > 1,
         canIncrease = !isBusy && endAyah < safeMax,
         onDecrease = { onEndChange(endAyah - 1) },
-        onIncrease = { onEndChange(endAyah + 1) }
+        onIncrease = { onEndChange(endAyah + 1) },
+        onValueClick = if (isBusy) null else ({ picking = false })
       )
     }
 
@@ -763,6 +797,130 @@ internal fun AyahRangeEditorModalSheet(
             text = stringResource(R.string.share_apply),
             fontWeight = FontWeight.SemiBold
           )
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Grid of a surah's ayah numbers, scrolled to the current one, plus a field to type a number
+ * (Al-Baqarah has 286). Same as iOS AyahNumberPicker.
+ */
+@Composable
+internal fun AyahNumberPickerDialog(
+  title: String,
+  ayahCount: Int,
+  selected: Int,
+  onPick: (Int) -> Unit,
+  onDismiss: () -> Unit
+) {
+  val palette = LocalShareStudioPalette.current
+  val safeMax = ayahCount.coerceAtLeast(1)
+  var typed by remember { mutableStateOf("") }
+  val typedNumber = typed.trim().toIntOrNull()?.takeIf { it in 1..safeMax }
+  val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = (selected - 1 - 10).coerceAtLeast(0))
+
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(20.dp),
+      color = palette.windowBackground,
+      contentColor = palette.textPrimary
+    ) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f)
+          )
+          Surface(shape = RoundedCornerShape(8.dp), color = palette.surfaceElevated) {
+            BasicTextField(
+              value = typed,
+              onValueChange = { value -> typed = value.filter { it.isDigit() }.take(3) },
+              singleLine = true,
+              textStyle = TextStyle(
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+              ),
+              cursorBrush = SolidColor(palette.textPrimary),
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+              keyboardActions = KeyboardActions(onGo = { typedNumber?.let(onPick) }),
+              decorationBox = { inner ->
+                Box(contentAlignment = Alignment.Center) {
+                  if (typed.isEmpty()) {
+                    Text(text = "1–$safeMax", fontSize = 13.sp, color = palette.textMuted)
+                  }
+                  inner()
+                }
+              },
+              modifier = Modifier
+                .width(76.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+            )
+          }
+          Button(
+            onClick = { typedNumber?.let(onPick) },
+            enabled = typedNumber != null,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.accentSolid, contentColor = Color.White),
+            modifier = Modifier.height(38.dp)
+          ) {
+            Text(text = stringResource(R.string.share_ayah_picker_go), fontWeight = FontWeight.SemiBold)
+          }
+        }
+
+        LazyVerticalGrid(
+          columns = GridCells.Adaptive(minSize = 52.dp),
+          state = gridState,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp)
+        ) {
+          items((1..safeMax).toList(), key = { it }) { number ->
+            val isSelected = number == selected
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = if (isSelected) palette.accentSolid else palette.surface,
+              modifier = Modifier
+                .height(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onPick(number) }
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = number.toString(),
+                  fontSize = 15.sp,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  color = if (isSelected) Color.White else palette.textPrimary
+                )
+              }
+            }
+          }
+        }
+
+        OutlinedButton(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, palette.border),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(text = stringResource(R.string.share_cancel), fontWeight = FontWeight.SemiBold)
         }
       }
     }
