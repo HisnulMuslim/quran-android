@@ -126,6 +126,7 @@
   <string name="share_watermark_progress_format">ಮುಂದಿನ ಹಂತಕ್ಕೆ %1$s / %2$s</string>
   <string name="share_watermark_locked_message">%2$s ಅನ್‌ಲಾಕ್ ಮಾಡಲು %1$s ಓದಿ ಅಥವಾ ಕೇಳಿ.</string>
   <string name="share_watermark_unlocked_celebration">ಮಾಶಾಅಲ್ಲಾಹ್! %1$s ಈಗ ಅನ್‌ಲಾಕ್ ಆಗಿದೆ.</string>
+  <string name="share_watermark_unlocked_clean_celebration">ಮಾಶಾಅಲ್ಲಾಹ್! ಈಗ ನೀವು ಬ್ಯಾಡ್ಜ್ ಇಲ್ಲದೆ ಹಂಚಿಕೊಳ್ಳಬಹುದು.</string>
   <string name="share_watermark_clean_nudge">ಕ್ರೆಡಿಟ್ ಉಳಿಸುವುದರಿಂದ ಇತರರು ಕುರಾನ್ ಅರಿಯಲು ಸಹಾಯವಾಗುತ್ತದೆ.</string>
   <string name="share_no_badge_dialog_title">ಸದಖಾ ಜಾರಿಯಾದಲ್ಲಿ ಪಾಲ್ಗೊಳ್ಳಿ</string>
   <string name="share_no_badge_dialog_message">ಸಣ್ಣ ಬ್ಯಾಡ್ಜ್ ಇರುವುದರಿಂದ ವೀಕ್ಷಕರು ಆ್ಯಪ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ ಕುರಾನ್ ವೀಡಿಯೊ ರೀಲ್ಸ್ ಕೇಳಲು ಮತ್ತು ಹಂಚಲು ಸಹಾಯವಾಗುತ್ತದೆ — ಇದು ನಿಮಗೂ ಸದಖಾ ಜಾರಿಯಾ ಆಗಬಹುದು, ಇನ್‌ಶಾ ಅಲ್ಲಾಹ್.\n\nಬೇಕಿದ್ದರೆ ಈ ಬಾರಿ ಮಾತ್ರ ಎಲ್ಲಾ ಬ್ಯಾಡ್ಜ್ ಮರೆಮಾಡಬಹುದು.</string>

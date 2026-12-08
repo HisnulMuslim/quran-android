@@ -1770,10 +1770,8 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
         snapshot.newlyUnlockedClean -> {
           RecitationMilestoneTracker.consumePendingCelebrations(context)
           controller.snackbarHostState.showSnackbar(
-            context.getString(
-              R.string.share_watermark_unlocked_celebration,
-              AyahCardWatermarkMode.NONE.displayName(context)
-            )
+            // "No Badge is now unlocked" read as if nothing was unlocked.
+            context.getString(R.string.share_watermark_unlocked_clean_celebration)
           )
         }
         snapshot.newlyUnlockedMinimal -> {

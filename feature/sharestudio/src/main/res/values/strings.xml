@@ -126,6 +126,7 @@
   <string name="share_watermark_progress_format">%1$s / %2$s to next tier</string>
   <string name="share_watermark_locked_message">Read or listen for %1$s total to unlock %2$s.</string>
   <string name="share_watermark_unlocked_celebration">MashaAllah! %1$s is now unlocked.</string>
+  <string name="share_watermark_unlocked_clean_celebration">MashaAllah! You can now share without a badge.</string>
   <string name="share_watermark_clean_nudge">Keeping attribution on helps others discover the Quran and share the benefit.</string>
   <string name="share_no_badge_dialog_title">Share in Ongoing Reward</string>
   <string name="share_no_badge_dialog_message">Including a small badge helps viewers discover and install the app to listen and share Qur\'an reels — which can become Sadaqah Jariyah for you, in sha Allah.\n\nYou can still hide all badges for this share if you prefer.</string>

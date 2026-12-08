@@ -126,6 +126,7 @@
   <string name="share_watermark_progress_format">%1$s / %2$s للمستوى التالي</string>
   <string name="share_watermark_locked_message">اقرأ أو استمع لمدة %1$s لفتح %2$s.</string>
   <string name="share_watermark_unlocked_celebration">ما شاء الله! تم فتح %1$s الآن.</string>
+  <string name="share_watermark_unlocked_clean_celebration">ما شاء الله! يمكنك الآن المشاركة بدون شارة.</string>
   <string name="share_watermark_clean_nudge">إبقاء النسب يساعد الآخرين في الوصول إلى القرآن ونشر الخير.</string>
   <string name="share_no_badge_dialog_title">شارك في الأجر والصدقة الجارية</string>
   <string name="share_no_badge_dialog_message">إبقاء شارة صغيرة يساعد المشاهدين على تحميل التطبيق والاستماع ومشاركة مقاطع القرآن، وقد يكون ذلك صدقة جارية لك بإذن الله.\n\nإذا رغبت، لا يزال بإمكانك إخفاء الشارة لهذه المشاركة فقط.</string>
