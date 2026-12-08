@@ -527,6 +527,12 @@ private fun ReelsAppRoot(
     }
   }
   // Practice in Hifz mode: the reader on the range, with Learning & Hifz Repeat open on it.
+  // Leaving Video Mode by any route (X, the system Back gesture, Saved, Friday, …) ends the routine, so a
+  // later Video Mode on another surah never shows its step label or plays its step.
+  LaunchedEffect(isReaderVideoMode) {
+    if (!isReaderVideoMode) endRecitation(true)
+  }
+
   val practiceHifz: (ReelsHifzRequest.Range) -> Unit = { range ->
     customRoutineSheet = null
     showRecitationsScreen = false
@@ -793,6 +799,7 @@ private fun ReelsAppRoot(
         )
       }
       ReelsKhatmahReminderManager.ACTION_KHATMAH_LISTEN -> {
+        endRecitation(false)
         selectedHomeTab = ReelsHomeTab.HOME
         openReaderAt(req.sura, req.startAyah)
         isReaderVideoMode = true
@@ -1078,6 +1085,7 @@ private fun ReelsAppRoot(
           openReaderAt(targetSura, targetAyah)
         },
         onPracticeVideoMode = { targetSura, startAyah, endAyah ->
+          endRecitation(false)
           pendingAutoPlayVideoSura = targetSura
           pendingAutoPlayVideoAyah = startAyah
           pendingAutoPlayVideoEndAyah = endAyah
@@ -5091,6 +5099,8 @@ private fun MushafPageReaderScreen(
         .orEmpty()
 
       val existingVideoBookmark = bookmarksSnapshot.findForAyah(videoSurah.number, displayAyah)
+      // The routine only applies on its step's surah (or while its pause card shows).
+      val stepNight = night?.takeIf { it.segment.sura == videoSurah.number || it.cardShowing }
       ReelsVideoModeStage(
         surah = videoSurah,
         prevSurah = videoPrevSurah,
@@ -5163,8 +5173,8 @@ private fun MushafPageReaderScreen(
         onTogglePauseResume = {
           if (isAudioActive) {
             audioPlayer.togglePauseResume()
-          } else if (night != null) {
-            resumeRecitationStep(night, videoSurah.number, displayAyah)
+          } else if (stepNight != null) {
+            resumeRecitationStep(stepNight, videoSurah.number, displayAyah)
           } else {
             startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
           }
@@ -5213,9 +5223,9 @@ private fun MushafPageReaderScreen(
         silentSessionTapCount = silentSessionTapCount,
         currentMushafPage = displayedPage,
         activeKhatmahBlock = khatmahReaderSnapshot?.nextPendingBlock,
-        sessionBanner = night?.banner,
-        sessionIcon = night?.icon ?: Icons.Filled.Bedtime,
-        onOpenSessionSettings = night?.onOpenSettings,
+        sessionBanner = stepNight?.banner,
+        sessionIcon = stepNight?.icon ?: Icons.Filled.Bedtime,
+        onOpenSessionSettings = stepNight?.onOpenSettings,
         holdControls = readerOverlayOpen || night?.cardShowing == true,
         onSetSilentFocusMode = { nextSilent ->
           isSilentFocusMode = nextSilent
@@ -5227,8 +5237,8 @@ private fun MushafPageReaderScreen(
               audioPlayer.stop(notify = false)
             }
           } else if (!isAudioActive) {
-            if (night != null) {
-              resumeRecitationStep(night, videoSurah.number, displayAyah)
+            if (stepNight != null) {
+              resumeRecitationStep(stepNight, videoSurah.number, displayAyah)
             } else {
               startReaderAudio(true, videoSurah.number, displayAyah, videoSurah.ayahCount)
             }
