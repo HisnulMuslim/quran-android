@@ -1818,7 +1818,15 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
     controller.isKn,
     controller.syncAyahWithAudio,
     controller.effectiveHighlightWords,
-    controller.selectedQariId
+    controller.selectedQariId,
+    controller.splitLongAyahs,
+    controller.selectedAspectRatio,
+    controller.selectedArabicFont,
+    controller.selectedTranslationFont,
+    controller.fontSizeScale,
+    controller.showArabic,
+    controller.showTranslation,
+    controller.showFootnotes
   ) {
     controller.rebuildPreviewSlidePlans()
   }
@@ -3223,6 +3231,24 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
       onCheckedChange = { checked ->
         controller.highlightWordWithAudio = checked
         if (!checked) controller.activePreviewHighlightRanges = emptyList()
+      }
+    )
+  }
+
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+  ) {
+    ToggleRow(
+      label = stringResource(R.string.share_split_long_ayahs),
+      checked = controller.splitLongAyahs,
+      subtitle = stringResource(R.string.share_split_long_ayahs_subtitle),
+      onCheckedChange = { checked ->
+        controller.splitLongAyahs = checked
+        if (!checked) controller.activePreviewPartCard = null
       }
     )
   }

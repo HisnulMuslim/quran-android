@@ -581,7 +581,10 @@ class AyahVideoExporter(private val context: Context) {
     val endMs: Long,
     val slideCardData: AyahShareCardData,
     val highlightCharRanges: List<IntRange>,
-    val transitionGroupId: Int = 0
+    val transitionGroupId: Int = 0,
+    /** Split long ayahs: which part of its ayah this slide shows (0 of 1 when whole). */
+    val partIndex: Int = 0,
+    val partCount: Int = 1
   )
 
   internal fun computeSlideCrossfadeAlpha(ptsMs: Long, startMs: Long, endMs: Long): Float {
@@ -600,14 +603,20 @@ class AyahVideoExporter(private val context: Context) {
     isKannada: Boolean,
     syncMultiAyahSlides: Boolean,
     highlightWords: Boolean,
-    qariId: Int
+    qariId: Int,
+    splitLongAyahs: Boolean = false,
+    /** Parts an ayah card needs at the chosen style ([AyahCardBitmapRenderer.requiredPartCount]). */
+    partCountFor: (AyahShareCardData) -> Int = { 1 }
   ): List<ExportSlidePlan> {
     if (resolvedCues.isEmpty()) {
       return listOf(ExportSlidePlan(0L, Long.MAX_VALUE, cardData, emptyList()))
     }
 
     val usePerAyahCards = syncMultiAyahSlides && cardData.ayahSlides.size > 1
-    if (!usePerAyahCards && !highlightWords) {
+    // Split long ayahs works on one ayah per card: per-ayah slides, or a single-ayah card.
+    val isSingleAyahCard = resolvedCues.size == 1 && cardData.ayahSlides.size <= 1
+    val canSplit = splitLongAyahs && (usePerAyahCards || isSingleAyahCard)
+    if (!usePerAyahCards && !highlightWords && !canSplit) {
       return listOf(ExportSlidePlan(0L, Long.MAX_VALUE, cardData, emptyList()))
     }
 
@@ -636,7 +645,10 @@ class AyahVideoExporter(private val context: Context) {
         else -> stackedOffsets?.getOrNull(matchingSlideIdx) ?: -1
       }
 
-      val spans = if (highlightWords && cue.audioStartMs >= 0L && verseArabic.isNotBlank() && charOffset >= 0) {
+      val partCount = if (canSplit && verseArabic.isNotBlank()) partCountFor(slideCard).coerceAtLeast(1) else 1
+      // Word timings also place the part boundaries, when highlighting itself is off.
+      val wantsSpans = highlightWords || partCount > 1
+      val spans = if (wantsSpans && cue.audioStartMs >= 0L && verseArabic.isNotBlank() && charOffset >= 0) {
         hostDeps.queryAyahWordHighlightSpans(
           qariId = qariId,
           sura = cue.sura,
@@ -647,7 +659,21 @@ class AyahVideoExporter(private val context: Context) {
         emptyList()
       }
 
-      val segments = if (spans.isNotEmpty()) {
+      if (partCount > 1) {
+        out += buildPartSlidePlans(
+          cueStartMs = cue.relativeStartMs,
+          cueEndMs = cue.relativeEndMs,
+          audioStartMs = cue.audioStartMs,
+          card = slideCard,
+          spans = spans,
+          highlightWords = highlightWords,
+          parts = partCount,
+          slideGroupId = if (usePerAyahCards) matchingSlideIdx else 0
+        )
+        return@forEachIndexed
+      }
+
+      val segments = if (highlightWords && spans.isNotEmpty()) {
         buildWordHighlightSegments(
           cueStartMs = cue.relativeStartMs,
           cueEndMs = cue.relativeEndMs,
@@ -692,6 +718,8 @@ class AyahVideoExporter(private val context: Context) {
     syncMultiAyahSlides: Boolean,
     highlightWords: Boolean,
     qariId: Int,
+    splitLongAyahs: Boolean = false,
+    partCountFor: (AyahShareCardData) -> Int = { 1 },
     renderSlide: (slideCardData: AyahShareCardData, highlightCharRanges: List<IntRange>, width: Int, height: Int) -> Bitmap
   ): List<TimedSlideSource> {
     val plans = buildExportSlidePlans(
@@ -700,7 +728,9 @@ class AyahVideoExporter(private val context: Context) {
       isKannada = isKannada,
       syncMultiAyahSlides = syncMultiAyahSlides,
       highlightWords = highlightWords,
-      qariId = qariId
+      qariId = qariId,
+      splitLongAyahs = splitLongAyahs,
+      partCountFor = partCountFor
     )
     return plans.map { plan ->
       TimedSlideSource(
@@ -731,6 +761,87 @@ class AyahVideoExporter(private val context: Context) {
       }
     }
     return offsets
+  }
+
+  /**
+   * One ayah card as timed part slides (Split long ayahs): the Arabic cut at its pause marks, the
+   * translation and notes on the last part, a "· 2/3" mark on the badge. A part starts when the
+   * reciter reaches its first word (word timings), else at its share of the ayah's text.
+   */
+  private fun buildPartSlidePlans(
+    cueStartMs: Long,
+    cueEndMs: Long,
+    audioStartMs: Long,
+    card: AyahShareCardData,
+    spans: List<StudioWordTimingSpan>,
+    highlightWords: Boolean,
+    parts: Int,
+    slideGroupId: Int
+  ): List<ExportSlidePlan> {
+    val text = card.arabicText
+    val ranges = AyahPartSplit.partRanges(text, parts)
+    val count = ranges.size
+    if (count <= 1 || cueEndMs <= cueStartMs) {
+      val segments = if (highlightWords && spans.isNotEmpty()) {
+        buildWordHighlightSegments(cueStartMs, cueEndMs, audioStartMs, spans)
+      } else {
+        listOf(WordHighlightSegment(cueStartMs, cueEndMs, emptyList()))
+      }
+      return segments.map { ExportSlidePlan(it.startMs, it.endMs, card, it.charRanges, slideGroupId) }
+    }
+    val timedSpans = spans.filter { it.charRanges.isNotEmpty() }
+    val partStartMs = LongArray(count)
+    partStartMs[0] = cueStartMs
+    val duration = cueEndMs - cueStartMs
+    val totalChars = text.length.coerceAtLeast(1)
+    for (p in 1 until count) {
+      val firstChar = ranges[p].first
+      val span = timedSpans
+        .filter { span -> span.charRanges.minOf { it.first } >= firstChar }
+        .minByOrNull { it.startMs }
+      val byWord = if (span != null && audioStartMs >= 0L) cueStartMs + (span.startMs - audioStartMs) else null
+      val byShare = cueStartMs + duration * firstChar / totalChars
+      partStartMs[p] = (byWord ?: byShare).coerceIn(partStartMs[p - 1], cueEndMs)
+    }
+    val segments = if (highlightWords && timedSpans.isNotEmpty()) {
+      buildWordHighlightSegments(cueStartMs, cueEndMs, audioStartMs, timedSpans)
+    } else {
+      listOf(WordHighlightSegment(cueStartMs, cueEndMs, emptyList()))
+    }
+    val out = ArrayList<ExportSlidePlan>()
+    for (p in 0 until count) {
+      val range = ranges[p]
+      val isLast = p == count - 1
+      val partCard = card.copy(
+        referenceText = "${card.referenceText} · ${p + 1}/$count",
+        arabicText = text.substring(range.first, range.last + 1),
+        translationText = if (isLast) card.translationText else "",
+        footnotes = if (isLast) card.footnotes else emptyList()
+      )
+      val start = partStartMs[p]
+      val end = if (isLast) cueEndMs else partStartMs[p + 1]
+      if (end <= start) continue
+      for (seg in segments) {
+        val s = maxOf(start, seg.startMs)
+        val e = minOf(end, seg.endMs)
+        if (e <= s) continue
+        val local = seg.charRanges.mapNotNull { r ->
+          val a = maxOf(r.first, range.first)
+          val b = minOf(r.last, range.last)
+          if (a <= b) (a - range.first)..(b - range.first) else null
+        }
+        // Part 1 keeps the ayah's transition group; later parts get their own, so each crossfades in.
+        val groupId = if (p == 0) slideGroupId else PART_GROUP_BASE + slideGroupId * 1000 + p
+        val plan = ExportSlidePlan(s, e, partCard, local, groupId, p, count)
+        val prev = out.lastOrNull()
+        if (prev != null && prev.slideCardData === partCard && prev.highlightCharRanges.isEmpty() && local.isEmpty()) {
+          out[out.lastIndex] = prev.copy(endMs = e)
+        } else {
+          out += plan
+        }
+      }
+    }
+    return out
   }
 
   internal data class WordHighlightSegment(
@@ -2520,6 +2631,8 @@ class AyahVideoExporter(private val context: Context) {
     internal const val HIGH_TIER_MIN_RAM_BYTES = 4_800_000_000L
     internal const val MID_TIER_MIN_RAM_BYTES = 3_400_000_000L
     private const val WORD_HOLD_MAX_GAP_MS = 280L
+    /** Transition groups of an ayah's later parts, clear of the per-ayah groups (0, 1, 2, …). */
+    internal const val PART_GROUP_BASE = 1_000_000
     internal const val DEFAULT_SLIDE_CROSSFADE_MS = 280L
     internal const val OUTRO_CROSSFADE_MS = 520L
 

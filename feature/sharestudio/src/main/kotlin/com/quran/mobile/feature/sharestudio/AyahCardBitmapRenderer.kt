@@ -433,6 +433,88 @@ object AyahCardBitmapRenderer {
     return shell.bitmap
   }
 
+  /**
+   * Split long ayahs (Studio video slides): how many parts [data]'s Arabic needs so each part is
+   * drawn at the chosen text size instead of shrinking the whole card. Measured on a small card of
+   * the same shape (everything scales with the card width), with the sizes [render] draws at; the
+   * translation shows with the last part. 1 when it fits.
+   */
+  fun requiredPartCount(
+    context: Context,
+    data: AyahShareCardData,
+    theme: AyahCardTheme,
+    aspectRatio: AyahCardAspectRatio,
+    arabicFont: AyahCardArabicFont,
+    translationFont: AyahCardTranslationFont,
+    fontSizeScale: Float,
+    showArabic: Boolean,
+    showTranslation: Boolean,
+    showFootnotes: Boolean,
+    cardHeightRatio: Float? = null,
+    watermarkMode: AyahCardWatermarkMode = AyahCardWatermarkMode.FULL_BADGE
+  ): Int {
+    if (!showArabic || data.arabicText.isBlank()) return 1
+    val measureWidth = 540
+    val shell = createCardFrameShell(
+      context = context,
+      headerBadgeText = data.referenceText,
+      theme = theme,
+      aspectRatio = aspectRatio,
+      headerColorScheme = AyahCardTextColorScheme.THEME_DEFAULT,
+      photoBackground = null,
+      photoScale = 1f,
+      transparentBackground = false,
+      backgroundTint = 0.5f,
+      cardWidthPx = measureWidth,
+      cardHeightPxOverride = cardHeightRatio?.let { (measureWidth * it).toInt() },
+      watermarkMode = watermarkMode
+    )
+    try {
+      val scale = shell.scale
+      val layoutWidth = (shell.contentWidth - (12f * scale).toInt()).coerceAtLeast(10)
+      val arabicText = arabicFont.formatArabicSpannable(context, data.arabicText)
+      val arabicPaint = createTextPaint(
+        color = Color.WHITE,
+        textSize = (if (arabicFont == AyahCardArabicFont.UTHMANIC) 24f else 22f) * scale * fontSizeScale,
+        typeface = arabicFont.typeface(context),
+        addShadow = false,
+        scale = scale
+      )
+      val arabicHeight = StaticLayout.Builder
+        .obtain(arabicText, 0, arabicText.length, arabicPaint, layoutWidth)
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .setLineSpacing(6f * scale * fontSizeScale, 1.15f)
+        .build()
+        .height.toFloat()
+      val translation = if (showTranslation && data.translationText.isNotBlank()) {
+        if (showFootnotes && data.footnotes.isNotEmpty()) data.translationText else stripFootnoteMarkers(data.translationText)
+      } else {
+        ""
+      }
+      val translationHeight = if (translation.isNotEmpty()) {
+        val transPaint = createTextPaint(
+          color = Color.WHITE,
+          textSize = 15f * scale * fontSizeScale,
+          typeface = translationFont.typeface(),
+          addShadow = false,
+          scale = scale,
+          useLinearText = false
+        )
+        18f * scale + StaticLayout.Builder
+          .obtain(translation, 0, translation.length, transPaint, layoutWidth)
+          .setAlignment(Layout.Alignment.ALIGN_CENTER)
+          .setLineSpacing(4f * scale * fontSizeScale, 1.12f)
+          .build()
+          .height
+      } else {
+        0f
+      }
+      return AyahPartSplit.partCount(arabicHeight, translationHeight, shell.middleHeight * 0.95f)
+    } finally {
+      shell.bitmap.recycle()
+    }
+  }
+
   fun renderClosingDuaFrame(
     context: Context,
     config: ClosingDuaConfig,

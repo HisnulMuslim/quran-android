@@ -7,6 +7,8 @@
   <string name="share_sync_ayah_audio">Sync Ayah with Audio</string>
   <string name="share_highlight_word_audio">Highlight word with audio</string>
   <string name="share_highlight_word_unavailable">Word highlight unavailable for this reciter</string>
+  <string name="share_split_long_ayahs">Split long ayahs</string>
+  <string name="share_split_long_ayahs_subtitle">Show an ayah too long for the card in parts, at its pause marks, as it is recited</string>
   <string name="share_bg_colors">Colors</string>
   <string name="share_bg_photos">Photos</string>
   <string name="share_bg_videos">Videos</string>

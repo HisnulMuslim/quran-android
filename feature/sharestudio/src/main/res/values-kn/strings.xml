@@ -82,6 +82,8 @@
   <string name="share_ayah_range_count_summary">%1$d ಆಯ್ಕೆಯಾಗಿದೆ · ಸೂರಾದಲ್ಲಿ %2$d ಆಯತ್‌ಗಳಿವೆ</string>
   <string name="share_highlight_word_audio">ಪಠಣದೊಂದಿಗೆ ಪದ ಹೈಲೈಟ್ ಮಾಡಿ</string>
   <string name="share_highlight_word_unavailable">ಈ ವಾಚಕರಿಗೆ ಪದ ಹೈಲೈಟ್ ಲಭ್ಯವಿಲ್ಲ</string>
+  <string name="share_split_long_ayahs">ದೀರ್ಘ ಆಯತ್‌ಗಳನ್ನು ವಿಭಜಿಸಿ</string>
+  <string name="share_split_long_ayahs_subtitle">ಕಾರ್ಡ್‌ಗೆ ತುಂಬಾ ಉದ್ದವಾದ ಆಯತ್ ಅನ್ನು ಅದರ ವಿರಾಮ ಚಿಹ್ನೆಗಳಲ್ಲಿ ಭಾಗಗಳಾಗಿ, ಪಠಿಸಿದಂತೆ ತೋರಿಸಿ</string>
   <string name="share_gallery_title">ರಚಿಸಿದ ವೀಡಿಯೊಗಳು</string>
   <string name="share_gallery_open_desc">ನನ್ನ ವೀಡಿಯೊಗಳು</string>
   <string name="share_gallery_empty_title">ಇನ್ನೂ ಯಾವುದೇ ವೀಡಿಯೊ ರಚಿಸಲಾಗಿಲ್ಲ</string>

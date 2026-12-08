@@ -2,6 +2,7 @@ package com.hisnulmuslimdua.reels
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
+import com.quran.mobile.feature.sharestudio.AyahPartSplit
 
 
 /**
@@ -21,72 +22,28 @@ enum class ReelsWordHighlightColor(val id: String, @StringRes val titleRes: Int,
 }
 
 /**
- * Video Mode: long ayahs in parts (iOS VQAyahSplit). An ayah whose measured Arabic does not fit the
- * stage is cut into balanced parts, preferring the waqf (pause) marks where the meaning breaks and
- * reciters stop. The part on screen follows the recitation: exactly through word timings when the
- * reciter has them, else by how far the ayah's audio has played.
+ * Video Mode: long ayahs in parts (iOS VQAyahSplit), on the algorithm shared with the Studio
+ * ([AyahPartSplit]). An ayah whose measured Arabic does not fit the stage is cut into balanced
+ * parts at its waqf marks. The part on screen follows the recitation: exactly through word timings
+ * when the reciter has them, else by how far the ayah's audio has played.
  */
 object ReelsAyahSplit {
-  /** A part never has fewer words than this, so no part is a lone word. */
-  const val MIN_WORDS_PER_PART = 3
+  const val MIN_WORDS_PER_PART = AyahPartSplit.MIN_WORDS_PER_PART
 
-  /** Waqf marks (U+06D6…U+06DB: ۖ ۗ ۘ ۙ ۚ ۛ) attached to a word mean a pause after it. */
-  fun isPauseWord(word: CharSequence): Boolean = word.any { it.code in 0x06D6..0x06DB }
+  fun isPauseWord(word: CharSequence): Boolean = AyahPartSplit.isPauseWord(word)
 
-  /** How many parts an ayah needs: its measured Arabic height over the height one part may take. */
-  fun partCount(arabicHeight: Float, room: Float): Int {
-    if (room <= 40f || arabicHeight <= room) return 1
-    return kotlin.math.ceil(arabicHeight / room).toInt()
-  }
+  fun partCount(arabicHeight: Float, room: Float): Int = AyahPartSplit.partCount(arabicHeight, room)
 
-  /**
-   * Start word (0-based) of each of [requested] balanced parts; `[0]` when one part is asked for.
-   * Each break goes to the pause mark nearest its balanced position (within 30% of a part), else to
-   * the nearest word. Pure and shared with iOS (`VQAyahSplit.partStarts`): keep the two in step.
-   */
-  fun partStarts(wordLengths: List<Int>, pauseAfter: List<Boolean>, requested: Int): List<Int> {
-    val count = wordLengths.size
-    val parts = minOf(requested, count / MIN_WORDS_PER_PART)
-    if (parts <= 1) return listOf(0)
-    val cumulative = IntArray(count) // characters up to the end of word i, with the spaces between
-    var running = 0
-    wordLengths.forEachIndexed { i, length ->
-      running += length + if (i == 0) 0 else 1
-      cumulative[i] = running
-    }
-    val target = running.toDouble() / parts
-    val starts = mutableListOf(0)
-    for (k in 1 until parts) {
-      val wanted = target * k
-      val remainingParts = parts - k
-      // A break after word i starts the next part at i + 1.
-      val candidates = (0 until count - 1).filter { i ->
-        i + 1 - starts.last() >= MIN_WORDS_PER_PART && count - (i + 1) >= MIN_WORDS_PER_PART * remainingParts
-      }
-      if (candidates.isEmpty()) break
-      fun distance(i: Int) = kotlin.math.abs(cumulative[i] - wanted)
-      val pause = candidates
-        .filter { pauseAfter.getOrElse(it) { false } && distance(it) <= target * 0.3 }
-        .minByOrNull(::distance)
-      val best = pause ?: candidates.minBy(::distance)
-      starts += best + 1
-    }
-    return starts
-  }
+  fun partStarts(wordLengths: List<Int>, pauseAfter: List<Boolean>, requested: Int): List<Int> =
+    AyahPartSplit.partStarts(wordLengths, pauseAfter, requested)
 
-  /** Fraction of the ayah's text before each part, for following audio without word timings. */
-  fun startFractions(wordLengths: List<Int>, starts: List<Int>): List<Float> {
-    val total = maxOf(1, wordLengths.sum()).toFloat()
-    return starts.map { start -> wordLengths.take(start).sum() / total }
-  }
+  fun startFractions(wordLengths: List<Int>, starts: List<Int>): List<Float> =
+    AyahPartSplit.startFractions(wordLengths, starts)
 
-  /** The part holding word [glyphIndex] (0-based). */
-  fun partOfWord(glyphIndex: Int, starts: List<Int>): Int =
-    starts.indexOfLast { it <= glyphIndex }.coerceAtLeast(0)
+  fun partOfWord(glyphIndex: Int, starts: List<Int>): Int = AyahPartSplit.partOfWord(glyphIndex, starts)
 
-  /** The part being recited [progress] (0…1) of the way through the ayah's audio. */
   fun partAtProgress(progress: Float, fractions: List<Float>): Int =
-    fractions.indexOfLast { it <= progress + 0.0001f }.coerceAtLeast(0)
+    AyahPartSplit.partAtProgress(progress, fractions)
 }
 
 /** One ayah laid out for Video Mode: its glyph words and the parts they fall into. */

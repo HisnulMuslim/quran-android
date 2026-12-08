@@ -275,6 +275,25 @@ internal class ShareStudioController(
   var activePreviewCues by mutableStateOf<List<AyahVideoExporter.AyahAudioCue>>(emptyList())
   var previewSlidePlans by mutableStateOf<List<AyahVideoExporter.ExportSlidePlan>>(emptyList())
   var activePreviewHighlightRanges by mutableStateOf<List<IntRange>>(emptyList())
+  /** Split long ayahs: show an ayah too long for the card in timed parts (video only). */
+  var splitLongAyahs by mutableStateOf(true)
+  /** The part card the preview is reciting, when the playing ayah is split. */
+  var activePreviewPartCard by mutableStateOf<AyahShareCardData?>(null)
+
+  /** Parts an ayah card needs at the current style (see [AyahCardBitmapRenderer.requiredPartCount]). */
+  fun partCountFor(card: AyahShareCardData): Int = AyahCardBitmapRenderer.requiredPartCount(
+    context = context,
+    data = card,
+    theme = selectedTheme,
+    aspectRatio = selectedAspectRatio,
+    arabicFont = selectedArabicFont,
+    translationFont = selectedTranslationFont,
+    fontSizeScale = fontSizeScale,
+    showArabic = showArabic,
+    showTranslation = showTranslation,
+    showFootnotes = showFootnotes,
+    watermarkMode = milestoneSnapshot.effectiveWatermarkMode
+  )
 
   val isLiveVideoBackground: Boolean
     get() = isVideoMode && backgroundMode == 2 && downloadedCloudVideoFile != null
@@ -287,7 +306,10 @@ internal class ShareStudioController(
     }
 
   val displayedCardData by derivedStateOf {
-    if (isVideoMode && syncAyahWithAudio && activeData.ayahSlides.isNotEmpty()) {
+    val partCard = activePreviewPartCard
+    if (isVideoMode && partCard != null) {
+      partCard
+    } else if (isVideoMode && syncAyahWithAudio && activeData.ayahSlides.isNotEmpty()) {
       activeData.ayahSlides[activePreviewSlideIndex.coerceIn(0, activeData.ayahSlides.lastIndex)].toCardData(isKn)
     } else {
       activeData
@@ -535,6 +557,7 @@ internal class ShareStudioController(
 
   suspend fun rebuildPreviewSlidePlans() {
     activePreviewHighlightRanges = emptyList()
+    activePreviewPartCard = null
     if (activePreviewCues.isEmpty()) {
       previewSlidePlans = emptyList()
       return
@@ -546,7 +569,9 @@ internal class ShareStudioController(
         isKannada = isKn,
         syncMultiAyahSlides = syncAyahWithAudio,
         highlightWords = effectiveHighlightWords,
-        qariId = selectedQariId
+        qariId = selectedQariId,
+        splitLongAyahs = isVideoMode && splitLongAyahs,
+        partCountFor = ::partCountFor
       )
     }
     previewSlidePlans = plans
@@ -850,8 +875,13 @@ internal class ShareStudioController(
             activePreviewSlideIndex = clamped
           }
         }
-        val nextHighlightRanges = if (effectiveHighlightWords && state == Player.STATE_READY) {
-          findExportPlanAt(previewSlidePlans, relMs)?.highlightCharRanges ?: emptyList()
+        val activePlan = if (state == Player.STATE_READY) findExportPlanAt(previewSlidePlans, relMs) else null
+        val nextPartCard = activePlan?.takeIf { it.partCount > 1 }?.slideCardData
+        if (activePreviewPartCard !== nextPartCard) {
+          activePreviewPartCard = nextPartCard
+        }
+        val nextHighlightRanges = if (effectiveHighlightWords && activePlan != null) {
+          activePlan.highlightCharRanges
         } else {
           emptyList()
         }
@@ -862,6 +892,7 @@ internal class ShareStudioController(
       }
     } finally {
       activePreviewHighlightRanges = emptyList()
+      activePreviewPartCard = null
       listener?.let { runCatching { player.removeListener(it) } }
       if (mediaPlayer === player) {
         runCatching { player.stop() }
@@ -922,7 +953,9 @@ internal class ShareStudioController(
             isKannada = isKn,
             syncMultiAyahSlides = syncAyahWithAudio,
             highlightWords = effectiveHighlightWords,
-            qariId = selectedQariId
+            qariId = selectedQariId,
+            splitLongAyahs = isVideoMode && splitLongAyahs,
+            partCountFor = ::partCountFor
           )
         }
         isPlayingAudioPreview = true
@@ -1226,6 +1259,7 @@ internal class ShareStudioController(
         showFootnotes = showFootnotes,
         syncMultiAyahSlides = shouldSyncSlides,
         highlightWords = shouldHighlightWords,
+        splitLongAyahs = splitLongAyahs,
         requestedQuality = selectedVideoQuality,
         backgroundVideoUrl = if (bgMode == 2) remoteVideo?.videoUrl else null,
         backgroundVideoCacheKey = if (bgMode == 2) remoteVideo?.let { "vid_${it.id}" } else null,

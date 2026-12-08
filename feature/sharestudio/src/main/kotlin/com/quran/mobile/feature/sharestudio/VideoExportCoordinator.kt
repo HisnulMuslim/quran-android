@@ -53,6 +53,8 @@ data class VideoExportRequest(
   val showFootnotes: Boolean = false,
   val syncMultiAyahSlides: Boolean = true,
   val highlightWords: Boolean = true,
+  /** Studio "Split long ayahs": an ayah too long for the card is shown in timed parts. */
+  val splitLongAyahs: Boolean = false,
   val requestedQuality: AyahVideoExportQuality? = null,
   val backgroundVideoUrl: String? = null,
   val backgroundVideoCacheKey: String? = null,
@@ -368,14 +370,31 @@ object VideoExportCoordinator {
         segment = segment,
         backgroundVideoFile = videoBgFile,
         backgroundVideoScale = request.photoScale,
-        slideFactory = { resolvedCues, _, _ ->
+        slideFactory = { resolvedCues, targetWidth, targetHeight ->
           exporter.buildTimedExportSlides(
             resolvedCues = resolvedCues,
             cardData = request.cardData,
             isKannada = request.isKannada,
             syncMultiAyahSlides = shouldSyncSlides,
             highlightWords = request.highlightWords,
-            qariId = request.qariId
+            qariId = request.qariId,
+            splitLongAyahs = request.splitLongAyahs,
+            partCountFor = { card ->
+              AyahCardBitmapRenderer.requiredPartCount(
+                context = appContext,
+                data = card,
+                theme = request.theme,
+                aspectRatio = request.aspectRatio,
+                arabicFont = request.arabicFont,
+                translationFont = request.translationFont,
+                fontSizeScale = request.fontSizeScale,
+                showArabic = request.showArabic,
+                showTranslation = request.showTranslation,
+                showFootnotes = request.showFootnotes,
+                cardHeightRatio = if (targetWidth > 0) targetHeight.toFloat() / targetWidth else null,
+                watermarkMode = request.watermarkMode
+              )
+            }
           ) { slideCardData, highlightCharRanges, w, h ->
             AyahCardBitmapRenderer.render(
               context = appContext,

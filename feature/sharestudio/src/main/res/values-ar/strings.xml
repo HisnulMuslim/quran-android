@@ -82,6 +82,8 @@
   <string name="share_ayah_range_count_summary">تم تحديد %1$d · عدد آيات السورة %2$d</string>
   <string name="share_highlight_word_audio">تظليل الكلمة مع التلاوة</string>
   <string name="share_highlight_word_unavailable">تظليل الكلمات غير متاح لهذا القارئ</string>
+  <string name="share_split_long_ayahs">تقسيم الآيات الطويلة</string>
+  <string name="share_split_long_ayahs_subtitle">اعرض الآية الطويلة على البطاقة على أجزاء عند علامات الوقف، مع التلاوة</string>
   <string name="share_gallery_title">الفيديوهات المُنشأة</string>
   <string name="share_gallery_open_desc">فيديوهاتي</string>
   <string name="share_gallery_empty_title">لا توجد فيديوهات مُنشأة بعد</string>
