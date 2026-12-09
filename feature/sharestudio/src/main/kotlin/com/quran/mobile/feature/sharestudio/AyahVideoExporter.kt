@@ -866,6 +866,10 @@ class AyahVideoExporter(private val context: Context) {
     audioFadeOutMs: Long = 0L,
     trailingSilenceMs: Long = 0L,
     closingDuaSlideRenderer: ((targetWidth: Int, targetHeight: Int) -> Bitmap)? = null,
+    closingDuaDurationMs: Long = ClosingDuaConfig.DURATION_MS,
+    /** The app end card, held for [appEndCardDurationMs] after the recitation and any closing du'a. */
+    appEndCardRenderer: ((targetWidth: Int, targetHeight: Int) -> Bitmap)? = null,
+    appEndCardDurationMs: Long = APP_END_CARD_DURATION_MS,
     recycleProducedBitmaps: Boolean = true,
     requestedQuality: AyahVideoExportQuality? = null,
     isCancelled: () -> Boolean = { false },
@@ -899,13 +903,15 @@ class AyahVideoExporter(private val context: Context) {
 
     throwIfExportCancelled(isCancelled)
     onProgress?.invoke(VideoExportProgress(context.getString(R.string.share_encoding_audio), 0))
-    val effectiveFadeOutMs = if (closingDuaSlideRenderer != null && audioFadeOutMs <= 0L) {
+    val hasOutro = closingDuaSlideRenderer != null || appEndCardRenderer != null
+    val effectiveFadeOutMs = if (hasOutro && audioFadeOutMs <= 0L) {
       ClosingDuaConfig.AUDIO_FADE_OUT_MS
     } else {
       audioFadeOutMs
     }
-    val effectiveTrailingSilenceMs = if (closingDuaSlideRenderer != null && trailingSilenceMs <= 0L) {
-      ClosingDuaConfig.DURATION_MS
+    val effectiveTrailingSilenceMs = if (hasOutro && trailingSilenceMs <= 0L) {
+      (if (closingDuaSlideRenderer != null) closingDuaDurationMs else 0L) +
+        (if (appEndCardRenderer != null) appEndCardDurationMs else 0L)
     } else {
       trailingSilenceMs
     }
@@ -920,19 +926,29 @@ class AyahVideoExporter(private val context: Context) {
 
     fun assembleSlides(targetWidth: Int, targetHeight: Int): List<TimedSlideSource> {
       val coreSlides = slideFactory(encoded.ayahCues, targetWidth, targetHeight)
-      if (closingDuaSlideRenderer == null) return coreSlides
+      if (!hasOutro) return coreSlides
       val outroStartMs = (encoded.recitationDurationUs / 1000L).coerceAtLeast(1L)
-      val nextGroupId = (coreSlides.maxOfOrNull { it.transitionGroupId } ?: -1) + 1
+      var nextGroupId = (coreSlides.maxOfOrNull { it.transitionGroupId } ?: -1) + 1
       val clampedCore = coreSlides.map { slide ->
         if (slide.endMs > outroStartMs) slide.copy(endMs = outroStartMs) else slide
       }
-      return clampedCore + TimedSlideSource(
-        startMs = outroStartMs,
-        endMs = Long.MAX_VALUE,
-        transitionGroupId = nextGroupId,
-        transitionDurationMs = OUTRO_CROSSFADE_MS,
-        renderBitmap = closingDuaSlideRenderer
+      // Closing du'a, then the app end card; each crossfades in from the frame before it.
+      val outros = listOfNotNull(
+        closingDuaSlideRenderer?.let { it to closingDuaDurationMs },
+        appEndCardRenderer?.let { it to appEndCardDurationMs }
       )
+      var startMs = outroStartMs
+      val outroSlides = outros.mapIndexed { index, (renderer, durationMs) ->
+        val endMs = if (index == outros.lastIndex) Long.MAX_VALUE else startMs + durationMs
+        TimedSlideSource(
+          startMs = startMs,
+          endMs = endMs,
+          transitionGroupId = nextGroupId++,
+          transitionDurationMs = OUTRO_CROSSFADE_MS,
+          renderBitmap = renderer
+        ).also { startMs = endMs }
+      }
+      return clampedCore + outroSlides
     }
 
     throwIfExportCancelled(isCancelled)
@@ -2635,6 +2651,8 @@ class AyahVideoExporter(private val context: Context) {
     internal const val PART_GROUP_BASE = 1_000_000
     internal const val DEFAULT_SLIDE_CROSSFADE_MS = 280L
     internal const val OUTRO_CROSSFADE_MS = 520L
+    /** How long the app end card is held at the end of a video (iOS appEndCardDurationSec). */
+    const val APP_END_CARD_DURATION_MS = 3_500L
 
     /**
      * Subdivides a continuous ayah video window `[cueStartMs, cueEndMs]` into consecutive

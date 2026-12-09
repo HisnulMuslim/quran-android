@@ -167,4 +167,16 @@
   <string name="share_caption_sent_with_image">يُرسل مع الصورة:</string>
   <string name="share_caption_none_video">يُشارك الفيديو وحده دون رسالة.</string>
   <string name="share_caption_none_image">تُشارك الصورة وحدها دون رسالة.</string>
+  <!-- App end card (video outro) -->
+  <string name="share_end_card_headline">أنشئ مقاطع قرآن مثل هذا بنفسك</string>
+  <string name="share_end_card_subline">اختر آية وقارئًا وخلفية — وشارك في ثوانٍ.</string>
+  <string name="share_end_card_free" formatted="false">مجاني 100%</string>
+  <string name="share_end_card_free_detail">بلا اشتراك • بلا إعلانات • بلا رسوم خفية</string>
+  <string name="share_end_card_scan">امسح للتحميل</string>
+  <string name="share_end_card_title">بطاقة التطبيق الختامية</string>
+  <string name="share_end_card_subtitle">يخبر المشاهدين أنهم يستطيعون إنشاء مقاطع مثل هذه مجانًا — مع رمز QR والرابط.</string>
+  <string name="share_end_card_show">عرضها في نهاية الفيديو</string>
+  <string name="share_end_card_locked_hint">يمكنك إزالتها بعد %1$s من القراءة أو الاستماع.</string>
+  <string name="share_end_card_locked_message">اقرأ أو استمع لمدة %1$s لإزالة البطاقة الختامية.</string>
+  <string name="share_end_card_preview">معاينة بطاقة التطبيق</string>
 </resources>

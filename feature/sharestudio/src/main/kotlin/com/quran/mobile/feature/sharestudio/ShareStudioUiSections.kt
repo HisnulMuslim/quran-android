@@ -2371,6 +2371,7 @@ private fun StudioCustomizationColumn(
           StudioWatermarkMilestonesCard(controller)
           if (controller.isVideoMode) {
             StudioClosingDuaSection(controller)
+            StudioAppEndCardSection(controller)
           }
           StudioCaptionModeControls(
             captionMode = controller.captionMode,
@@ -2632,6 +2633,132 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
   }
 }
 
+/** Video only: the app end card. On for every video until the first milestone, then removable. */
+@Composable
+private fun StudioAppEndCardSection(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val unlocked = controller.canRemoveAppEndCard
+  val included = controller.effectiveAppEndCard
+  val unlockLabel = RecitationMilestoneTracker.formatDurationCompact(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
+
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = palette.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.share_end_card_title),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary
+          )
+          Text(
+            text = stringResource(R.string.share_end_card_subtitle),
+            fontSize = 12.sp,
+            color = palette.textMuted
+          )
+        }
+        if (included) {
+          Spacer(modifier = Modifier.width(8.dp))
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+          ) {
+            Text(
+              text = String.format(java.util.Locale.US, "%.1fs", AyahVideoExporter.APP_END_CARD_DURATION_MS / 1000.0),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.accentContent,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(8.dp))
+          .clickable { controller.setAppEndCard(!included) },
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        if (!unlocked) {
+          Icon(
+            imageVector = Icons.Default.Lock,
+            contentDescription = null,
+            tint = palette.textMuted,
+            modifier = Modifier.size(13.dp)
+          )
+          Spacer(modifier = Modifier.width(5.dp))
+        }
+        Text(
+          text = stringResource(R.string.share_end_card_show),
+          fontSize = 13.sp,
+          color = palette.textPrimary,
+          modifier = Modifier.weight(1f)
+        )
+        Switch(
+          checked = included,
+          onCheckedChange = { controller.setAppEndCard(it) },
+          colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = palette.primaryCta,
+            uncheckedThumbColor = if (palette.isDark) palette.textMuted else Color.White,
+            uncheckedTrackColor = palette.surfaceElevated,
+            uncheckedBorderColor = palette.border
+          )
+        )
+      }
+
+      if (!unlocked) {
+        Text(
+          text = stringResource(R.string.share_end_card_locked_hint, unlockLabel),
+          fontSize = 11.5.sp,
+          color = palette.textMuted
+        )
+      }
+
+      if (included) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (controller.previewingAppEndCard) {
+              palette.accentSolid
+            } else {
+              palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+            },
+            modifier = Modifier
+              .clip(RoundedCornerShape(999.dp))
+              .clickable { controller.toggleAppEndCardPreview() }
+          ) {
+            Text(
+              text = stringResource(
+                if (controller.previewingAppEndCard) R.string.share_dua_back_to_verse else R.string.share_end_card_preview
+              ),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = if (controller.previewingAppEndCard) Color.White else palette.accentContent,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudioClosingDuaSection(controller: ShareStudioController) {
@@ -2822,7 +2949,10 @@ private fun StudioClosingDuaSection(controller: ShareStudioController) {
               modifier = Modifier
                 .padding(top = 4.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .clickable { controller.previewingClosingDua = !controller.previewingClosingDua }
+                .clickable {
+                  controller.previewingClosingDua = !controller.previewingClosingDua
+                  if (controller.previewingClosingDua) controller.previewingAppEndCard = false
+                }
             ) {
               Text(
                 text = stringResource(

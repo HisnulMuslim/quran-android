@@ -167,4 +167,16 @@
   <string name="share_caption_sent_with_image">ಚಿತ್ರದೊಂದಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ:</string>
   <string name="share_caption_none_video">ಸಂದೇಶವಿಲ್ಲದೆ ವೀಡಿಯೊ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
   <string name="share_caption_none_image">ಸಂದೇಶವಿಲ್ಲದೆ ಚಿತ್ರ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
+  <!-- App end card (video outro) -->
+  <string name="share_end_card_headline">ಇಂತಹ ಕುರ್‌ಆನ್ ವೀಡಿಯೊಗಳನ್ನು ನೀವೇ ಸುಲಭವಾಗಿ ರಚಿಸಿ</string>
+  <string name="share_end_card_subline">ಆಯತ್, ಪಠಣಕಾರ ಮತ್ತು ಹಿನ್ನೆಲೆ ಆರಿಸಿ — ಕೆಲವೇ ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ.</string>
+  <string name="share_end_card_free" formatted="false">100% ಉಚಿತ</string>
+  <string name="share_end_card_free_detail">ಚಂದಾದಾರಿಕೆ ಇಲ್ಲ • ಜಾಹೀರಾತುಗಳಿಲ್ಲ • ಗುಪ್ತ ಶುಲ್ಕಗಳಿಲ್ಲ</string>
+  <string name="share_end_card_scan">ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ</string>
+  <string name="share_end_card_title">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್</string>
+  <string name="share_end_card_subtitle">ವೀಕ್ಷಕರಿಗೆ ಇಂತಹ ವೀಡಿಯೊಗಳನ್ನು ಉಚಿತವಾಗಿ ರಚಿಸಬಹುದು ಎಂದು ತಿಳಿಸುತ್ತದೆ — QR ಕೋಡ್ ಮತ್ತು ಲಿಂಕ್‌ನೊಂದಿಗೆ.</string>
+  <string name="share_end_card_show">ವೀಡಿಯೊದ ಕೊನೆಯಲ್ಲಿ ತೋರಿಸಿ</string>
+  <string name="share_end_card_locked_hint">ಒಟ್ಟು %1$s ಓದಿದ ಅಥವಾ ಕೇಳಿದ ನಂತರ ತೆಗೆದುಹಾಕಬಹುದು.</string>
+  <string name="share_end_card_locked_message">ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆದುಹಾಕಲು ಒಟ್ಟು %1$s ಓದಿ ಅಥವಾ ಕೇಳಿ.</string>
+  <string name="share_end_card_preview">ಆ್ಯಪ್ ಕಾರ್ಡ್ ಪೂರ್ವವೀಕ್ಷಣೆ</string>
 </resources>

@@ -66,7 +66,8 @@ internal data class SharePreviewRenderSignature(
   val effectiveOverlayPhotoScale: Float,
   val watermarkMode: AyahCardWatermarkMode,
   val closingDuaConfig: ClosingDuaConfig,
-  val previewingClosingDua: Boolean
+  val previewingClosingDua: Boolean,
+  val previewingAppEndCard: Boolean = false
 )
 
 @Stable
@@ -147,6 +148,37 @@ internal class ShareStudioController(
   var selectedTab by mutableStateOf(StudioCustomizationTab.STYLE)
   var milestoneSnapshot by mutableStateOf(RecitationMilestoneTracker.currentSnapshot(context))
   var previewingClosingDua by mutableStateOf(false)
+
+  /**
+   * Videos end on the app end card (QR code + URL). Each session starts with it on; switching it
+   * off unlocks with the first reading milestone, like Minimal Credit.
+   */
+  var includeAppEndCard by mutableStateOf(true)
+    private set
+  var previewingAppEndCard by mutableStateOf(false)
+
+  val canRemoveAppEndCard: Boolean
+    get() = milestoneSnapshot.isMinimalUnlocked
+
+  val effectiveAppEndCard: Boolean
+    get() = includeAppEndCard || !canRemoveAppEndCard
+
+  fun setAppEndCard(include: Boolean) {
+    if (!include && !canRemoveAppEndCard) {
+      val label = RecitationMilestoneTracker.formatDurationCompact(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
+      scope.launch {
+        snackbarHostState.showSnackbar(context.getString(R.string.share_end_card_locked_message, label))
+      }
+      return
+    }
+    includeAppEndCard = include
+    if (!include) previewingAppEndCard = false
+  }
+
+  fun toggleAppEndCardPreview() {
+    previewingAppEndCard = !previewingAppEndCard
+    if (previewingAppEndCard) previewingClosingDua = false
+  }
 
   val hasMultiAyahSlides: Boolean
     get() = activeData.ayahSlides.size > 1
@@ -490,7 +522,8 @@ internal class ShareStudioController(
       effectiveOverlayPhotoScale = effectiveOverlayPhotoScale,
       watermarkMode = milestoneSnapshot.effectiveWatermarkMode,
       closingDuaConfig = milestoneSnapshot.closingDuaConfig,
-      previewingClosingDua = isVideoMode && previewingClosingDua && milestoneSnapshot.closingDuaConfig.isEnabledAndValid
+      previewingClosingDua = isVideoMode && previewingClosingDua && milestoneSnapshot.closingDuaConfig.isEnabledAndValid,
+      previewingAppEndCard = isVideoMode && previewingAppEndCard && effectiveAppEndCard
     )
   }
 
@@ -502,7 +535,18 @@ internal class ShareStudioController(
     }
     val rendered = withContext(Dispatchers.Default) {
       try {
-        if (sig.previewingClosingDua) {
+        if (sig.previewingAppEndCard) {
+          AyahCardBitmapRenderer.renderAppEndCardFrame(
+            context = context,
+            theme = sig.selectedTheme,
+            aspectRatio = sig.selectedAspectRatio,
+            photoBackground = photoBmp?.takeIf { !it.isRecycled },
+            photoScale = sig.effectiveOverlayPhotoScale,
+            transparentBackground = sig.isLiveVideoBackground,
+            backgroundTint = sig.backgroundTint,
+            cardWidthPx = previewRenderWidthPx
+          )
+        } else if (sig.previewingClosingDua) {
           AyahCardBitmapRenderer.renderClosingDuaFrame(
             context = context,
             config = sig.closingDuaConfig,
@@ -554,7 +598,9 @@ internal class ShareStudioController(
     }
     if (rendered != null) {
       previewBitmap = rendered
-      renderedPreviewSlideKey = if (sig.previewingClosingDua) {
+      renderedPreviewSlideKey = if (sig.previewingAppEndCard) {
+        "app_end_card"
+      } else if (sig.previewingClosingDua) {
         val dua = sig.closingDuaConfig
         "closing_dua:${dua.mode.id}:${dua.preset.id}:${dua.deceasedTemplate.id}:${dua.gender.id}:${dua.sanitizedName}"
       } else {
@@ -1080,8 +1126,9 @@ internal class ShareStudioController(
 
   fun selectTab(tab: StudioCustomizationTab) {
     selectedTab = tab
-    if (tab != StudioCustomizationTab.ATTRIBUTION && previewingClosingDua) {
+    if (tab != StudioCustomizationTab.ATTRIBUTION) {
       previewingClosingDua = false
+      previewingAppEndCard = false
     }
   }
 
@@ -1236,6 +1283,7 @@ internal class ShareStudioController(
     val shouldSyncSlides = syncAyahWithAudio && activeData.ayahSlides.size > 1
     val watermarkMode = milestoneSnapshot.effectiveWatermarkMode
     val closingDua = milestoneSnapshot.closingDuaConfig
+    val withAppEndCard = effectiveAppEndCard
     scope.launch {
       val stagedPath = if (bgMode == 1 || (bgMode == 2 && remoteVideo?.videoUrl.isNullOrBlank())) {
         withContext(Dispatchers.IO) {
@@ -1278,7 +1326,8 @@ internal class ShareStudioController(
         stagedPhotoPath = stagedPath,
         shareCaptionText = captionText,
         watermarkMode = watermarkMode,
-        closingDuaConfig = closingDua
+        closingDuaConfig = closingDua,
+        includeAppEndCard = withAppEndCard
       )
       activeStudioJobId = jobId
       VideoExportCoordinator.enqueue(context, request)

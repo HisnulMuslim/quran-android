@@ -239,7 +239,8 @@ object AyahCardBitmapRenderer {
     backgroundTint: Float,
     cardWidthPx: Int,
     cardHeightPxOverride: Int?,
-    watermarkMode: AyahCardWatermarkMode
+    watermarkMode: AyahCardWatermarkMode,
+    drawChrome: Boolean = true
   ): CardFrameShell {
     val cardHeightPx = (cardHeightPxOverride ?: aspectRatio.heightFor(cardWidthPx.toFloat()).toInt())
       .coerceAtLeast(1)
@@ -287,8 +288,8 @@ object AyahCardBitmapRenderer {
     val contentRight = cardWidthPx - outerPadding
     val contentWidth = (contentRight - contentLeft).toInt().coerceAtLeast(10)
 
-    // 3. Header pill badge
-    val headerBottom = drawHeaderBadge(
+    // 3. Header pill badge (the app end card draws its own content instead of header and footer)
+    val headerBottom = if (!drawChrome) outerPadding else drawHeaderBadge(
       canvas = canvas,
       text = headerBadgeText,
       theme = theme,
@@ -300,7 +301,7 @@ object AyahCardBitmapRenderer {
     )
 
     // 4. Footer watermark positioned inside platform safe zone
-    val footerTop = drawFooter(
+    val footerTop = if (!drawChrome) cardHeightPx - bottomPadding else drawFooter(
       context = context,
       canvas = canvas,
       theme = theme,
@@ -703,6 +704,253 @@ object AyahCardBitmapRenderer {
     )
 
     return shell.bitmap
+  }
+
+  /**
+   * The video's last frame: tells viewers they can make videos like this themselves with the
+   * app, 100% free, with the logo, QR code, store badges and URL (iOS appEndCardContent).
+   */
+  fun renderAppEndCardFrame(
+    context: Context,
+    theme: AyahCardTheme,
+    aspectRatio: AyahCardAspectRatio,
+    photoBackground: Bitmap? = null,
+    photoScale: Float = 1.0f,
+    transparentBackground: Boolean = false,
+    backgroundTint: Float = 0.5f,
+    cardWidthPx: Int = 1080,
+    cardHeightPxOverride: Int? = null
+  ): Bitmap {
+    val shell = createCardFrameShell(
+      context = context,
+      headerBadgeText = "",
+      theme = theme,
+      aspectRatio = aspectRatio,
+      headerColorScheme = AyahCardTextColorScheme.THEME_DEFAULT,
+      photoBackground = photoBackground,
+      photoScale = photoScale,
+      transparentBackground = transparentBackground,
+      backgroundTint = backgroundTint,
+      cardWidthPx = cardWidthPx,
+      cardHeightPxOverride = cardHeightPxOverride,
+      watermarkMode = AyahCardWatermarkMode.NONE,
+      drawChrome = false
+    )
+    val compact = aspectRatio == AyahCardAspectRatio.SQUARE
+    val hasPhoto = shell.useDarkScrimOverlay
+    val darkText = !hasPhoto && theme.isLight
+    val gold = Color.rgb(245, 224, 152)
+    val green = Color.rgb(13, 59, 46)
+    val accent = if (darkText) green else gold
+    val foreground = if (darkText) theme.footerTextColor else Color.WHITE
+    fun withAlpha(color: Int, alpha: Int) = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+    val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    val heavy = Typeface.create("sans-serif-black", Typeface.NORMAL)
+
+    val headline = context.getString(R.string.share_end_card_headline)
+    val subline = context.getString(R.string.share_end_card_subline)
+    val freeLabel = context.getString(R.string.share_end_card_free)
+    val freeDetail = context.getString(R.string.share_end_card_free_detail)
+    val scanLabel = context.getString(R.string.share_end_card_scan)
+    val brandName = ShareStudioHostProvider.resolve(context).brandDisplayName.ifBlank { "Video Quran" }
+    val logo = getLogoBitmap(context)
+
+    fun layout(text: String, paint: TextPaint, width: Int): StaticLayout =
+      StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(10))
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .setLineSpacing(0f, 1.05f)
+        .setMaxLines(2)
+        .setEllipsize(android.text.TextUtils.TruncateAt.END)
+        .build()
+
+    fun fitText(paint: TextPaint, text: String, maxWidth: Float) {
+      val w = paint.measureText(text)
+      if (w > maxWidth) paint.textSize *= maxWidth / w
+    }
+
+    // Builds the stacked blocks at a size factor; shrinks until they fit the card.
+    fun buildAt(k: Float): Pair<Float, List<Pair<Float, (Canvas, Float) -> Unit>>> {
+      val s = shell.scale * k * when (aspectRatio) {
+        AyahCardAspectRatio.STORY -> 1.3f
+        AyahCardAspectRatio.PORTRAIT -> 1.1f
+        AyahCardAspectRatio.SQUARE -> 1f
+      } * 1.09f // iOS sizes are on a 330pt card; this renderer's base is 360
+      val width = shell.contentWidth.toFloat()
+      val left = shell.contentLeft
+      val centerX = left + width / 2f
+      val blocks = mutableListOf<Pair<Float, (Canvas, Float) -> Unit>>()
+      fun gap(h: Float) = blocks.add(h to { _, _ -> })
+
+      // Logo + app name
+      val logoSize = (if (compact) 30f else 40f) * s
+      val brandPaint = createTextPaint(foreground, (if (compact) 15f else 18f) * s, bold, hasPhoto, s, false)
+      fitText(brandPaint, brandName, width - logoSize - 8f * s)
+      val brandW = brandPaint.measureText(brandName)
+      val rowW = (if (logo != null) logoSize + 7f * s else 0f) + brandW
+      blocks.add(logoSize to { c, y ->
+        var x = centerX - rowW / 2f
+        if (logo != null) {
+          drawRoundedBitmap(c, logo, RectF(x, y, x + logoSize, y + logoSize), logoSize * 0.22f)
+          x += logoSize + 7f * s
+        }
+        val fm = brandPaint.fontMetrics
+        c.drawText(brandName, x, y + logoSize / 2f - (fm.ascent + fm.descent) / 2f, brandPaint)
+      })
+
+      // The message: make a video like this yourself, easily and for free.
+      gap((if (compact) 8f else 12f) * s)
+      val headPaint = createTextPaint(accent, (if (compact) 17f else 20f) * s, heavy, hasPhoto, s, false)
+      val headLayout = layout(headline, headPaint, width.toInt())
+      blocks.add(headLayout.height.toFloat() to { c, y ->
+        c.save(); c.translate(left, y); headLayout.draw(c); c.restore()
+      })
+      gap(4f * s)
+      val subPaint = createTextPaint(withAlpha(foreground, 230), (if (compact) 10f else 11.5f) * s, null, hasPhoto, s, false)
+      val subLayout = layout(subline, subPaint, width.toInt())
+      blocks.add(subLayout.height.toFloat() to { c, y ->
+        c.save(); c.translate(left, y); subLayout.draw(c); c.restore()
+      })
+
+      // 100% FREE badge
+      gap((if (compact) 8f else 12f) * s)
+      val badgeText = if (darkText) Color.WHITE else green
+      val freePaint = createTextPaint(badgeText, (if (compact) 13f else 15f) * s, heavy, false, s, false).apply {
+        letterSpacing = 0.04f
+      }
+      val detailPaint = createTextPaint(badgeText, (if (compact) 7.8f else 8.6f) * s, bold, false, s, false)
+      fitText(detailPaint, freeDetail, width - 30f * s)
+      val badgeW = max(freePaint.measureText(freeLabel), detailPaint.measureText(freeDetail)) + 24f * s
+      val freeFm = freePaint.fontMetrics
+      val detailFm = detailPaint.fontMetrics
+      val badgeH = (freeFm.descent - freeFm.ascent) + 2f * s + (detailFm.descent - detailFm.ascent) + 10f * s
+      blocks.add(badgeH to { c, y ->
+        val rect = RectF(centerX - badgeW / 2f, y, centerX + badgeW / 2f, y + badgeH)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (darkText) green else gold }
+        c.drawRoundRect(rect, 9f * s, 9f * s, fill)
+        val freeY = y + 5f * s - freeFm.ascent
+        c.drawText(freeLabel, centerX - freePaint.measureText(freeLabel) / 2f, freeY, freePaint)
+        val detailY = freeY + freeFm.descent + 2f * s - detailFm.ascent
+        c.drawText(freeDetail, centerX - detailPaint.measureText(freeDetail) / 2f, detailY, detailPaint)
+      })
+
+      // QR code + "Scan to download" + store badges + URL
+      gap((if (compact) 10f else 16f) * s)
+      val qrSize = (if (compact) 70f else if (aspectRatio == AyahCardAspectRatio.STORY) 100f else 78f) * s
+      val qrBox = qrSize + 7f * s
+      val scanPaint = createTextPaint(foreground, (if (compact) 9.5f else 12.5f) * s, bold, hasPhoto, s, false)
+      val urlPaint = createTextPaint(accent, (if (compact) 8.6f else 11f) * s, bold, hasPhoto, s, false)
+      val pillText = (if (compact) 6.8f else 8.4f) * s
+      val pill = measureStorePill(pillText, s)
+      val textColW = if (compact) width - qrBox - 10f * s else width
+      fitText(scanPaint, scanLabel, textColW)
+      fitText(urlPaint, DISPLAY_URL_SHORT, textColW)
+      val scanH = scanPaint.fontMetrics.let { it.descent - it.ascent }
+      val urlH = urlPaint.fontMetrics.let { it.descent - it.ascent }
+      val textStackH = scanH + 5f * s + pill.second + 5f * s + urlH
+
+      fun drawTextStack(c: Canvas, x: Float, top: Float, centered: Boolean) {
+        var y = top
+        fun startX(w: Float) = if (centered) x - w / 2f else x
+        c.drawText(scanLabel, startX(scanPaint.measureText(scanLabel)), y - scanPaint.fontMetrics.ascent, scanPaint)
+        y += scanH + 5f * s
+        drawStorePill(c, startX(pill.first), y, pillText, s, darkText, foreground)
+        y += pill.second + 5f * s
+        c.drawText(DISPLAY_URL_SHORT, startX(urlPaint.measureText(DISPLAY_URL_SHORT)), y - urlPaint.fontMetrics.ascent, urlPaint)
+      }
+
+      if (compact) {
+        val rowWidth = qrBox + 10f * s + max(pill.first, max(scanPaint.measureText(scanLabel), urlPaint.measureText(DISPLAY_URL_SHORT)))
+        val rowH = max(qrBox, textStackH)
+        blocks.add(rowH to { c, y ->
+          val x0 = centerX - rowWidth / 2f
+          drawQrBox(c, x0, y + (rowH - qrBox) / 2f, qrSize, s)
+          drawTextStack(c, x0 + qrBox + 10f * s, y + (rowH - textStackH) / 2f, centered = false)
+        })
+      } else {
+        blocks.add(qrBox to { c, y -> drawQrBox(c, centerX - qrBox / 2f, y, qrSize, s) })
+        gap(6f * s)
+        blocks.add(textStackH to { c, y -> drawTextStack(c, centerX, y, centered = true) })
+      }
+      return blocks.sumOf { it.first.toDouble() }.toFloat() to blocks
+    }
+
+    var k = 1f
+    var built = buildAt(k)
+    while (built.first > shell.middleHeight && k > 0.5f) {
+      k *= 0.92f
+      built = buildAt(k)
+    }
+    var drawY = shell.middleTop + max(0f, (shell.middleHeight - built.first) / 2f)
+    for ((h, draw) in built.second) {
+      draw(shell.canvas, drawY)
+      drawY += h
+    }
+
+    finishOuterBorder(
+      canvas = shell.canvas,
+      cardWidthPx = cardWidthPx,
+      cardHeightPx = shell.bitmap.height,
+      scale = shell.scale,
+      theme = theme,
+      transparentBackground = transparentBackground
+    )
+    return shell.bitmap
+  }
+
+  private const val DISPLAY_URL_SHORT = "quran.hisnulmuslimdua.com"
+
+  private fun drawQrBox(canvas: Canvas, left: Float, top: Float, qrSize: Float, scale: Float) {
+    val pad = 3.5f * scale
+    val box = RectF(left, top, left + qrSize + pad * 2f, top + qrSize + pad * 2f)
+    canvas.drawRoundRect(box, 7f * scale, 7f * scale, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    val qr = getCachedQrBitmap(SHARE_URL, kotlin.math.round(qrSize).toInt()) ?: return
+    val dst = Rect(
+      kotlin.math.round(left + pad).toInt(),
+      kotlin.math.round(top + pad).toInt(),
+      kotlin.math.round(left + pad + qrSize).toInt(),
+      kotlin.math.round(top + pad + qrSize).toInt()
+    )
+    canvas.drawBitmap(qr, null, dst, Paint().apply { isFilterBitmap = false; isAntiAlias = false })
+  }
+
+  /** Width and height of the [App Store | Google Play] capsule at this text size. */
+  private fun measureStorePill(textSize: Float, scale: Float): Pair<Float, Float> {
+    val paint = createFooterTextPaint(Color.WHITE, textSize, Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+    val icon = textSize * 1.17f
+    val gap = textSize * 0.4f
+    val w = icon + gap + paint.measureText("App Store") + paint.measureText("  |  ") +
+      icon + gap + paint.measureText("Google Play") + 2f * 7f * scale
+    return w to (icon + 2f * 3.5f * scale)
+  }
+
+  private fun drawStorePill(canvas: Canvas, left: Float, top: Float, textSize: Float, scale: Float, darkText: Boolean, color: Int) {
+    val (w, h) = measureStorePill(textSize, scale)
+    val rect = RectF(left, top, left + w, top + h)
+    canvas.drawRoundRect(rect, h / 2f, h / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      this.color = if (darkText) Color.argb(24, 15, 23, 42) else Color.argb(148, 0, 0, 0)
+    })
+    canvas.drawRoundRect(rect, h / 2f, h / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeWidth = 0.75f * scale
+      this.color = if (darkText) Color.argb(52, 15, 23, 42) else Color.argb(88, 255, 255, 255)
+    })
+    val textPaint = createFooterTextPaint(color, textSize, Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+    val sepPaint = createFooterTextPaint(Color.argb(150, Color.red(color), Color.green(color), Color.blue(color)), textSize)
+    val icon = textSize * 1.17f
+    val gap = textSize * 0.4f
+    val cy = top + h / 2f
+    val fm = textPaint.fontMetrics
+    val ty = kotlin.math.round(cy - (fm.ascent + fm.descent) / 2f)
+    var x = left + 7f * scale
+    drawAppleIcon(canvas, x, cy - icon / 2f - 0.3f * scale, icon, color)
+    x += icon + gap
+    canvas.drawText("App Store", x, ty, textPaint)
+    x += textPaint.measureText("App Store")
+    canvas.drawText("  |  ", x, ty, sepPaint)
+    x += sepPaint.measureText("  |  ")
+    drawGooglePlayIcon(canvas, x, cy - icon / 2f, icon)
+    x += icon + gap
+    canvas.drawText("Google Play", x, ty, textPaint)
   }
 
   fun resolveBackgroundScrimAlphas(tint: Float): Triple<Int, Int, Int> {

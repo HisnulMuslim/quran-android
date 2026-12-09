@@ -167,4 +167,16 @@
   <string name="share_caption_sent_with_image">Sent with your image:</string>
   <string name="share_caption_none_video">Only the video is shared, with no message.</string>
   <string name="share_caption_none_image">Only the image is shared, with no message.</string>
+  <!-- App end card (video outro) -->
+  <string name="share_end_card_headline">Create Quran videos like this yourself</string>
+  <string name="share_end_card_subline">Pick an ayah, a reciter and a background — share in seconds.</string>
+  <string name="share_end_card_free" formatted="false">100% FREE</string>
+  <string name="share_end_card_free_detail">No subscription • No ads • No hidden fees</string>
+  <string name="share_end_card_scan">Scan to download</string>
+  <string name="share_end_card_title">App End Card</string>
+  <string name="share_end_card_subtitle">Tells viewers they can make videos like this for free — with the QR code and link.</string>
+  <string name="share_end_card_show">Show at the end of the video</string>
+  <string name="share_end_card_locked_hint">You can remove it after %1$s of reading or listening in total.</string>
+  <string name="share_end_card_locked_message">Read or listen for %1$s total to remove the end card.</string>
+  <string name="share_end_card_preview">Preview App Card</string>
 </resources>

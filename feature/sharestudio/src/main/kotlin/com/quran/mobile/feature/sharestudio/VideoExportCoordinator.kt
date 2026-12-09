@@ -66,6 +66,8 @@ data class VideoExportRequest(
   val shareCaptionText: String? = null,
   val watermarkMode: AyahCardWatermarkMode = AyahCardWatermarkMode.FULL_BADGE,
   val closingDuaConfig: ClosingDuaConfig = ClosingDuaConfig(),
+  /** End the video on the app end card (QR code + URL). */
+  val includeAppEndCard: Boolean = true,
   val targetEndAyah: Int = cardData.endAyah.takeIf {
     cardData.endSura == cardData.startSura && it >= cardData.startAyah
   } ?: cardData.startAyah,
@@ -366,6 +368,26 @@ object VideoExportCoordinator {
         null
       }
 
+      val appEndCardRenderer: ((Int, Int) -> Bitmap)? = if (request.includeAppEndCard) {
+        { w, h ->
+          AyahCardBitmapRenderer.renderAppEndCardFrame(
+            context = appContext,
+            theme = request.theme,
+            aspectRatio = request.aspectRatio,
+            photoBackground = staticPhoto?.takeIf { !it.isRecycled },
+            photoScale = request.photoScale,
+            transparentBackground = useTransparentOverlay,
+            backgroundTint = request.backgroundTint,
+            cardWidthPx = w,
+            cardHeightPxOverride = h
+          )
+        }
+      } else {
+        null
+      }
+      val closingDuaMs = if (closingDuaRenderer != null) request.closingDuaConfig.resolvedDurationMs else 0L
+      val appEndCardMs = if (appEndCardRenderer != null) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
+
       val exportedMp4 = exporter.exportMp4WithSlides(
         baseWidth = baseWidth,
         baseHeight = baseHeight,
@@ -426,8 +448,10 @@ object VideoExportCoordinator {
             )
           }
         },
-        trailingSilenceMs = request.closingDuaConfig.resolvedDurationMs,
+        trailingSilenceMs = closingDuaMs + appEndCardMs,
         closingDuaSlideRenderer = closingDuaRenderer,
+        closingDuaDurationMs = closingDuaMs,
+        appEndCardRenderer = appEndCardRenderer,
         recycleProducedBitmaps = true,
         requestedQuality = request.requestedQuality,
         isCancelled = { isCancelled(request.jobId) },
