@@ -1186,6 +1186,8 @@ internal class ShareStudioController(
       return
     }
     videoMinimalCredit = false
+    // No Badge on a video means no promotion at all: the end card goes too (removable by then).
+    if (mode == AyahCardWatermarkMode.NONE && isVideoMode && canRemoveAppEndCard) setAppEndCard(false)
     val accepted = RecitationMilestoneTracker.selectWatermarkMode(context, mode)
     if (!accepted) {
       showLockedWatermarkSnackbar(mode)

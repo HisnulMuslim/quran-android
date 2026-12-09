@@ -179,4 +179,8 @@
   <string name="share_end_card_locked_hint">ಒಟ್ಟು %1$s ಓದಿದ ಅಥವಾ ಕೇಳಿದ ನಂತರ ತೆಗೆದುಹಾಕಬಹುದು.</string>
   <string name="share_end_card_locked_message">ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆದುಹಾಕಲು ಒಟ್ಟು %1$s ಓದಿ ಅಥವಾ ಕೇಳಿ.</string>
   <string name="share_end_card_preview">ಆ್ಯಪ್ ಕಾರ್ಡ್ ಪೂರ್ವವೀಕ್ಷಣೆ</string>
+  <string name="share_watermark_progress_end_card">%1$s / %2$s — ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆಯಲು</string>
+  <string name="share_watermark_progress_minimal">%1$s / %2$s — ಸರಳ ಕ್ರೆಡಿಟ್‌ಗೆ</string>
+  <string name="share_watermark_progress_no_badge">%1$s / %2$s — ಬ್ಯಾಡ್ಜ್ ಇಲ್ಲದೆ ಹಂಚಲು</string>
+  <string name="share_no_badge_dialog_message_video">ಸಣ್ಣ ಬ್ಯಾಡ್ಜ್ ಸೇರಿಸುವುದರಿಂದ ವೀಕ್ಷಕರು ಆ್ಯಪ್ ಅನ್ನು ಕಂಡುಕೊಂಡು ಕುರ್‌ಆನ್ ಕೇಳಲು ಮತ್ತು ಹಂಚಿಕೊಳ್ಳಲು ಸಾಧ್ಯವಾಗುತ್ತದೆ — ಇದು ನಿಮಗೆ ಸದಕಾ ಜಾರಿಯಾ ಆಗಬಹುದು, ಇನ್ ಶಾ ಅಲ್ಲಾಹ್.\n\nಮರೆಮಾಡಿದರೆ ಈ ವೀಡಿಯೊದ ಬ್ಯಾಡ್ಜ್ ಮತ್ತು ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್ ಎರಡೂ ತೆಗೆಯಲ್ಪಡುತ್ತವೆ.</string>
 </resources>

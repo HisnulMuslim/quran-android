@@ -179,4 +179,8 @@
   <string name="share_end_card_locked_hint">يمكنك إزالتها بعد %1$s من القراءة أو الاستماع.</string>
   <string name="share_end_card_locked_message">اقرأ أو استمع لمدة %1$s لإزالة البطاقة الختامية.</string>
   <string name="share_end_card_preview">معاينة بطاقة التطبيق</string>
+  <string name="share_watermark_progress_end_card">%1$s / %2$s لإزالة البطاقة الختامية</string>
+  <string name="share_watermark_progress_minimal">%1$s / %2$s للنسب المختصر</string>
+  <string name="share_watermark_progress_no_badge">%1$s / %2$s لإزالة الشارة</string>
+  <string name="share_no_badge_dialog_message_video">إضافة شارة صغيرة تساعد المشاهدين على اكتشاف التطبيق وتثبيته للاستماع إلى مقاطع القرآن ومشاركتها — وقد تكون صدقة جارية لك إن شاء الله.\n\nالإخفاء يزيل الشارة وبطاقة التطبيق الختامية من هذا الفيديو.</string>
 </resources>

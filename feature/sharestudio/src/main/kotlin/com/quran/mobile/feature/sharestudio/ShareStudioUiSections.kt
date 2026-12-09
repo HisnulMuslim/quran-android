@@ -939,6 +939,7 @@ internal fun CustomColorPickerDialog(
 
 @Composable
 private fun NoBadgeSadaqahJariyahDialog(
+  isVideoMode: Boolean,
   onKeepMinimal: () -> Unit,
   onKeepFull: () -> Unit,
   onHideAnyway: () -> Unit,
@@ -981,7 +982,9 @@ private fun NoBadgeSadaqahJariyahDialog(
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
         Text(
-          text = stringResource(R.string.share_no_badge_dialog_message),
+          text = stringResource(
+            if (isVideoMode) R.string.share_no_badge_dialog_message_video else R.string.share_no_badge_dialog_message
+          ),
           fontSize = 13.5.sp,
           lineHeight = 19.sp,
           color = palette.textSecondary
@@ -2371,7 +2374,6 @@ private fun StudioCustomizationColumn(
           StudioWatermarkMilestonesCard(controller)
           if (controller.isVideoMode) {
             StudioClosingDuaSection(controller)
-            StudioAppEndCardSection(controller)
           }
           StudioCaptionModeControls(
             captionMode = controller.captionMode,
@@ -2515,7 +2517,12 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
           stringResource(R.string.share_watermark_all_unlocked)
         } else {
           stringResource(
-            R.string.share_watermark_progress_format,
+            when {
+              // Videos already have Minimal Credit (the end card carries the link); 45m removes the end card.
+              !snapshot.isMinimalUnlocked && controller.isVideoMode -> R.string.share_watermark_progress_end_card
+              !snapshot.isMinimalUnlocked -> R.string.share_watermark_progress_minimal
+              else -> R.string.share_watermark_progress_no_badge
+            },
             RecitationMilestoneTracker.formatDurationCompact(snapshot.milestonePoints),
             RecitationMilestoneTracker.formatDurationCompact(nextTarget)
           )
@@ -2628,11 +2635,16 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
           )
         }
       }
+
+      if (controller.isVideoMode) {
+        HorizontalDivider(color = palette.subtleBorder)
+        StudioAppEndCardSection(controller)
+      }
     }
   }
 }
 
-/** Video only: the app end card. On for every video until the first milestone, then removable. */
+/** Video only, inside the watermark card: the app end card. On for every video until the first milestone, then removable. */
 @Composable
 private fun StudioAppEndCardSection(controller: ShareStudioController) {
   val palette = LocalShareStudioPalette.current
@@ -2640,15 +2652,9 @@ private fun StudioAppEndCardSection(controller: ShareStudioController) {
   val included = controller.effectiveAppEndCard
   val unlockLabel = RecitationMilestoneTracker.formatDurationCompact(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
 
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.surface,
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp)
-  ) {
+  run {
     Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       Row(
@@ -3230,6 +3236,7 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
 
   if (controller.showNoBadgeSadaqahDialog) {
     NoBadgeSadaqahJariyahDialog(
+      isVideoMode = controller.isVideoMode,
       onKeepMinimal = { controller.applyWatermarkSelection(AyahCardWatermarkMode.MINIMAL_TEXT) },
       onKeepFull = { controller.applyWatermarkSelection(AyahCardWatermarkMode.FULL_BADGE) },
       onHideAnyway = { controller.applyWatermarkSelection(AyahCardWatermarkMode.NONE) },

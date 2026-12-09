@@ -179,4 +179,8 @@
   <string name="share_end_card_locked_hint">You can remove it after %1$s of reading or listening in total.</string>
   <string name="share_end_card_locked_message">Read or listen for %1$s total to remove the end card.</string>
   <string name="share_end_card_preview">Preview App Card</string>
+  <string name="share_watermark_progress_end_card">%1$s / %2$s to remove the end card</string>
+  <string name="share_watermark_progress_minimal">%1$s / %2$s to Minimal Credit</string>
+  <string name="share_watermark_progress_no_badge">%1$s / %2$s to No Badge</string>
+  <string name="share_no_badge_dialog_message_video">Including a small badge helps viewers discover and install the app to listen and share Qur\'an reels — which can become Sadaqah Jariyah for you, in sha Allah.\n\nHiding removes both the badge and the App End Card from this video.</string>
 </resources>
