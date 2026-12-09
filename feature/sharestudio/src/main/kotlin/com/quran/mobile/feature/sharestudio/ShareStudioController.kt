@@ -163,6 +163,37 @@ internal class ShareStudioController(
   val effectiveAppEndCard: Boolean
     get() = includeAppEndCard || !canRemoveAppEndCard
 
+  /**
+   * Videos carry the full promotion on the App End Card, so their verse frames start on the light
+   * Minimal Credit, available before its milestone while the end card is on. Images (one frame,
+   * no end card) keep the Full Badge with its QR code. False: the tracker's selection applies.
+   */
+  var videoMinimalCredit by mutableStateOf(isVideoMode)
+    private set
+
+  val minimalCreditViaEndCard: Boolean
+    get() = isVideoMode && effectiveAppEndCard
+
+  /** What the verse frames show (this session's choice layered over the tracker's). */
+  val effectiveWatermarkMode: AyahCardWatermarkMode
+    get() = if (videoMinimalCredit && (minimalCreditViaEndCard || milestoneSnapshot.isMinimalUnlocked)) {
+      AyahCardWatermarkMode.MINIMAL_TEXT
+    } else {
+      milestoneSnapshot.effectiveWatermarkMode
+    }
+
+  fun isWatermarkAvailable(mode: AyahCardWatermarkMode): Boolean = when (mode) {
+    AyahCardWatermarkMode.FULL_BADGE -> true
+    AyahCardWatermarkMode.MINIMAL_TEXT -> milestoneSnapshot.isMinimalUnlocked || minimalCreditViaEndCard
+    AyahCardWatermarkMode.NONE -> milestoneSnapshot.isCleanUnlocked
+  }
+
+  /** Debug "Reset": back to this session's starting badge. */
+  fun resetWatermarkToSessionDefault() {
+    videoMinimalCredit = isVideoMode
+    RecitationMilestoneTracker.selectWatermarkMode(context, AyahCardWatermarkMode.FULL_BADGE)
+  }
+
   fun setAppEndCard(include: Boolean) {
     if (!include && !canRemoveAppEndCard) {
       val label = RecitationMilestoneTracker.formatDurationCompact(RecitationMilestoneTracker.MINIMAL_UNLOCK_POINTS)
@@ -329,7 +360,7 @@ internal class ShareStudioController(
     showArabic = showArabic,
     showTranslation = showTranslation,
     showFootnotes = showFootnotes,
-    watermarkMode = milestoneSnapshot.effectiveWatermarkMode
+    watermarkMode = effectiveWatermarkMode
   )
 
   val isLiveVideoBackground: Boolean
@@ -520,7 +551,7 @@ internal class ShareStudioController(
       showFootnotes = showFootnotes,
       backgroundTint = backgroundTint,
       effectiveOverlayPhotoScale = effectiveOverlayPhotoScale,
-      watermarkMode = milestoneSnapshot.effectiveWatermarkMode,
+      watermarkMode = effectiveWatermarkMode,
       closingDuaConfig = milestoneSnapshot.closingDuaConfig,
       previewingClosingDua = isVideoMode && previewingClosingDua && milestoneSnapshot.closingDuaConfig.isEnabledAndValid,
       previewingAppEndCard = isVideoMode && previewingAppEndCard && effectiveAppEndCard
@@ -1133,6 +1164,10 @@ internal class ShareStudioController(
   }
 
   fun selectWatermarkMode(mode: AyahCardWatermarkMode) {
+    if (mode == AyahCardWatermarkMode.MINIMAL_TEXT && minimalCreditViaEndCard) {
+      applyWatermarkSelection(mode)
+      return
+    }
     if (mode == AyahCardWatermarkMode.NONE) {
       if (!milestoneSnapshot.isCleanUnlocked) {
         showLockedWatermarkSnackbar(mode)
@@ -1146,6 +1181,11 @@ internal class ShareStudioController(
 
   fun applyWatermarkSelection(mode: AyahCardWatermarkMode) {
     showNoBadgeSadaqahDialog = false
+    if (mode == AyahCardWatermarkMode.MINIMAL_TEXT && minimalCreditViaEndCard) {
+      videoMinimalCredit = true
+      return
+    }
+    videoMinimalCredit = false
     val accepted = RecitationMilestoneTracker.selectWatermarkMode(context, mode)
     if (!accepted) {
       showLockedWatermarkSnackbar(mode)
@@ -1233,7 +1273,7 @@ internal class ShareStudioController(
       cardWidthPx = widthPx,
       cardHeightPxOverride = heightPxOverride,
       highlightCharRanges = highlightCharRanges,
-      watermarkMode = milestoneSnapshot.effectiveWatermarkMode
+      watermarkMode = effectiveWatermarkMode
     )
   }
 
@@ -1281,7 +1321,7 @@ internal class ShareStudioController(
     val remoteVideo = selectedRemoteVideoItem
     val shouldHighlightWords = highlightWordWithAudio && hostDeps.supportsWordHighlight(selectedQariId)
     val shouldSyncSlides = syncAyahWithAudio && activeData.ayahSlides.size > 1
-    val watermarkMode = milestoneSnapshot.effectiveWatermarkMode
+    val watermarkMode = effectiveWatermarkMode
     val closingDua = milestoneSnapshot.closingDuaConfig
     val withAppEndCard = effectiveAppEndCard
     scope.launch {

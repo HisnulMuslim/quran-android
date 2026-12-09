@@ -2542,12 +2542,8 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
         horizontalArrangement = Arrangement.spacedBy(6.dp)
       ) {
         AyahCardWatermarkMode.entries.forEach { mode ->
-          val unlocked = when (mode) {
-            AyahCardWatermarkMode.FULL_BADGE -> true
-            AyahCardWatermarkMode.MINIMAL_TEXT -> snapshot.isMinimalUnlocked
-            AyahCardWatermarkMode.NONE -> snapshot.isCleanUnlocked
-          }
-          val selected = snapshot.effectiveWatermarkMode == mode
+          val unlocked = controller.isWatermarkAvailable(mode)
+          val selected = controller.effectiveWatermarkMode == mode
           Surface(
             shape = RoundedCornerShape(10.dp),
             color = when {
@@ -2592,7 +2588,7 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
         }
       }
 
-      if (snapshot.effectiveWatermarkMode == AyahCardWatermarkMode.NONE) {
+      if (controller.effectiveWatermarkMode == AyahCardWatermarkMode.NONE) {
         Text(
           text = stringResource(R.string.share_watermark_clean_nudge),
           fontSize = 11.5.sp,
@@ -2625,7 +2621,10 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
           PillChip(
             text = stringResource(R.string.share_reset),
             selected = false,
-            onClick = { RecitationMilestoneTracker.resetDebugProgress(context) }
+            onClick = {
+              RecitationMilestoneTracker.resetDebugProgress(context)
+              controller.resetWatermarkToSessionDefault()
+            }
           )
         }
       }

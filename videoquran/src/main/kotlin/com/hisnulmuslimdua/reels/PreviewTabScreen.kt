@@ -795,7 +795,11 @@ fun PreviewTabScreen(
             backgroundPhotoCacheKey = photoCacheKey,
             preResolvedAudioSegment = segment,
             shareCaptionText = AyahCardBitmapRenderer.SHARE_URL,
-            watermarkMode = milestoneSnap.effectiveWatermarkMode
+            // Quick share always ends on the App End Card (QR, store badges, link), so the verse
+            // frames carry only the light Minimal Credit, as in the Studio.
+            watermarkMode = milestoneSnap.effectiveWatermarkMode.takeUnless {
+              it == com.quran.mobile.feature.sharestudio.AyahCardWatermarkMode.FULL_BADGE
+            } ?: com.quran.mobile.feature.sharestudio.AyahCardWatermarkMode.MINIMAL_TEXT
           )
           activeQuickShareJobId = jobId
           VideoExportCoordinator.enqueue(context, request)
