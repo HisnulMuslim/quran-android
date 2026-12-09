@@ -252,8 +252,6 @@ internal fun StudioAspectAndBackgroundControls(
   onPhotoScaleChange: (Float) -> Unit,
   backgroundTint: Float,
   onBackgroundTintChange: (Float) -> Unit,
-  fontSizeScale: Float,
-  onFontSizeScaleChange: (Float) -> Unit,
   onBrowseCloudSheet: (Int) -> Unit,
   onSelectCloudPhotoItem: (RemoteAyahBackgroundItem) -> Unit,
   onSelectCloudVideoItem: (RemoteAyahBackgroundItem) -> Unit
@@ -413,281 +411,14 @@ internal fun StudioAspectAndBackgroundControls(
       modifier = Modifier.padding(horizontal = 16.dp)
     )
   }
-
-  // 3. Text Size Stepper (20% to 200%)
-  StepperCard(
-    label = stringResource(R.string.share_text_size),
-    valueText = "${(fontSizeScale * 100).roundToInt()}%",
-    canDecrease = fontSizeScale > 0.25f,
-    canIncrease = fontSizeScale < 1.95f,
-    onDecrease = { onFontSizeScaleChange((fontSizeScale - 0.1f).coerceAtLeast(0.2f)) },
-    onIncrease = { onFontSizeScaleChange((fontSizeScale + 0.1f).coerceAtMost(2.0f)) },
-    modifier = Modifier.padding(horizontal = 16.dp)
-  )
-}
-
-@Composable
-internal fun StudioFontColorAndContentControls(
-  colorTarget: AyahCardTextColorTarget,
-  onSelectColorTarget: (AyahCardTextColorTarget) -> Unit,
-  selectedArabicFont: AyahCardArabicFont,
-  onSelectArabicFont: (AyahCardArabicFont) -> Unit,
-  selectedTranslationFont: AyahCardTranslationFont,
-  onSelectTranslationFont: (AyahCardTranslationFont) -> Unit,
-  arabicColorScheme: AyahCardTextColorScheme,
-  onSelectArabicColorScheme: (AyahCardTextColorScheme) -> Unit,
-  translationColorScheme: AyahCardTextColorScheme,
-  onSelectTranslationColorScheme: (AyahCardTextColorScheme) -> Unit,
-  activeColorScheme: AyahCardTextColorScheme,
-  customArabicColorInt: Int,
-  customTranslationColorInt: Int,
-  onOpenColorPicker: () -> Unit,
-  showArabic: Boolean,
-  onShowArabicChange: (Boolean) -> Unit,
-  showTranslation: Boolean,
-  onShowTranslationChange: (Boolean) -> Unit,
-  hasFootnotes: Boolean,
-  showFootnotes: Boolean,
-  onShowFootnotesChange: (Boolean) -> Unit
-) {
-  val context = LocalContext.current
-  val palette = LocalShareStudioPalette.current
-
-  // 4. Font Style Selector
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.surface,
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp)
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = stringResource(R.string.share_font_style),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Medium,
-          color = palette.textPrimary
-        )
-        Text(
-          text = if (colorTarget == AyahCardTextColorTarget.ARABIC) {
-            selectedArabicFont.displayName(context)
-          } else {
-            selectedTranslationFont.displayName(context)
-          },
-          fontSize = 12.sp,
-          color = palette.textMuted
-        )
-      }
-
-      Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        if (colorTarget == AyahCardTextColorTarget.ARABIC) {
-          AyahCardArabicFont.entries.forEach { fontOption ->
-            PillChip(
-              text = fontOption.displayName(context),
-              selected = selectedArabicFont == fontOption,
-              onClick = { onSelectArabicFont(fontOption) }
-            )
-          }
-        } else {
-          AyahCardTranslationFont.entries.forEach { fontOption ->
-            PillChip(
-              text = fontOption.displayName(context),
-              selected = selectedTranslationFont == fontOption,
-              onClick = { onSelectTranslationFont(fontOption) }
-            )
-          }
-        }
-      }
-    }
-  }
-
-  // 5. Text Color Selector
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.surface,
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp)
-  ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = stringResource(R.string.share_text_color),
-          fontSize = 14.sp,
-          fontWeight = FontWeight.Medium,
-          color = palette.textPrimary
-        )
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          if (arabicColorScheme != AyahCardTextColorScheme.THEME_DEFAULT ||
-            translationColorScheme != AyahCardTextColorScheme.THEME_DEFAULT
-          ) {
-            Row(
-              modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(palette.accentContent.copy(alpha = if (palette.isDark) 0.18f else 0.12f))
-                .clickable {
-                  onSelectArabicColorScheme(AyahCardTextColorScheme.THEME_DEFAULT)
-                  onSelectTranslationColorScheme(AyahCardTextColorScheme.THEME_DEFAULT)
-                }
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-              horizontalArrangement = Arrangement.spacedBy(3.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.share_reset),
-                tint = palette.accentContent,
-                modifier = Modifier.size(12.dp)
-              )
-              Text(
-                text = stringResource(R.string.share_reset),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.accentContent
-              )
-            }
-          }
-          Text(
-            text = activeColorScheme.displayName(context),
-            fontSize = 12.sp,
-            color = palette.textMuted
-          )
-        }
-      }
-
-      SegmentedControlRow(
-        options = AyahCardTextColorTarget.entries.map { it.displayName(context) },
-        selectedIndex = if (colorTarget == AyahCardTextColorTarget.ARABIC) 0 else 1,
-        onSelect = { idx ->
-          onSelectColorTarget(
-            if (idx == 0) AyahCardTextColorTarget.ARABIC else AyahCardTextColorTarget.TRANSLATION
-          )
-        }
-      )
-
-      Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        AyahCardTextColorScheme.presets.forEach { scheme ->
-          val isSelected = activeColorScheme == scheme
-          val previewColor = scheme.colorInt?.let { Color(it) } ?: Color(0xFF8C94A6)
-          Box(
-            modifier = Modifier
-              .size(34.dp)
-              .clip(CircleShape)
-              .background(previewColor)
-              .border(
-                width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) palette.accentContent else palette.border,
-                shape = CircleShape
-              )
-              .clickable {
-                if (colorTarget == AyahCardTextColorTarget.ARABIC) {
-                  onSelectArabicColorScheme(scheme)
-                } else {
-                  onSelectTranslationColorScheme(scheme)
-                }
-              },
-            contentAlignment = Alignment.Center
-          ) {
-            if (isSelected) {
-              Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = if (scheme == AyahCardTextColorScheme.PURE_WHITE || scheme == AyahCardTextColorScheme.CLASSIC_GOLD) Color.Black else Color.White,
-                modifier = Modifier.size(14.dp)
-              )
-            }
-          }
-        }
-
-        val isCustomSelected = activeColorScheme == AyahCardTextColorScheme.CUSTOM
-        val customPreview = Color(
-          if (colorTarget == AyahCardTextColorTarget.ARABIC) customArabicColorInt else customTranslationColorInt
-        )
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(customPreview)
-            .border(
-              width = if (isCustomSelected) 2.5.dp else 1.dp,
-              color = if (isCustomSelected) palette.accentContent else palette.border,
-              shape = CircleShape
-            )
-            .clickable(onClick = onOpenColorPicker),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.Palette,
-            contentDescription = stringResource(R.string.share_custom_color),
-            tint = if (customPreview.luminance() < 0.4f) Color.White else Color(0xFF212529),
-            modifier = Modifier.size(16.dp)
-          )
-        }
-      }
-    }
-  }
-
-  // 6. Content Toggles
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = palette.surface,
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp)
-  ) {
-    Column {
-      ToggleRow(
-        label = stringResource(R.string.share_show_arabic),
-        checked = showArabic,
-        onCheckedChange = onShowArabicChange
-      )
-      HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 16.dp))
-      ToggleRow(
-        label = stringResource(R.string.share_show_translation),
-        checked = showTranslation,
-        onCheckedChange = onShowTranslationChange
-      )
-      if (hasFootnotes) {
-        HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 16.dp))
-        ToggleRow(
-          label = stringResource(R.string.share_include_footnotes),
-          checked = showFootnotes,
-          onCheckedChange = onShowFootnotesChange
-        )
-      }
-    }
-  }
 }
 
 @Composable
 internal fun StudioCaptionModeControls(
   captionMode: AyahShareCaptionMode,
-  onSelectCaptionMode: (AyahShareCaptionMode) -> Unit
+  onSelectCaptionMode: (AyahShareCaptionMode) -> Unit,
+  isVideoMode: Boolean = false,
+  captionText: String? = null
 ) {
   val context = LocalContext.current
   val palette = LocalShareStudioPalette.current
@@ -709,6 +440,39 @@ internal fun StudioCaptionModeControls(
       selectedIndex = AyahShareCaptionMode.entries.indexOf(captionMode),
       onSelect = { idx -> onSelectCaptionMode(AyahShareCaptionMode.entries[idx]) }
     )
+    // What the choice sends with the card, so it is clear before sharing (iOS captionSample).
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = palette.surface,
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(
+        modifier = Modifier.padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        if (captionText.isNullOrBlank()) {
+          Text(
+            text = stringResource(if (isVideoMode) R.string.share_caption_none_video else R.string.share_caption_none_image),
+            fontSize = 12.sp,
+            color = palette.textMuted
+          )
+        } else {
+          Text(
+            text = stringResource(if (isVideoMode) R.string.share_caption_sent_with_video else R.string.share_caption_sent_with_image),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textMuted
+          )
+          Text(
+            text = captionText,
+            fontSize = 12.sp,
+            color = palette.textPrimary,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    }
   }
 }
 
@@ -1824,6 +1588,7 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
     controller.selectedArabicFont,
     controller.selectedTranslationFont,
     controller.fontSizeScale,
+    controller.translationSizeScale,
     controller.showArabic,
     controller.showTranslation,
     controller.showFootnotes
@@ -2559,8 +2324,6 @@ private fun StudioCustomizationColumn(
             onPhotoScaleChange = { controller.photoScale = it },
             backgroundTint = controller.backgroundTint,
             onBackgroundTintChange = { controller.backgroundTint = it },
-            fontSizeScale = controller.fontSizeScale,
-            onFontSizeScaleChange = { controller.fontSizeScale = it },
             onBrowseCloudSheet = { tab ->
               controller.cloudSheetTab = tab
               controller.showCloudSheet = true
@@ -2569,28 +2332,33 @@ private fun StudioCustomizationColumn(
             onSelectCloudVideoItem = { controller.selectCloudVideoItem(it) }
           )
 
-          StudioFontColorAndContentControls(
+          StudioTextCard(
             colorTarget = controller.colorTarget,
             onSelectColorTarget = { controller.colorTarget = it },
-            selectedArabicFont = controller.selectedArabicFont,
-            onSelectArabicFont = { controller.selectedArabicFont = it },
-            selectedTranslationFont = controller.selectedTranslationFont,
-            onSelectTranslationFont = { controller.selectedTranslationFont = it },
-            arabicColorScheme = controller.arabicColorScheme,
-            onSelectArabicColorScheme = { controller.arabicColorScheme = it },
-            translationColorScheme = controller.translationColorScheme,
-            onSelectTranslationColorScheme = { controller.translationColorScheme = it },
-            activeColorScheme = controller.activeColorScheme,
-            customArabicColorInt = controller.customArabicColorInt,
-            customTranslationColorInt = controller.customTranslationColorInt,
-            onOpenColorPicker = { controller.showColorPickerDialog = true },
             showArabic = controller.showArabic,
             onShowArabicChange = { controller.showArabic = it },
             showTranslation = controller.showTranslation,
             onShowTranslationChange = { controller.showTranslation = it },
             hasFootnotes = controller.activeData.footnotes.isNotEmpty(),
             showFootnotes = controller.showFootnotes,
-            onShowFootnotesChange = { controller.showFootnotes = it }
+            onShowFootnotesChange = { controller.showFootnotes = it },
+            arabicSizeScale = controller.fontSizeScale,
+            onArabicSizeChange = { controller.fontSizeScale = it },
+            translationSizeScale = controller.translationSizeScale,
+            onTranslationSizeChange = { controller.translationSizeScale = it },
+            selectedArabicFont = controller.selectedArabicFont,
+            onSelectArabicFont = { controller.selectedArabicFont = it },
+            selectedTranslationFont = controller.selectedTranslationFont,
+            onSelectTranslationFont = { controller.selectedTranslationFont = it },
+            translationSample = controller.activeData.translationText.trim().split(Regex("\\s+")).take(3)
+              .joinToString(" ").ifBlank { "Aa" },
+            arabicColorScheme = controller.arabicColorScheme,
+            onSelectArabicColorScheme = { controller.arabicColorScheme = it },
+            translationColorScheme = controller.translationColorScheme,
+            onSelectTranslationColorScheme = { controller.translationColorScheme = it },
+            customArabicColorInt = controller.customArabicColorInt,
+            customTranslationColorInt = controller.customTranslationColorInt,
+            onOpenColorPicker = { controller.showColorPickerDialog = true }
           )
         }
 
@@ -2606,7 +2374,9 @@ private fun StudioCustomizationColumn(
           }
           StudioCaptionModeControls(
             captionMode = controller.captionMode,
-            onSelectCaptionMode = { controller.captionMode = it }
+            onSelectCaptionMode = { controller.captionMode = it },
+            isVideoMode = controller.isVideoMode,
+            captionText = controller.buildShareCaptionText()
           )
         }
       }
@@ -3205,6 +2975,7 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
     ) {
       ToggleRow(
         label = stringResource(R.string.share_sync_ayah_audio),
+        subtitle = stringResource(R.string.share_sync_ayah_audio_subtitle),
         checked = controller.syncAyahWithAudio,
         onCheckedChange = { checked ->
           controller.userToggledSync = true
@@ -3227,7 +2998,9 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
       label = stringResource(R.string.share_highlight_word_audio),
       checked = controller.highlightWordWithAudio && supportsWords,
       enabled = supportsWords,
-      subtitle = if (supportsWords) null else stringResource(R.string.share_highlight_word_unavailable),
+      subtitle = stringResource(
+        if (supportsWords) R.string.share_highlight_word_subtitle else R.string.share_highlight_word_unavailable
+      ),
       onCheckedChange = { checked ->
         controller.highlightWordWithAudio = checked
         if (!checked) controller.activePreviewHighlightRanges = emptyList()

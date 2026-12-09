@@ -4,7 +4,7 @@
   <string name="share_video_title">ವೀಡಿಯೊ ಆಗಿ ಹಂಚಿಕೊಳ್ಳಿ</string>
   <string name="share_close">ಮುಚ್ಚಿ</string>
   <string name="share_reciter_label">ವಾಚಕರು</string>
-  <string name="share_sync_ayah_audio">ಆಡಿಯೋದೊಂದಿಗೆ ಆಯತ್ ಬದಲಿಸಿ</string>
+  <string name="share_sync_ayah_audio">ಪ್ರತಿ ಆಯತ್‌ಗೆ ಒಂದು ಕಾರ್ಡ್</string>
   <string name="share_bg_colors">ಬಣ್ಣಗಳು</string>
   <string name="share_bg_photos">ಫೋಟೋಗಳು</string>
   <string name="share_bg_videos">ವೀಡಿಯೊಗಳು</string>
@@ -151,4 +151,20 @@
   <string name="share_reciter_gapless">ನಿರಂತರ ಪಠಣ</string>
   <string name="share_reciter_ayah_by_ayah">ಆಯತ್ ವಾರು</string>
   <string name="share_reciter_no_results">ಯಾವುದೇ ವಾಚಕರು ಕಂಡುಬಂದಿಲ್ಲ</string>
+  <string name="share_text_card_title">ಪಠ್ಯ</string>
+  <string name="share_size">ಗಾತ್ರ</string>
+  <string name="share_font">ಫಾಂಟ್</string>
+  <string name="share_color">ಬಣ್ಣ</string>
+  <string name="share_arabic_hidden">ಕಾರ್ಡ್‌ನಲ್ಲಿ ಅರೇಬಿಕ್ ಮರೆಯಾಗಿದೆ.</string>
+  <string name="share_translation_hidden">ಕಾರ್ಡ್‌ನಲ್ಲಿ ಅನುವಾದ ಮರೆಯಾಗಿದೆ.</string>
+  <string name="share_reset_arabic_style">ಅರೇಬಿಕ್ ಮರುಹೊಂದಿಸಿ</string>
+  <string name="share_reset_translation_style">ಅನುವಾದ ಮರುಹೊಂದಿಸಿ</string>
+  <string name="share_size_smaller">ಗಾತ್ರ ಕಡಿಮೆ</string>
+  <string name="share_size_larger">ಗಾತ್ರ ಹೆಚ್ಚು</string>
+  <string name="share_sync_ayah_audio_subtitle">ಪ್ರತಿ ಆಯತ್ ಪಠಿಸಿದಂತೆ ಕಾರ್ಡ್ ಬದಲಾಗುತ್ತದೆ</string>
+  <string name="share_highlight_word_subtitle">ಪಠಿಸುತ್ತಿರುವ ಪದ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಬೆಳಗುತ್ತದೆ</string>
+  <string name="share_caption_sent_with_video">ವೀಡಿಯೊದೊಂದಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ:</string>
+  <string name="share_caption_sent_with_image">ಚಿತ್ರದೊಂದಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ:</string>
+  <string name="share_caption_none_video">ಸಂದೇಶವಿಲ್ಲದೆ ವೀಡಿಯೊ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
+  <string name="share_caption_none_image">ಸಂದೇಶವಿಲ್ಲದೆ ಚಿತ್ರ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
 </resources>

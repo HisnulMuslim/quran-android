@@ -4,7 +4,7 @@
   <string name="share_video_title">Share as Video</string>
   <string name="share_close">Close</string>
   <string name="share_reciter_label">Reciter</string>
-  <string name="share_sync_ayah_audio">Sync Ayah with Audio</string>
+  <string name="share_sync_ayah_audio">One card per ayah</string>
   <string name="share_highlight_word_audio">Highlight word with audio</string>
   <string name="share_highlight_word_unavailable">Word highlight unavailable for this reciter</string>
   <string name="share_split_long_ayahs">Split long ayahs</string>
@@ -151,4 +151,20 @@
   <string name="share_reciter_gapless">Gapless</string>
   <string name="share_reciter_ayah_by_ayah">Ayah by ayah</string>
   <string name="share_reciter_no_results">No matching reciters</string>
+  <string name="share_text_card_title">Text</string>
+  <string name="share_size">Size</string>
+  <string name="share_font">Font</string>
+  <string name="share_color">Color</string>
+  <string name="share_arabic_hidden">Arabic is hidden on the card.</string>
+  <string name="share_translation_hidden">The translation is hidden on the card.</string>
+  <string name="share_reset_arabic_style">Reset Arabic text style</string>
+  <string name="share_reset_translation_style">Reset translation style</string>
+  <string name="share_size_smaller">Smaller</string>
+  <string name="share_size_larger">Larger</string>
+  <string name="share_sync_ayah_audio_subtitle">The card changes as each ayah is recited</string>
+  <string name="share_highlight_word_subtitle">The word being recited lights up on the card</string>
+  <string name="share_caption_sent_with_video">Sent with your video:</string>
+  <string name="share_caption_sent_with_image">Sent with your image:</string>
+  <string name="share_caption_none_video">Only the video is shared, with no message.</string>
+  <string name="share_caption_none_image">Only the image is shared, with no message.</string>
 </resources>

@@ -365,6 +365,7 @@ object AyahCardBitmapRenderer {
     translationTextColorScheme: AyahCardTextColorScheme = AyahCardTextColorScheme.THEME_DEFAULT,
     customTranslationColor: Int? = null,
     fontSizeScale: Float,
+    translationSizeScale: Float = fontSizeScale,
     showArabic: Boolean,
     showTranslation: Boolean,
     showFootnotes: Boolean,
@@ -407,6 +408,7 @@ object AyahCardBitmapRenderer {
       translationTextColorScheme = translationTextColorScheme,
       customTranslationColor = customTranslationColor,
       fontSizeScale = fontSizeScale,
+      translationSizeScale = translationSizeScale,
       showArabic = showArabic,
       showTranslation = showTranslation,
       showFootnotes = showFootnotes,
@@ -447,6 +449,7 @@ object AyahCardBitmapRenderer {
     arabicFont: AyahCardArabicFont,
     translationFont: AyahCardTranslationFont,
     fontSizeScale: Float,
+    translationSizeScale: Float = fontSizeScale,
     showArabic: Boolean,
     showTranslation: Boolean,
     showFootnotes: Boolean,
@@ -494,7 +497,7 @@ object AyahCardBitmapRenderer {
       val translationHeight = if (translation.isNotEmpty()) {
         val transPaint = createTextPaint(
           color = Color.WHITE,
-          textSize = 15f * scale * fontSizeScale,
+          textSize = 15f * scale * translationSizeScale,
           typeface = translationFont.typeface(),
           addShadow = false,
           scale = scale,
@@ -503,7 +506,7 @@ object AyahCardBitmapRenderer {
         18f * scale + StaticLayout.Builder
           .obtain(translation, 0, translation.length, transPaint, layoutWidth)
           .setAlignment(Layout.Alignment.ALIGN_CENTER)
-          .setLineSpacing(4f * scale * fontSizeScale, 1.12f)
+          .setLineSpacing(4f * scale * translationSizeScale, 1.12f)
           .build()
           .height
       } else {
@@ -524,6 +527,7 @@ object AyahCardBitmapRenderer {
     arabicFont: AyahCardArabicFont = AyahCardArabicFont.UTHMANIC,
     translationFont: AyahCardTranslationFont = AyahCardTranslationFont.SERIF,
     fontSizeScale: Float = 1.0f,
+    translationSizeScale: Float = fontSizeScale,
     photoBackground: Bitmap? = null,
     photoScale: Float = 1.0f,
     transparentBackground: Boolean = false,
@@ -592,6 +596,8 @@ object AyahCardBitmapRenderer {
 
     fun buildDuaBlocks(candidateScale: Float): Pair<Float, List<Pair<Float, (Canvas, Float) -> Unit>>> {
       val shrinkRatio = if (fontSizeScale > 0f) (candidateScale / fontSizeScale).coerceIn(0.45f, 1f) else 1f
+      // The translation keeps its own size, shrinking in step with the Arabic when the card is full.
+      val transScale = if (fontSizeScale > 0f) candidateScale * translationSizeScale / fontSizeScale else candidateScale
       val blocks = mutableListOf<Pair<Float, (Canvas, Float) -> Unit>>()
 
       // Top ornament line separating Du'a frame visually
@@ -631,7 +637,7 @@ object AyahCardBitmapRenderer {
         blocks.add((10f * scale * shrinkRatio) to { _, _ -> })
         val transPaint = createTextPaint(
           color = translationColor,
-          textSize = 14f * scale * candidateScale,
+          textSize = 14f * scale * transScale,
           typeface = transTypeface,
           addShadow = hasPhoto,
           scale = scale,
@@ -640,7 +646,7 @@ object AyahCardBitmapRenderer {
         val transLayout = StaticLayout.Builder
           .obtain(lines.translationText, 0, lines.translationText.length, transPaint, maxWidth)
           .setAlignment(Layout.Alignment.ALIGN_CENTER)
-          .setLineSpacing(4f * scale * candidateScale, 1.15f)
+          .setLineSpacing(4f * scale * transScale, 1.15f)
           .build()
         blocks.add(transLayout.height.toFloat() to { c, y ->
           c.save()
@@ -653,7 +659,7 @@ object AyahCardBitmapRenderer {
       blocks.add((10f * scale * shrinkRatio) to { _, _ -> })
       val ameenPaint = createTextPaint(
         color = ameenColor,
-        textSize = 11.5f * scale * candidateScale,
+        textSize = 11.5f * scale * transScale,
         typeface = Typeface.create(transTypeface, Typeface.ITALIC),
         addShadow = hasPhoto,
         scale = scale,
@@ -838,6 +844,7 @@ object AyahCardBitmapRenderer {
     translationTextColorScheme: AyahCardTextColorScheme,
     customTranslationColor: Int?,
     fontSizeScale: Float,
+    translationSizeScale: Float = fontSizeScale,
     showArabic: Boolean,
     showTranslation: Boolean,
     showFootnotes: Boolean,
@@ -902,6 +909,8 @@ object AyahCardBitmapRenderer {
 
     fun buildBlocks(candidateScale: Float): Pair<Float, List<Pair<Float, (Canvas, Float) -> Unit>>> {
       val shrinkRatio = if (fontSizeScale > 0f) (candidateScale / fontSizeScale).coerceIn(0.45f, 1f) else 1f
+      // The translation keeps its own size, shrinking in step with the Arabic when the card is full.
+      val transScale = if (fontSizeScale > 0f) candidateScale * translationSizeScale / fontSizeScale else candidateScale
       val blocks = mutableListOf<Pair<Float, (Canvas, Float) -> Unit>>()
 
       if (formattedArabicText != null) {
@@ -936,7 +945,7 @@ object AyahCardBitmapRenderer {
       if (displayTranslation.isNotEmpty()) {
         val transPaint = createTextPaint(
           color = translationColor,
-          textSize = 15f * scale * candidateScale,
+          textSize = 15f * scale * transScale,
           typeface = transTypeface,
           addShadow = hasPhoto,
           scale = scale,
@@ -945,7 +954,7 @@ object AyahCardBitmapRenderer {
         val layout = StaticLayout.Builder
           .obtain(displayTranslation, 0, displayTranslation.length, transPaint, (width - (12f * scale).toInt()).coerceAtLeast(10))
           .setAlignment(Layout.Alignment.ALIGN_CENTER)
-          .setLineSpacing(4f * scale * candidateScale, 1.12f)
+          .setLineSpacing(4f * scale * transScale, 1.12f)
           .build()
         val h = layout.height.toFloat()
         blocks.add(h to { c, y ->
@@ -967,7 +976,7 @@ object AyahCardBitmapRenderer {
             Color.green(translationColor),
             Color.blue(translationColor)
           ),
-          textSize = 10.5f * scale * candidateScale,
+          textSize = 10.5f * scale * transScale,
           typeface = Typeface.DEFAULT,
           addShadow = hasPhoto,
           scale = scale,

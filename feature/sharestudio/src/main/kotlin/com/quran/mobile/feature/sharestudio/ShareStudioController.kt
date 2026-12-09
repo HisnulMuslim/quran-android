@@ -58,6 +58,7 @@ internal data class SharePreviewRenderSignature(
   val translationColorScheme: AyahCardTextColorScheme,
   val customTranslationColorInt: Int,
   val fontSizeScale: Float,
+  val translationSizeScale: Float,
   val showArabic: Boolean,
   val showTranslation: Boolean,
   val showFootnotes: Boolean,
@@ -132,7 +133,10 @@ internal class ShareStudioController(
   var translationColorScheme by mutableStateOf(AyahCardTextColorScheme.THEME_DEFAULT)
   var customTranslationColorInt by mutableIntStateOf(android.graphics.Color.WHITE)
 
+  /** Arabic text size (0.2…2.0). */
   var fontSizeScale by mutableFloatStateOf(1.0f)
+  /** Translation and footnote size (0.2…2.0), set apart from the Arabic (iOS translationSizeScale). */
+  var translationSizeScale by mutableFloatStateOf(1.0f)
   var photoScale by mutableFloatStateOf(1.0f)
   var backgroundTint by mutableFloatStateOf(0.5f)
   var showArabic by mutableStateOf(initialData.arabicText.isNotBlank())
@@ -289,6 +293,7 @@ internal class ShareStudioController(
     arabicFont = selectedArabicFont,
     translationFont = selectedTranslationFont,
     fontSizeScale = fontSizeScale,
+    translationSizeScale = translationSizeScale,
     showArabic = showArabic,
     showTranslation = showTranslation,
     showFootnotes = showFootnotes,
@@ -477,6 +482,7 @@ internal class ShareStudioController(
       translationColorScheme = translationColorScheme,
       customTranslationColorInt = customTranslationColorInt,
       fontSizeScale = fontSizeScale,
+      translationSizeScale = translationSizeScale,
       showArabic = showArabic,
       showTranslation = showTranslation,
       showFootnotes = showFootnotes,
@@ -506,6 +512,7 @@ internal class ShareStudioController(
             arabicFont = sig.selectedArabicFont,
             translationFont = sig.selectedTranslationFont,
             fontSizeScale = sig.fontSizeScale,
+            translationSizeScale = sig.translationSizeScale,
             photoBackground = photoBmp?.takeIf { !it.isRecycled },
             photoScale = sig.effectiveOverlayPhotoScale,
             transparentBackground = sig.isLiveVideoBackground,
@@ -526,6 +533,7 @@ internal class ShareStudioController(
             translationTextColorScheme = sig.translationColorScheme,
             customTranslationColor = sig.customTranslationColorInt,
             fontSizeScale = sig.fontSizeScale,
+            translationSizeScale = sig.translationSizeScale,
             showArabic = sig.showArabic,
             showTranslation = sig.showTranslation,
             showFootnotes = sig.showFootnotes,
@@ -1167,6 +1175,7 @@ internal class ShareStudioController(
       translationTextColorScheme = translationColorScheme,
       customTranslationColor = customTranslationColorInt,
       fontSizeScale = fontSizeScale,
+      translationSizeScale = translationSizeScale,
       showArabic = showArabic,
       showTranslation = showTranslation,
       showFootnotes = showFootnotes,
@@ -1181,7 +1190,7 @@ internal class ShareStudioController(
     )
   }
 
-  private fun buildShareCaptionText(): String? = when (captionMode) {
+  internal fun buildShareCaptionText(): String? = when (captionMode) {
     AyahShareCaptionMode.IMAGE_ONLY -> null
     AyahShareCaptionMode.LINK_ONLY -> AyahCardBitmapRenderer.SHARE_URL
     AyahShareCaptionMode.FULL_TEXT -> AyahCardBitmapRenderer.buildFullCaptionText(
@@ -1252,6 +1261,7 @@ internal class ShareStudioController(
         translationTextColorScheme = translationColorScheme,
         customTranslationColor = customTranslationColorInt,
         fontSizeScale = fontSizeScale,
+        translationSizeScale = translationSizeScale,
         photoScale = photoScale,
         backgroundTint = backgroundTint,
         showArabic = showArabic,
