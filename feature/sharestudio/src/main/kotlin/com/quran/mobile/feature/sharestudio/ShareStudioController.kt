@@ -238,6 +238,41 @@ internal class ShareStudioController(
     previewingClosingDua = true
   }
 
+  /** Ayah cards the preview can step through (1 when the range is one card). */
+  val previewVerseStepCount: Int
+    get() = if (syncAyahWithAudio && hasMultiAyahSlides) activeData.ayahSlides.size else 1
+
+  /** Preview steps in play order: each ayah card, then the closing du'a and the App End Card. */
+  val previewStepCount: Int
+    get() = previewVerseStepCount +
+      (if (isVideoMode && milestoneSnapshot.closingDuaConfig.resolvedDurationMs > 0L) 1 else 0) +
+      (if (isVideoMode && effectiveAppEndCard) 1 else 0)
+
+  val previewStepIndex: Int
+    get() = when {
+      previewingAppEndCard -> previewStepCount - 1
+      previewingClosingDua -> previewVerseStepCount
+      previewVerseStepCount > 1 -> activePreviewSlideIndex.coerceIn(0, previewVerseStepCount - 1)
+      else -> 0
+    }
+
+  /** Swipe / arrows on the preview: next or previous step. Stops playback, then shows that step. */
+  fun stepPreview(delta: Int) {
+    val target = (previewStepIndex + delta).coerceIn(0, previewStepCount - 1)
+    if (target == previewStepIndex) return
+    if (isPlayingAudioPreview || isLoadingAudioPreview) stopAudioPreview()
+    val hasDua = isVideoMode && milestoneSnapshot.closingDuaConfig.resolvedDurationMs > 0L
+    when {
+      target < previewVerseStepCount -> {
+        previewingClosingDua = false
+        previewingAppEndCard = false
+        activePreviewSlideIndex = target
+      }
+      target == previewVerseStepCount && hasDua -> previewClosingDuaSegment()
+      else -> previewAppEndCardSegment()
+    }
+  }
+
   /** Timeline: show the App End Card frame. */
   fun previewAppEndCardSegment() {
     previewingClosingDua = false
@@ -904,6 +939,8 @@ internal class ShareStudioController(
     previewAudioPercent = null
     activePreviewSlideIndex = 0
     previewPositionMs = 0L
+    previewingClosingDua = false
+    previewingAppEndCard = false
     activePreviewCues = emptyList()
     previewSlidePlans = emptyList()
     activePreviewHighlightRanges = emptyList()
@@ -1144,8 +1181,11 @@ internal class ShareStudioController(
         hold(AyahVideoExporter.APP_END_CARD_DURATION_MS)
       }
     } finally {
-      previewingClosingDua = false
-      previewingAppEndCard = false
+      // A stop clears these itself; don't undo a frame chosen right after it.
+      if (previewSessionToken == sessionToken) {
+        previewingClosingDua = false
+        previewingAppEndCard = false
+      }
     }
   }
 

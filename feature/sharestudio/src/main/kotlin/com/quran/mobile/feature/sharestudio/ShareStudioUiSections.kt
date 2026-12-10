@@ -28,6 +28,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.semantics.contentDescription
@@ -2111,6 +2115,7 @@ private fun StudioPreviewStage(
                 matchHeightConstraintsFirst = true
               )
               .clickable { controller.isFullScreenPreview = true }
+              .previewStepSwipe { controller.stepPreview(it) }
           ) {
             val pauseLivePreview = !controller.isLifecycleResumed ||
               controller.isExporting ||
@@ -2128,6 +2133,10 @@ private fun StudioPreviewStage(
               isPaused = pauseLivePreview,
               modifier = Modifier.fillMaxSize()
             )
+          }
+
+          if (controller.isVideoMode && controller.previewVerseStepCount > 1) {
+            PreviewStepPill(controller, modifier = Modifier.align(Alignment.BottomStart))
           }
 
           Surface(
@@ -2182,6 +2191,81 @@ private fun StudioPreviewStage(
       if (controller.isVideoMode) {
         StudioMiniPlayerRow(controller)
       }
+    }
+  }
+}
+
+/**
+ * Horizontal swipe on the preview: next / previous step (ayah cards, then du'a and app card).
+ * Swiping toward the start of the reading direction goes forward.
+ */
+@Composable
+internal fun Modifier.previewStepSwipe(onStep: (Int) -> Unit): Modifier {
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val thresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+  return this.pointerInput(isRtl) {
+    var total = 0f
+    detectHorizontalDragGestures(
+      onDragStart = { total = 0f },
+      onDragEnd = {
+        if (kotlin.math.abs(total) > thresholdPx) {
+          val forward = if (isRtl) total > 0 else total < 0
+          onStep(if (forward) 1 else -1)
+        }
+      },
+      onHorizontalDrag = { change, dragAmount ->
+        change.consume()
+        total += dragAmount
+      }
+    )
+  }
+}
+
+/** "‹ 3/5 ›" on the preview stage: where you are among the ayah cards (then Du'a, App). */
+@Composable
+private fun PreviewStepPill(controller: ShareStudioController, modifier: Modifier = Modifier) {
+  val count = controller.previewStepCount
+  val index = controller.previewStepIndex
+  val verses = controller.previewVerseStepCount
+  val label = when {
+    controller.previewingAppEndCard -> stringResource(R.string.share_timeline_app)
+    controller.previewingClosingDua -> stringResource(R.string.share_timeline_dua)
+    else -> "${index + 1}/$verses"
+  }
+  Surface(
+    shape = RoundedCornerShape(999.dp),
+    color = Color.Black.copy(alpha = 0.55f),
+    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f)),
+    modifier = modifier
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+        contentDescription = null,
+        tint = if (index > 0) Color.White else Color.White.copy(alpha = 0.3f),
+        modifier = Modifier
+          .size(30.dp)
+          .clip(CircleShape)
+          .clickable(enabled = index > 0) { controller.stepPreview(-1) }
+          .padding(5.dp)
+      )
+      Text(
+        text = label,
+        color = Color.White,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1
+      )
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = if (index < count - 1) Color.White else Color.White.copy(alpha = 0.3f),
+        modifier = Modifier
+          .size(30.dp)
+          .clip(CircleShape)
+          .clickable(enabled = index < count - 1) { controller.stepPreview(1) }
+          .padding(5.dp)
+      )
     }
   }
 }
@@ -3400,6 +3484,7 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
       isAudioCachedForSelectedQari = controller.isAudioCachedForSelectedQari,
       isPreviewMuted = controller.isPreviewMuted,
       isPaused = !controller.isLifecycleResumed || controller.isExporting,
+      onSwipeStep = if (controller.isVideoMode) { step -> controller.stepPreview(step) } else null,
       onToggleAudioPreview = { controller.toggleAudioPreview() },
       onToggleMute = { controller.togglePreviewMute() },
       onDismiss = { controller.isFullScreenPreview = false }
@@ -3754,6 +3839,7 @@ internal fun FullScreenStudioPreviewOverlay(
   isAudioCachedForSelectedQari: Boolean,
   isPreviewMuted: Boolean,
   isPaused: Boolean = false,
+  onSwipeStep: ((Int) -> Unit)? = null,
   onToggleAudioPreview: () -> Unit,
   onToggleMute: () -> Unit,
   onDismiss: () -> Unit
@@ -3796,6 +3882,7 @@ internal fun FullScreenStudioPreviewOverlay(
         indication = null,
         onClick = { showControls = !showControls }
       )
+      .then(if (onSwipeStep != null) Modifier.previewStepSwipe(onSwipeStep) else Modifier)
   ) {
     Column(
       modifier = Modifier
