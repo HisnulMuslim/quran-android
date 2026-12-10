@@ -17,6 +17,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -213,6 +214,10 @@ internal class ShareStudioController(
 
   /** Share options sheet (video quality, accompanying text), opened from the row above the buttons. */
   var showShareOptionsSheet by mutableStateOf(false)
+
+  /** Playback position across recitation and outros (ms from the start), for the mini-player's bar. */
+  var previewPositionMs by mutableLongStateOf(0L)
+    private set
 
   /** Recitation length of the last resolved preview audio, for the timeline's total; null until known. */
   var knownRecitationMs by mutableStateOf<Long?>(null)
@@ -898,6 +903,7 @@ internal class ShareStudioController(
     previewAudioStatusText = null
     previewAudioPercent = null
     activePreviewSlideIndex = 0
+    previewPositionMs = 0L
     activePreviewCues = emptyList()
     previewSlidePlans = emptyList()
     activePreviewHighlightRanges = emptyList()
@@ -979,6 +985,7 @@ internal class ShareStudioController(
           break
         }
         val relMs = partCumulativeOffsetMs + maxOf(0L, posMs - part.startMs)
+        if (state == Player.STATE_READY) previewPositionMs = relMs
         if (cuesInPart.size > 1 && activeData.ayahSlides.isNotEmpty() && state == Player.STATE_READY) {
           val cueIdx = findCueIndexAt(cues, relMs)
           val cue = cues[cueIdx]
@@ -1115,16 +1122,26 @@ internal class ShareStudioController(
   private suspend fun playPreviewOutros(sessionToken: Int) {
     if (!isVideoMode) return
     val duaMs = milestoneSnapshot.closingDuaConfig.resolvedDurationMs
+    var position = knownRecitationMs ?: previewPositionMs
+    // Holds a frame for [ms], moving the mini-player's bar along with it.
+    suspend fun hold(ms: Long) {
+      val end = position + ms
+      while (position < end && previewSessionToken == sessionToken) {
+        delay(50L)
+        position = minOf(end, position + 50L)
+        previewPositionMs = position
+      }
+    }
     try {
       if (duaMs > 0L && previewSessionToken == sessionToken) {
         previewingAppEndCard = false
         previewingClosingDua = true
-        delay(duaMs)
+        hold(duaMs)
       }
       if (effectiveAppEndCard && previewSessionToken == sessionToken) {
         previewingClosingDua = false
         previewingAppEndCard = true
-        delay(AyahVideoExporter.APP_END_CARD_DURATION_MS)
+        hold(AyahVideoExporter.APP_END_CARD_DURATION_MS)
       }
     } finally {
       previewingClosingDua = false

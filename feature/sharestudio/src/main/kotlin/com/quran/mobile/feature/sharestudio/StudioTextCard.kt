@@ -159,15 +159,16 @@ internal fun StudioTextCard(
         }
       }
 
-      Box(modifier = Modifier.padding(horizontal = 14.dp)) {
-        SegmentedControlRow(
-          options = AyahCardTextColorTarget.entries.map { it.displayName(context) },
-          selectedIndex = if (isArabic) 0 else 1,
-          onSelect = { idx ->
-            onSelectColorTarget(if (idx == 0) AyahCardTextColorTarget.ARABIC else AyahCardTextColorTarget.TRANSLATION)
-          }
-        )
-      }
+      StudioTabBand(
+        options = AyahCardTextColorTarget.entries.map { it.displayName(context) },
+        selectedIndex = if (isArabic) 0 else 1,
+        onSelect = { idx ->
+          onSelectColorTarget(if (idx == 0) AyahCardTextColorTarget.ARABIC else AyahCardTextColorTarget.TRANSLATION)
+        },
+        modifier = Modifier.padding(horizontal = 14.dp),
+        height = 34.dp,
+        fontSize = 12.5.sp
+      )
 
       if (isArabic) {
         ToggleRow(

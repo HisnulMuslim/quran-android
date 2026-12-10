@@ -28,6 +28,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -152,6 +157,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -284,7 +290,8 @@ internal fun StudioAspectAndBackgroundControls(
           color = if (selected) Color.White else palette.textPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp)
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp)
         )
       }
     }
@@ -303,11 +310,13 @@ internal fun StudioAspectAndBackgroundControls(
       stringResource(R.string.share_bg_photos)
     )
   }
-  SegmentedControlRow(
+  StudioTabBand(
     options = bgModeOptions,
     selectedIndex = backgroundMode.coerceIn(0, bgModeOptions.lastIndex),
     onSelect = onSelectBackgroundMode,
-    modifier = Modifier.padding(horizontal = 16.dp)
+    modifier = Modifier.padding(horizontal = 16.dp),
+    height = 34.dp,
+    fontSize = 12.5.sp
   )
 
   if (backgroundMode == 0) {
@@ -571,7 +580,7 @@ internal fun StudioCloudBackgroundsSheet(
       )
 
       if (isVideoMode && videoCatalogItems.isNotEmpty()) {
-        SegmentedControlRow(
+        StudioTabBand(
           options = listOf(
             stringResource(R.string.share_bg_photos),
             stringResource(R.string.share_bg_videos)
@@ -745,6 +754,59 @@ internal fun StudioCloudBackgroundsSheet(
   }
 }
 
+/**
+ * Compact tab band: text labels across the width with an underline under the selected one, on a
+ * hairline. For switches that change what is shown below (studio tabs, Colors/Photos/Videos,
+ * Arabic/Translation); value choices keep [SegmentedControlRow].
+ */
+@Composable
+internal fun StudioTabBand(
+  options: List<String>,
+  selectedIndex: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  height: Dp = 38.dp,
+  fontSize: TextUnit = 13.sp
+) {
+  val palette = LocalShareStudioPalette.current
+  Column(modifier = modifier.fillMaxWidth()) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+      options.forEachIndexed { idx, label ->
+        val selected = idx == selectedIndex
+        Column(
+          modifier = Modifier
+            .weight(1f)
+            .height(height)
+            .clickable { onSelect(idx) }
+            .semantics { this.selected = selected },
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Bottom
+        ) {
+          Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Text(
+              text = label,
+              fontSize = fontSize,
+              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+              color = if (selected) palette.accentContent else palette.textSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(horizontal = 4.dp)
+            )
+          }
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.62f)
+              .height(2.dp)
+              .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+              .background(if (selected) palette.accentSolid else Color.Transparent)
+          )
+        }
+      }
+    }
+    HorizontalDivider(color = palette.divider, thickness = 1.dp)
+  }
+}
+
 @Composable
 internal fun SegmentedControlRow(
   options: List<String>,
@@ -774,11 +836,11 @@ internal fun SegmentedControlRow(
         ) {
           Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp)
+            modifier = Modifier.padding(vertical = 5.dp, horizontal = 6.dp)
           ) {
             Text(
               text = label,
-              fontSize = 13.sp,
+              fontSize = 12.5.sp,
               fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
               color = palette.textPrimary,
               maxLines = 1,
@@ -1810,12 +1872,31 @@ internal fun StudioBottomBar(controller: ShareStudioController) {
         )
       }
 
-      StudioShareOptionsRow(controller)
-
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
       ) {
+        // Share options (quality, accompanying text): a square button, so no extra row.
+        OutlinedButton(
+          onClick = { controller.showShareOptionsSheet = true },
+          enabled = !isExporting,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, palette.border),
+          colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (palette.isDark) palette.surfaceElevated else palette.surface,
+            contentColor = palette.textPrimary
+          ),
+          contentPadding = PaddingValues(0.dp),
+          modifier = Modifier.size(48.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.Tune,
+            contentDescription = stringResource(R.string.share_options_title),
+            tint = palette.textPrimary,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+
         OutlinedButton(
           onClick = { controller.saveToPhotos() },
           enabled = !isExporting,
@@ -1916,54 +1997,6 @@ internal fun StudioBottomBar(controller: ShareStudioController) {
   }
 }
 
-/** "1080p · Link Only ›" above the buttons: settings that only matter when saving or sharing. */
-@Composable
-private fun StudioShareOptionsRow(controller: ShareStudioController) {
-  val palette = LocalShareStudioPalette.current
-  val context = controller.context
-  val summary = listOfNotNull(
-    if (controller.isVideoMode) controller.selectedVideoQuality.id else null,
-    controller.captionMode.displayName(context)
-  ).joinToString("  ·  ")
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
-      .clickable(enabled = !controller.isExporting) { controller.showShareOptionsSheet = true }
-      .padding(horizontal = 4.dp, vertical = 2.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Icon(
-      imageVector = Icons.Default.Tune,
-      contentDescription = null,
-      tint = palette.textMuted,
-      modifier = Modifier.size(15.dp)
-    )
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = stringResource(R.string.share_options_title),
-      fontSize = 12.5.sp,
-      fontWeight = FontWeight.Medium,
-      color = palette.textSecondary
-    )
-    Spacer(modifier = Modifier.weight(1f))
-    Text(
-      text = summary,
-      fontSize = 12.5.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = palette.accentContent,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    Icon(
-      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-      contentDescription = null,
-      tint = palette.textMuted,
-      modifier = Modifier.size(18.dp)
-    )
-  }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioShareOptionsSheet(controller: ShareStudioController) {
@@ -2026,7 +2059,7 @@ internal fun StudioScaffoldBody(
   val palette = LocalShareStudioPalette.current
   BoxWithConstraints(modifier = modifier) {
     val previewHeight = if (controller.isVideoMode) {
-      (maxHeight * 0.44f).coerceIn(196.dp, 304.dp)
+      (maxHeight * 0.48f).coerceIn(210.dp, 340.dp)
     } else {
       (maxHeight * 0.46f).coerceIn(210.dp, 320.dp)
     }
@@ -2147,204 +2180,203 @@ private fun StudioPreviewStage(
       }
 
       if (controller.isVideoMode) {
-        StudioAudioPreviewControlsRow(controller)
-        StudioPreviewTimeline(controller)
+        StudioMiniPlayerRow(controller)
       }
     }
   }
 }
 
+/**
+ * Mini-player under the preview: play/stop, one bar for the video in play order (recitation, then
+ * the closing du'a and the App End Card as short coloured sections) that fills as it plays, the
+ * length, and mute. Tap the du'a or app section to show that frame; tap the recitation to go back.
+ */
 @Composable
-private fun StudioAudioPreviewControlsRow(controller: ShareStudioController) {
+private fun StudioMiniPlayerRow(controller: ShareStudioController) {
   val palette = LocalShareStudioPalette.current
   val context = controller.context
   val isPlaying = controller.isPlayingAudioPreview
   val isLoading = controller.isLoadingAudioPreview
   val isMuted = controller.isPreviewMuted
+  val data = controller.activeData
+
+  val recitationKnown = controller.knownRecitationMs
+  val ayahCount = (controller.targetEndAyah - data.startAyah + 1).coerceAtLeast(1)
+  val recitationMs = recitationKnown ?: (ayahCount * 8_000L)
+  val duaMs = controller.milestoneSnapshot.closingDuaConfig.resolvedDurationMs
+  val appMs = if (controller.effectiveAppEndCard) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
+  val position = controller.previewPositionMs
+  val duaColor = Color(0xFFD4A017)
+  val appColor = Color(0xFF6FD3BE)
+
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .padding(horizontal = 16.dp),
-    horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically
   ) {
+    val playLabel = resolveAudioPreviewPillLabel(
+      context = context,
+      isLoading = isLoading,
+      isPlaying = isPlaying,
+      previewQariName = controller.previewQariName,
+      isAudioCachedForSelectedQari = controller.isAudioCachedForSelectedQari
+    )
     Surface(
+      shape = CircleShape,
       color = if (isPlaying) palette.accentSolid else palette.surface,
       border = if (isPlaying) null else BorderStroke(1.dp, palette.previewPillBorder),
-      shape = RoundedCornerShape(999.dp),
       modifier = Modifier
-        .weight(1f, fill = false)
+        .size(36.dp)
+        .clip(CircleShape)
         .clickable { controller.toggleAudioPreview() }
+        .semantics { contentDescription = playLabel }
     ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
+      Box(contentAlignment = Alignment.Center) {
         if (isLoading) {
           CircularProgressIndicator(
             color = if (isPlaying) Color.White else palette.accentContent,
             strokeWidth = 2.dp,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(16.dp)
           )
         } else {
           Icon(
             imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
             contentDescription = null,
             tint = if (isPlaying) Color.White else palette.accentContent,
-            modifier = Modifier.size(16.dp)
-          )
-        }
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = resolveAudioPreviewPillLabel(
-            context = context,
-            isLoading = isLoading,
-            isPlaying = isPlaying,
-            previewQariName = controller.previewQariName,
-            isAudioCachedForSelectedQari = controller.isAudioCachedForSelectedQari
-          ),
-          color = if (isPlaying) Color.White else palette.textPrimary,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.width(8.dp))
-
-    val mutedBg = if (isMuted) Color(0x2EB45309) else palette.surface
-    val mutedBorder = if (isMuted) Color(0x99D97706) else palette.previewPillBorder
-    val mutedTint = if (isMuted) Color(0xFFB45309) else palette.accentContent
-    Surface(
-      color = mutedBg,
-      border = BorderStroke(1.dp, mutedBorder),
-      shape = RoundedCornerShape(999.dp),
-      modifier = Modifier.clickable { controller.togglePreviewMute() }
-    ) {
-      Row(
-        modifier = Modifier.padding(
-          horizontal = if (isMuted) 12.dp else 11.dp,
-          vertical = 7.dp
-        ),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Icon(
-          imageVector = if (isMuted) {
-            Icons.AutoMirrored.Filled.VolumeOff
-          } else {
-            Icons.AutoMirrored.Filled.VolumeUp
-          },
-          contentDescription = stringResource(
-            if (isMuted) R.string.share_unmute_preview_desc else R.string.share_mute_preview_desc
-          ),
-          tint = mutedTint,
-          modifier = Modifier.size(15.dp)
-        )
-        if (isMuted) {
-          Spacer(modifier = Modifier.width(5.dp))
-          Text(
-            text = stringResource(R.string.share_muted_pill),
-            color = mutedTint,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            modifier = Modifier.size(20.dp)
           )
         }
       }
     }
 
-  }
-}
+    Spacer(modifier = Modifier.width(10.dp))
 
-/**
- * The video in play order under the preview: each ayah (or the range as one card), the closing
- * du'a and the App End Card, with the total length once the audio is known. Tap a part to show it.
- */
-@Composable
-private fun StudioPreviewTimeline(controller: ShareStudioController) {
-  val palette = LocalShareStudioPalette.current
-  val data = controller.activeData
-  val perAyah = controller.syncAyahWithAudio && controller.hasMultiAyahSlides
-  val verseLabels = if (perAyah) {
-    data.ayahSlides.map { "${it.sura}:${it.ayah}" }
-  } else if (controller.targetEndAyah > data.startAyah) {
-    listOf("${data.startSura}:${data.startAyah}–${controller.targetEndAyah}")
-  } else {
-    listOf("${data.startSura}:${data.startAyah}")
-  }
-  val duaMs = controller.milestoneSnapshot.closingDuaConfig.resolvedDurationMs
-  val appMs = if (controller.effectiveAppEndCard) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
-  val activeVerse = if (perAyah) controller.activePreviewSlideIndex else 0
-  val onOutro = controller.previewingClosingDua || controller.previewingAppEndCard
-
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
     Row(
-      modifier = Modifier
-        .weight(1f)
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(3.dp)
+      modifier = Modifier.weight(1f),
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+      verticalAlignment = Alignment.CenterVertically
     ) {
-      verseLabels.forEachIndexed { idx, label ->
-        TimelineSegment(
-          label = label,
-          selected = !onOutro && idx == activeVerse,
-          onClick = { controller.previewVerseSegment(idx) }
-        )
-      }
+      MiniPlayerSegment(
+        weight = recitationMs.toFloat(),
+        color = palette.accentSolid,
+        fill = segmentFill(position, 0L, recitationMs, isPlaying),
+        highlighted = false,
+        description = stringResource(R.string.share_reciter_label),
+        onClick = { controller.previewVerseSegment(controller.activePreviewSlideIndex) }
+      )
       if (duaMs > 0L) {
-        TimelineSegment(
-          label = stringResource(R.string.share_timeline_dua),
-          selected = controller.previewingClosingDua,
+        MiniPlayerSegment(
+          weight = duaMs.toFloat(),
+          color = duaColor,
+          fill = segmentFill(position, recitationMs, recitationMs + duaMs, isPlaying),
+          highlighted = controller.previewingClosingDua,
+          description = stringResource(R.string.share_timeline_dua),
           onClick = { controller.previewClosingDuaSegment() }
         )
       }
       if (appMs > 0L) {
-        TimelineSegment(
-          label = stringResource(R.string.share_timeline_app),
-          selected = controller.previewingAppEndCard,
+        MiniPlayerSegment(
+          weight = appMs.toFloat(),
+          color = appColor,
+          fill = segmentFill(position, recitationMs + duaMs, recitationMs + duaMs + appMs, isPlaying),
+          highlighted = controller.previewingAppEndCard,
+          description = stringResource(R.string.share_timeline_app),
           onClick = { controller.previewAppEndCardSegment() }
         )
       }
     }
-    controller.knownRecitationMs?.let { recitationMs ->
-      val totalSec = ((recitationMs + duaMs + appMs) / 1000.0).roundToInt()
-      Spacer(modifier = Modifier.width(8.dp))
+
+    val totalLabel = recitationKnown?.let {
+      val totalSec = ((it + duaMs + appMs) / 1000.0).roundToInt()
+      String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60)
+    }
+    val slideCount = data.ayahSlides.size
+    val counter = if (isPlaying && controller.syncAyahWithAudio && slideCount > 1 && !controller.previewingClosingDua &&
+      !controller.previewingAppEndCard
+    ) {
+      "${controller.activePreviewSlideIndex + 1}/$slideCount"
+    } else {
+      null
+    }
+    val timeText = listOfNotNull(counter, totalLabel).joinToString("  ·  ")
+    if (timeText.isNotEmpty()) {
+      Spacer(modifier = Modifier.width(10.dp))
       Text(
-        text = String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60),
-        fontSize = 11.sp,
+        text = timeText,
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
-        color = palette.textSecondary
+        color = palette.textSecondary,
+        maxLines = 1
       )
+    }
+
+    Spacer(modifier = Modifier.width(8.dp))
+
+    val mutedTint = if (isMuted) Color(0xFFB45309) else palette.accentContent
+    Surface(
+      shape = CircleShape,
+      color = if (isMuted) Color(0x2EB45309) else palette.surface,
+      border = BorderStroke(1.dp, if (isMuted) Color(0x99D97706) else palette.previewPillBorder),
+      modifier = Modifier
+        .size(36.dp)
+        .clip(CircleShape)
+        .clickable { controller.togglePreviewMute() }
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+          contentDescription = stringResource(
+            if (isMuted) R.string.share_unmute_preview_desc else R.string.share_mute_preview_desc
+          ),
+          tint = mutedTint,
+          modifier = Modifier.size(17.dp)
+        )
+      }
     }
   }
 }
 
+/** How much of a [start, end) section of the bar is played. */
+private fun segmentFill(position: Long, start: Long, end: Long, isPlaying: Boolean): Float {
+  if (!isPlaying || end <= start) return 0f
+  return ((position - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
+}
+
 @Composable
-private fun TimelineSegment(label: String, selected: Boolean, onClick: () -> Unit) {
-  val palette = LocalShareStudioPalette.current
-  Surface(
-    shape = RoundedCornerShape(6.dp),
-    color = if (selected) palette.accentSolid else palette.surface,
-    border = if (selected) null else BorderStroke(1.dp, palette.previewPillBorder),
+private fun RowScope.MiniPlayerSegment(
+  weight: Float,
+  color: Color,
+  fill: Float,
+  highlighted: Boolean,
+  description: String,
+  onClick: () -> Unit
+) {
+  Box(
     modifier = Modifier
-      .clip(RoundedCornerShape(6.dp))
+      .weight(weight.coerceAtLeast(1f))
+      .height(32.dp)
+      .clip(RoundedCornerShape(4.dp))
       .clickable(onClick = onClick)
+      .semantics { contentDescription = description },
+    contentAlignment = Alignment.CenterStart
   ) {
-    Text(
-      text = label,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = if (selected) Color.White else palette.textSecondary,
-      maxLines = 1,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-    )
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(if (highlighted) 8.dp else 6.dp)
+        .clip(RoundedCornerShape(999.dp))
+        .background(color.copy(alpha = if (highlighted) 1f else 0.32f))
+    ) {
+      if (fill > 0f) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth(fill)
+            .fillMaxHeight()
+            .background(color)
+        )
+      }
+    }
   }
 }
 
@@ -2363,43 +2395,16 @@ private fun StudioCustomizationColumn(
   }
 
   Column(modifier = modifier) {
-    // Tab strip (Video: Style | Text | Audio | Ending; Image: Style | Text | Credit)
-    Surface(
-      color = palette.surface,
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        tabs.forEach { tab ->
-          val selected = effectiveTab == tab
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (selected) palette.accentSolid else palette.surfaceElevated,
-            border = if (selected) null else BorderStroke(1.dp, palette.subtleBorder),
-            modifier = Modifier
-              .weight(1f)
-              .clip(RoundedCornerShape(10.dp))
-              .clickable { controller.selectTab(tab) }
-          ) {
-            Text(
-              text = tab.displayName(context, controller.isVideoMode),
-              fontSize = 12.sp,
-              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-              color = if (selected) Color.White else palette.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
-            )
-          }
-        }
-      }
+    // Tab band (Video: Style | Text | Audio | Ending; Image: Style | Text | Credit)
+    Surface(color = palette.surface, modifier = Modifier.fillMaxWidth()) {
+      StudioTabBand(
+        options = tabs.map { it.displayName(context, controller.isVideoMode) },
+        selectedIndex = tabs.indexOf(effectiveTab).coerceAtLeast(0),
+        onSelect = { controller.selectTab(tabs[it]) },
+        height = 42.dp,
+        fontSize = 13.5.sp
+      )
     }
-    HorizontalDivider(color = palette.divider)
 
     val styleScrollState = rememberScrollState()
     val textScrollState = rememberScrollState()
