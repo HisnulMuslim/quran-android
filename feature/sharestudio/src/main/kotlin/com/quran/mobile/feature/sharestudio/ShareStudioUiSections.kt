@@ -63,6 +63,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -1544,10 +1546,14 @@ internal fun ShareStudioEffects(controller: ShareStudioController) {
         snapshot.newlyUnlockedMinimal -> {
           RecitationMilestoneTracker.consumePendingCelebrations(context)
           controller.snackbarHostState.showSnackbar(
-            context.getString(
-              R.string.share_watermark_unlocked_celebration,
-              AyahCardWatermarkMode.MINIMAL_TEXT.displayName(context)
-            )
+            if (controller.isVideoMode) {
+              context.getString(R.string.share_end_card_unlocked_celebration)
+            } else {
+              context.getString(
+                R.string.share_watermark_unlocked_celebration,
+                AyahCardWatermarkMode.MINIMAL_TEXT.displayName(context)
+              )
+            }
           )
         }
       }
@@ -1804,6 +1810,8 @@ internal fun StudioBottomBar(controller: ShareStudioController) {
         )
       }
 
+      StudioShareOptionsRow(controller)
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1904,6 +1912,108 @@ internal fun StudioBottomBar(controller: ShareStudioController) {
           }
         }
       }
+    }
+  }
+}
+
+/** "1080p · Link Only ›" above the buttons: settings that only matter when saving or sharing. */
+@Composable
+private fun StudioShareOptionsRow(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val context = controller.context
+  val summary = listOfNotNull(
+    if (controller.isVideoMode) controller.selectedVideoQuality.id else null,
+    controller.captionMode.displayName(context)
+  ).joinToString("  ·  ")
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(8.dp))
+      .clickable(enabled = !controller.isExporting) { controller.showShareOptionsSheet = true }
+      .padding(horizontal = 4.dp, vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Icon(
+      imageVector = Icons.Default.Tune,
+      contentDescription = null,
+      tint = palette.textMuted,
+      modifier = Modifier.size(15.dp)
+    )
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = stringResource(R.string.share_options_title),
+      fontSize = 12.5.sp,
+      fontWeight = FontWeight.Medium,
+      color = palette.textSecondary
+    )
+    Spacer(modifier = Modifier.weight(1f))
+    Text(
+      text = summary,
+      fontSize = 12.5.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.accentContent,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+    Icon(
+      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+      contentDescription = null,
+      tint = palette.textMuted,
+      modifier = Modifier.size(18.dp)
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StudioShareOptionsSheet(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val context = controller.context
+  ModalBottomSheet(
+    onDismissRequest = { controller.showShareOptionsSheet = false },
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = palette.windowBackground
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+      Text(
+        text = stringResource(R.string.share_options_title),
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textPrimary,
+        modifier = Modifier.padding(horizontal = 20.dp)
+      )
+      if (controller.isVideoMode) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = pickLocalizedLabel(context, "Video Quality", "ವೀಡಿಯೊ ಗುಣಮಟ್ಟ", "جودة الفيديو"),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textMuted,
+            modifier = Modifier.padding(horizontal = 20.dp)
+          )
+          SegmentedControlRow(
+            options = AyahVideoExportQuality.entries.map { it.displayName(context) },
+            selectedIndex = AyahVideoExportQuality.entries.indexOf(controller.selectedVideoQuality).coerceAtLeast(0),
+            onSelect = { idx ->
+              controller.selectedVideoQuality =
+                AyahVideoExportQuality.entries.getOrElse(idx) { AyahVideoExportQuality.HIGH_1080P }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp)
+          )
+        }
+      }
+      StudioCaptionModeControls(
+        captionMode = controller.captionMode,
+        onSelectCaptionMode = { controller.captionMode = it },
+        isVideoMode = controller.isVideoMode,
+        captionText = controller.buildShareCaptionText()
+      )
     }
   }
 }
@@ -2038,6 +2148,7 @@ private fun StudioPreviewStage(
 
       if (controller.isVideoMode) {
         StudioAudioPreviewControlsRow(controller)
+        StudioPreviewTimeline(controller)
       }
     }
   }
@@ -2144,36 +2255,96 @@ private fun StudioAudioPreviewControlsRow(controller: ShareStudioController) {
       }
     }
 
-    Spacer(modifier = Modifier.width(8.dp))
+  }
+}
 
-    Surface(
-      color = palette.surface,
-      border = BorderStroke(1.dp, palette.previewPillBorder),
-      shape = RoundedCornerShape(999.dp)
+/**
+ * The video in play order under the preview: each ayah (or the range as one card), the closing
+ * du'a and the App End Card, with the total length once the audio is known. Tap a part to show it.
+ */
+@Composable
+private fun StudioPreviewTimeline(controller: ShareStudioController) {
+  val palette = LocalShareStudioPalette.current
+  val data = controller.activeData
+  val perAyah = controller.syncAyahWithAudio && controller.hasMultiAyahSlides
+  val verseLabels = if (perAyah) {
+    data.ayahSlides.map { "${it.sura}:${it.ayah}" }
+  } else if (controller.targetEndAyah > data.startAyah) {
+    listOf("${data.startSura}:${data.startAyah}–${controller.targetEndAyah}")
+  } else {
+    listOf("${data.startSura}:${data.startAyah}")
+  }
+  val duaMs = controller.milestoneSnapshot.closingDuaConfig.resolvedDurationMs
+  val appMs = if (controller.effectiveAppEndCard) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
+  val activeVerse = if (perAyah) controller.activePreviewSlideIndex else 0
+  val onOutro = controller.previewingClosingDua || controller.previewingAppEndCard
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Row(
+      modifier = Modifier
+        .weight(1f)
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Icon(
-          imageVector = Icons.Default.Videocam,
-          contentDescription = null,
-          tint = palette.accentContent,
-          modifier = Modifier.size(13.dp)
+      verseLabels.forEachIndexed { idx, label ->
+        TimelineSegment(
+          label = label,
+          selected = !onOutro && idx == activeVerse,
+          onClick = { controller.previewVerseSegment(idx) }
         )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-          text = if (controller.syncAyahWithAudio && controller.hasMultiAyahSlides) {
-            "${controller.activePreviewSlideIndex + 1}/${controller.activeData.ayahSlides.size}"
-          } else {
-            "MP4"
-          },
-          color = palette.textSecondary,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.SemiBold
+      }
+      if (duaMs > 0L) {
+        TimelineSegment(
+          label = stringResource(R.string.share_timeline_dua),
+          selected = controller.previewingClosingDua,
+          onClick = { controller.previewClosingDuaSegment() }
+        )
+      }
+      if (appMs > 0L) {
+        TimelineSegment(
+          label = stringResource(R.string.share_timeline_app),
+          selected = controller.previewingAppEndCard,
+          onClick = { controller.previewAppEndCardSegment() }
         )
       }
     }
+    controller.knownRecitationMs?.let { recitationMs ->
+      val totalSec = ((recitationMs + duaMs + appMs) / 1000.0).roundToInt()
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textSecondary
+      )
+    }
+  }
+}
+
+@Composable
+private fun TimelineSegment(label: String, selected: Boolean, onClick: () -> Unit) {
+  val palette = LocalShareStudioPalette.current
+  Surface(
+    shape = RoundedCornerShape(6.dp),
+    color = if (selected) palette.accentSolid else palette.surface,
+    border = if (selected) null else BorderStroke(1.dp, palette.previewPillBorder),
+    modifier = Modifier
+      .clip(RoundedCornerShape(6.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Text(
+      text = label,
+      fontSize = 11.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = if (selected) Color.White else palette.textSecondary,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+    )
   }
 }
 
@@ -2184,20 +2355,7 @@ private fun StudioCustomizationColumn(
 ) {
   val palette = LocalShareStudioPalette.current
   val context = controller.context
-  val tabs = remember(controller.isVideoMode) {
-    if (controller.isVideoMode) {
-      listOf(
-        StudioCustomizationTab.STYLE,
-        StudioCustomizationTab.AUDIO_AND_RANGE,
-        StudioCustomizationTab.ATTRIBUTION
-      )
-    } else {
-      listOf(
-        StudioCustomizationTab.STYLE,
-        StudioCustomizationTab.ATTRIBUTION
-      )
-    }
-  }
+  val tabs = remember(controller.isVideoMode) { StudioCustomizationTab.tabs(controller.isVideoMode) }
   val effectiveTab = if (controller.selectedTab in tabs) {
     controller.selectedTab
   } else {
@@ -2205,7 +2363,7 @@ private fun StudioCustomizationColumn(
   }
 
   Column(modifier = modifier) {
-    // 3-Tab Strip (Video: Style | Audio & Range | Attribution; Image: Style | Attribution)
+    // Tab strip (Video: Style | Text | Audio | Ending; Image: Style | Text | Credit)
     Surface(
       color = palette.surface,
       modifier = Modifier.fillMaxWidth()
@@ -2228,7 +2386,7 @@ private fun StudioCustomizationColumn(
               .clickable { controller.selectTab(tab) }
           ) {
             Text(
-              text = tab.displayName(context),
+              text = tab.displayName(context, controller.isVideoMode),
               fontSize = 12.sp,
               fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
               color = if (selected) Color.White else palette.textPrimary,
@@ -2244,10 +2402,12 @@ private fun StudioCustomizationColumn(
     HorizontalDivider(color = palette.divider)
 
     val styleScrollState = rememberScrollState()
+    val textScrollState = rememberScrollState()
     val audioScrollState = rememberScrollState()
     val attributionScrollState = rememberScrollState()
     val activeScrollState = when (effectiveTab) {
       StudioCustomizationTab.STYLE -> styleScrollState
+      StudioCustomizationTab.TEXT -> textScrollState
       StudioCustomizationTab.AUDIO_AND_RANGE -> audioScrollState
       StudioCustomizationTab.ATTRIBUTION -> attributionScrollState
     }
@@ -2260,20 +2420,6 @@ private fun StudioCustomizationColumn(
       controller.showReciterSheet
     ) {
       controller.refreshReciterOptions()
-    }
-
-    val closingDuaMode = controller.milestoneSnapshot.closingDuaConfig.mode
-    var prevDuaMode by remember { mutableStateOf(closingDuaMode) }
-    LaunchedEffect(effectiveTab, closingDuaMode) {
-      if (effectiveTab == StudioCustomizationTab.ATTRIBUTION &&
-        prevDuaMode == ClosingDuaMode.OFF &&
-        closingDuaMode != ClosingDuaMode.OFF
-      ) {
-        val targetScroll = (attributionScrollState.value + 280)
-          .coerceAtMost(attributionScrollState.maxValue)
-        attributionScrollState.animateScrollTo(targetScroll)
-      }
-      prevDuaMode = closingDuaMode
     }
 
     Column(
@@ -2334,7 +2480,9 @@ private fun StudioCustomizationColumn(
             onSelectCloudPhotoItem = { controller.selectCloudPhotoItem(it) },
             onSelectCloudVideoItem = { controller.selectCloudVideoItem(it) }
           )
+        }
 
+        StudioCustomizationTab.TEXT -> {
           StudioTextCard(
             colorTarget = controller.colorTarget,
             onSelectColorTarget = { controller.colorTarget = it },
@@ -2370,17 +2518,13 @@ private fun StudioCustomizationColumn(
           StudioVideoOptionsSection(controller)
         }
 
+        // Video "Ending", in playback order: closing du'a, then the App End Card with the badge.
+        // Accompanying Text lives in the share options sheet above the buttons.
         StudioCustomizationTab.ATTRIBUTION -> {
-          StudioWatermarkMilestonesCard(controller)
           if (controller.isVideoMode) {
             StudioClosingDuaSection(controller)
           }
-          StudioCaptionModeControls(
-            captionMode = controller.captionMode,
-            onSelectCaptionMode = { controller.captionMode = it },
-            isVideoMode = controller.isVideoMode,
-            captionText = controller.buildShareCaptionText()
-          )
+          StudioWatermarkMilestonesCard(controller)
         }
       }
 
@@ -2544,6 +2688,18 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
         )
       }
 
+      if (controller.isVideoMode) {
+        HorizontalDivider(color = palette.subtleBorder)
+        StudioAppEndCardSection(controller)
+        HorizontalDivider(color = palette.subtleBorder)
+        Text(
+          text = stringResource(R.string.share_watermark_badge_label),
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = palette.textPrimary
+        )
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2595,6 +2751,15 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
         }
       }
 
+      // Before its milestone, Minimal Credit on videos comes from the end card: say so.
+      if (controller.minimalCreditViaEndCard && !snapshot.isMinimalUnlocked) {
+        Text(
+          text = stringResource(R.string.share_watermark_minimal_via_end_card),
+          fontSize = 11.5.sp,
+          color = palette.textMuted
+        )
+      }
+
       if (controller.effectiveWatermarkMode == AyahCardWatermarkMode.NONE) {
         Text(
           text = stringResource(R.string.share_watermark_clean_nudge),
@@ -2634,11 +2799,6 @@ private fun StudioWatermarkMilestonesCard(controller: ShareStudioController) {
             }
           )
         }
-      }
-
-      if (controller.isVideoMode) {
-        HorizontalDivider(color = palette.subtleBorder)
-        StudioAppEndCardSection(controller)
       }
     }
   }
@@ -2692,72 +2852,48 @@ private fun StudioAppEndCardSection(controller: ShareStudioController) {
         }
       }
 
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(8.dp))
-          .clickable { controller.setAppEndCard(!included) },
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        if (!unlocked) {
+      if (unlocked) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { controller.setAppEndCard(!included) },
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = stringResource(R.string.share_end_card_show),
+            fontSize = 13.sp,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f)
+          )
+          Switch(
+            checked = included,
+            onCheckedChange = { controller.setAppEndCard(it) },
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = Color.White,
+              checkedTrackColor = palette.primaryCta,
+              uncheckedThumbColor = if (palette.isDark) palette.textMuted else Color.White,
+              uncheckedTrackColor = palette.surfaceElevated,
+              uncheckedBorderColor = palette.border
+            )
+          )
+        }
+      } else {
+        // Not a switch that refuses: a plain status until the first milestone.
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Default.Lock,
             contentDescription = null,
             tint = palette.textMuted,
             modifier = Modifier.size(13.dp)
           )
-          Spacer(modifier = Modifier.width(5.dp))
-        }
-        Text(
-          text = stringResource(R.string.share_end_card_show),
-          fontSize = 13.sp,
-          color = palette.textPrimary,
-          modifier = Modifier.weight(1f)
-        )
-        Switch(
-          checked = included,
-          onCheckedChange = { controller.setAppEndCard(it) },
-          colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = palette.primaryCta,
-            uncheckedThumbColor = if (palette.isDark) palette.textMuted else Color.White,
-            uncheckedTrackColor = palette.surfaceElevated,
-            uncheckedBorderColor = palette.border
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = stringResource(R.string.share_end_card_included_locked, unlockLabel),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textSecondary
           )
-        )
-      }
-
-      if (!unlocked) {
-        Text(
-          text = stringResource(R.string.share_end_card_locked_hint, unlockLabel),
-          fontSize = 11.5.sp,
-          color = palette.textMuted
-        )
-      }
-
-      if (included) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-          Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = if (controller.previewingAppEndCard) {
-              palette.accentSolid
-            } else {
-              palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
-            },
-            modifier = Modifier
-              .clip(RoundedCornerShape(999.dp))
-              .clickable { controller.toggleAppEndCardPreview() }
-          ) {
-            Text(
-              text = stringResource(
-                if (controller.previewingAppEndCard) R.string.share_dua_back_to_verse else R.string.share_end_card_preview
-              ),
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = if (controller.previewingAppEndCard) Color.White else palette.accentContent,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-          }
         }
       }
     }
@@ -2944,35 +3080,6 @@ private fun StudioClosingDuaSection(controller: ShareStudioController) {
                 modifier = Modifier.fillMaxWidth()
               )
             }
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = if (controller.previewingClosingDua) {
-                palette.accentSolid
-              } else {
-                palette.accentContent.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
-              },
-              modifier = Modifier
-                .padding(top = 4.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .clickable {
-                  controller.previewingClosingDua = !controller.previewingClosingDua
-                  if (controller.previewingClosingDua) controller.previewingAppEndCard = false
-                }
-            ) {
-              Text(
-                text = stringResource(
-                  if (controller.previewingClosingDua) {
-                    R.string.share_dua_back_to_verse
-                  } else {
-                    R.string.share_dua_preview_frame
-                  }
-                ),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (controller.previewingClosingDua) Color.White else palette.accentContent,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-              )
-            }
           }
         }
       }
@@ -3081,25 +3188,6 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
     }
   }
 
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Text(
-      text = pickLocalizedLabel(context, "Video Quality", "ವೀಡಿಯೊ ಗುಣಮಟ್ಟ", "جودة الفيديو"),
-      fontSize = 13.sp,
-      fontWeight = FontWeight.SemiBold,
-      color = palette.textSecondary,
-      modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    )
-    SegmentedControlRow(
-      options = AyahVideoExportQuality.entries.map { it.displayName(context) },
-      selectedIndex = AyahVideoExportQuality.entries.indexOf(controller.selectedVideoQuality).coerceAtLeast(0),
-      onSelect = { idx ->
-        controller.selectedVideoQuality =
-          AyahVideoExportQuality.entries.getOrElse(idx) { AyahVideoExportQuality.HIGH_1080P }
-      },
-      modifier = Modifier.padding(horizontal = 16.dp)
-    )
-  }
-
   if (controller.hasMultiAyahSlides) {
     Surface(
       shape = RoundedCornerShape(12.dp),
@@ -3164,6 +3252,10 @@ private fun StudioVideoOptionsSection(controller: ShareStudioController) {
 
 @Composable
 internal fun StudioModalOverlays(controller: ShareStudioController) {
+  if (controller.showShareOptionsSheet) {
+    StudioShareOptionsSheet(controller)
+  }
+
   if (controller.showCloudSheet) {
     StudioCloudBackgroundsSheet(
       isVideoMode = controller.isVideoMode,

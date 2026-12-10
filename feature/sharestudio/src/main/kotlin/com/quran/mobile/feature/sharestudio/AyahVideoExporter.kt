@@ -2652,7 +2652,7 @@ class AyahVideoExporter(private val context: Context) {
     internal const val DEFAULT_SLIDE_CROSSFADE_MS = 280L
     internal const val OUTRO_CROSSFADE_MS = 520L
     /** How long the app end card is held at the end of a video (iOS appEndCardDurationSec). */
-    const val APP_END_CARD_DURATION_MS = 3_500L
+    const val APP_END_CARD_DURATION_MS = 3_000L
 
     /**
      * Subdivides a continuous ayah video window `[cueStartMs, cueEndMs]` into consecutive

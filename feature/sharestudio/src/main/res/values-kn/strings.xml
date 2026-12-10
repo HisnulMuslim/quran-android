@@ -177,6 +177,13 @@
   <string name="share_end_card_subtitle">ವೀಕ್ಷಕರಿಗೆ ಇಂತಹ ವೀಡಿಯೊಗಳನ್ನು ಉಚಿತವಾಗಿ ರಚಿಸಬಹುದು ಎಂದು ತಿಳಿಸುತ್ತದೆ — QR ಕೋಡ್ ಮತ್ತು ಲಿಂಕ್‌ನೊಂದಿಗೆ.</string>
   <string name="share_end_card_show">ವೀಡಿಯೊದ ಕೊನೆಯಲ್ಲಿ ತೋರಿಸಿ</string>
   <string name="share_end_card_locked_hint">ಒಟ್ಟು %1$s ಓದಿದ ಅಥವಾ ಕೇಳಿದ ನಂತರ ತೆಗೆದುಹಾಕಬಹುದು.</string>
+  <string name="share_end_card_included_locked">ಸೇರಿಸಲಾಗಿದೆ · %1$s ನಂತರ ತೆಗೆಯಬಹುದು</string>
+  <string name="share_end_card_unlocked_celebration">ಮಾಶಾಅಲ್ಲಾಹ್! ಈಗ ನೀವು ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆದುಹಾಕಬಹುದು.</string>
+  <string name="share_watermark_minimal_via_end_card">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಲಿಂಕ್ ಇರುವುದರಿಂದ ಸರಳ ಕ್ರೆಡಿಟ್ ಲಭ್ಯವಿದೆ.</string>
+  <string name="share_watermark_badge_label">ಆಯತ್‌ಗಳ ಮೇಲಿನ ಬ್ಯಾಡ್ಜ್</string>
+  <string name="share_timeline_dua">ದುಆ</string>
+  <string name="share_timeline_app">ಆ್ಯಪ್</string>
+  <string name="share_options_title">ಹಂಚಿಕೆ ಆಯ್ಕೆಗಳು</string>
   <string name="share_end_card_locked_message">ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆದುಹಾಕಲು ಒಟ್ಟು %1$s ಓದಿ ಅಥವಾ ಕೇಳಿ.</string>
   <string name="share_end_card_preview">ಆ್ಯಪ್ ಕಾರ್ಡ್ ಪೂರ್ವವೀಕ್ಷಣೆ</string>
   <string name="share_watermark_progress_end_card">%1$s / %2$s — ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆಯಲು</string>

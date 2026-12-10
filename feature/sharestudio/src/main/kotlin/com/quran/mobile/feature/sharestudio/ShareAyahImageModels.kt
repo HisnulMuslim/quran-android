@@ -434,10 +434,24 @@ enum class StudioCustomizationTab(
   val labelAr: String
 ) {
   STYLE("style", "Style", "ಶೈಲಿ", "التصميم"),
-  AUDIO_AND_RANGE("audio_range", "Audio & Range", "ಆಡಿಯೋ ಮತ್ತು ಶ್ರೇಣಿ", "الصوت والنطاق"),
-  ATTRIBUTION("attribution", "Attribution", "ಕ್ರೆಡಿಟ್ ಮತ್ತು ದುಆ", "النسب والدعاء");
+  TEXT("text", "Text", "ಪಠ್ಯ", "النص"),
+  AUDIO_AND_RANGE("audio_range", "Audio", "ಆಡಿಯೋ", "الصوت"),
 
-  fun displayName(context: Context): String = pickLocalizedLabel(context, labelEn, labelKn, labelAr)
+  /** Video: "Ending" (closing du'a, App End Card, badge). Image: "Credit" (badge only). */
+  ATTRIBUTION("attribution", "Ending", "ಅಂತ್ಯ", "الختام");
+
+  fun displayName(context: Context, isVideoMode: Boolean = true): String =
+    if (this == ATTRIBUTION && !isVideoMode) {
+      pickLocalizedLabel(context, "Credit", "ಕ್ರೆಡಿಟ್", "النسب")
+    } else {
+      pickLocalizedLabel(context, labelEn, labelKn, labelAr)
+    }
+
+  companion object {
+    /** Video: Style | Text | Audio | Ending. Image: Style | Text | Credit. */
+    fun tabs(isVideoMode: Boolean): List<StudioCustomizationTab> =
+      if (isVideoMode) listOf(STYLE, TEXT, AUDIO_AND_RANGE, ATTRIBUTION) else listOf(STYLE, TEXT, ATTRIBUTION)
+  }
 }
 
 enum class AyahCardWatermarkMode(

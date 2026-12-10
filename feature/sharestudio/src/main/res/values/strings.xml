@@ -177,6 +177,13 @@
   <string name="share_end_card_subtitle">Tells viewers they can make videos like this for free — with the QR code and link.</string>
   <string name="share_end_card_show">Show at the end of the video</string>
   <string name="share_end_card_locked_hint">You can remove it after %1$s of reading or listening in total.</string>
+  <string name="share_end_card_included_locked">Included · removable after %1$s</string>
+  <string name="share_end_card_unlocked_celebration">MashaAllah! You can now remove the App End Card.</string>
+  <string name="share_watermark_minimal_via_end_card">Minimal Credit is included because the App End Card carries the link.</string>
+  <string name="share_watermark_badge_label">Badge on verses</string>
+  <string name="share_timeline_dua">Du\'a</string>
+  <string name="share_timeline_app">App</string>
+  <string name="share_options_title">Share options</string>
   <string name="share_end_card_locked_message">Read or listen for %1$s total to remove the end card.</string>
   <string name="share_end_card_preview">Preview App Card</string>
   <string name="share_watermark_progress_end_card">%1$s / %2$s to remove the end card</string>

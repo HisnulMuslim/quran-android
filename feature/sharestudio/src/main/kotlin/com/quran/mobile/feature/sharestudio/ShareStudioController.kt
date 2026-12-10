@@ -150,10 +150,12 @@ internal class ShareStudioController(
   var previewingClosingDua by mutableStateOf(false)
 
   /**
-   * Videos end on the app end card (QR code + URL). Each session starts with it on; switching it
-   * off unlocks with the first reading milestone, like Minimal Credit.
+   * Videos end on the app end card (QR code + URL), on by default. Switching it off unlocks with the
+   * first reading milestone; after that the choice is remembered across sessions.
    */
-  var includeAppEndCard by mutableStateOf(true)
+  var includeAppEndCard by mutableStateOf(
+    !context.getSharedPreferences(STUDIO_PREFS, Context.MODE_PRIVATE).getBoolean(PREF_APP_END_CARD_OFF, false)
+  )
     private set
   var previewingAppEndCard by mutableStateOf(false)
 
@@ -203,12 +205,38 @@ internal class ShareStudioController(
       return
     }
     includeAppEndCard = include
+    context.getSharedPreferences(STUDIO_PREFS, Context.MODE_PRIVATE).edit()
+      .putBoolean(PREF_APP_END_CARD_OFF, !include)
+      .apply()
     if (!include) previewingAppEndCard = false
   }
 
-  fun toggleAppEndCardPreview() {
-    previewingAppEndCard = !previewingAppEndCard
-    if (previewingAppEndCard) previewingClosingDua = false
+  /** Share options sheet (video quality, accompanying text), opened from the row above the buttons. */
+  var showShareOptionsSheet by mutableStateOf(false)
+
+  /** Recitation length of the last resolved preview audio, for the timeline's total; null until known. */
+  var knownRecitationMs by mutableStateOf<Long?>(null)
+    private set
+
+  /** Timeline: show a verse slide (index into the ayah slides, or 0 for a single card). */
+  fun previewVerseSegment(slideIndex: Int) {
+    previewingClosingDua = false
+    previewingAppEndCard = false
+    if (!isPlayingAudioPreview && syncAyahWithAudio && hasMultiAyahSlides) {
+      activePreviewSlideIndex = slideIndex.coerceIn(0, activeData.ayahSlides.lastIndex)
+    }
+  }
+
+  /** Timeline: show the closing du'a frame. */
+  fun previewClosingDuaSegment() {
+    previewingAppEndCard = false
+    previewingClosingDua = true
+  }
+
+  /** Timeline: show the App End Card frame. */
+  fun previewAppEndCardSegment() {
+    previewingClosingDua = false
+    previewingAppEndCard = true
   }
 
   val hasMultiAyahSlides: Boolean
@@ -732,6 +760,7 @@ internal class ShareStudioController(
     stopAudioPreview()
     selectedQariId = qId
     previewQariName = qName
+    knownRecitationMs = null
     scope.launch {
       val eligibility = withContext(Dispatchers.IO) {
         AyahVideoExporter(context).checkPreviewAudioEligibility(
@@ -1031,6 +1060,7 @@ internal class ShareStudioController(
         isAudioCachedForSelectedQari = true
         previewQariName = segment.qariName
         activePreviewCues = segment.ayahCues
+        knownRecitationMs = segment.ayahCues.lastOrNull()?.relativeEndMs?.takeIf { it in 1 until Long.MAX_VALUE }
         previewSlidePlans = withContext(Dispatchers.IO) {
           AyahVideoExporter(context).buildExportSlidePlans(
             resolvedCues = segment.ayahCues,
@@ -1059,6 +1089,9 @@ internal class ShareStudioController(
           }
         }
         if (previewSessionToken == sessionToken) {
+          playPreviewOutros(sessionToken)
+        }
+        if (previewSessionToken == sessionToken) {
           stopAudioPreview()
         }
       } catch (_: CancellationException) {
@@ -1075,6 +1108,27 @@ internal class ShareStudioController(
           )
         }
       }
+    }
+  }
+
+  /** After the recitation, show the closing du'a and the App End Card for their export durations, as the video ends. */
+  private suspend fun playPreviewOutros(sessionToken: Int) {
+    if (!isVideoMode) return
+    val duaMs = milestoneSnapshot.closingDuaConfig.resolvedDurationMs
+    try {
+      if (duaMs > 0L && previewSessionToken == sessionToken) {
+        previewingAppEndCard = false
+        previewingClosingDua = true
+        delay(duaMs)
+      }
+      if (effectiveAppEndCard && previewSessionToken == sessionToken) {
+        previewingClosingDua = false
+        previewingAppEndCard = true
+        delay(AyahVideoExporter.APP_END_CARD_DURATION_MS)
+      }
+    } finally {
+      previewingClosingDua = false
+      previewingAppEndCard = false
     }
   }
 
@@ -1135,6 +1189,7 @@ internal class ShareStudioController(
         )
         if (reloaded != null) {
           activeData = reloaded
+          knownRecitationMs = null
           surahAyahCount = hostDeps.getSurahAyahCount(reloaded.startSura)
           activePreviewSlideIndex = 0
           if (!userToggledSync) {
@@ -1156,11 +1211,10 @@ internal class ShareStudioController(
   }
 
   fun selectTab(tab: StudioCustomizationTab) {
+    if (selectedTab == tab) return
     selectedTab = tab
-    if (tab != StudioCustomizationTab.ATTRIBUTION) {
-      previewingClosingDua = false
-      previewingAppEndCard = false
-    }
+    previewingClosingDua = false
+    previewingAppEndCard = false
   }
 
   fun selectWatermarkMode(mode: AyahCardWatermarkMode) {
@@ -1548,3 +1602,8 @@ internal class ShareStudioController(
     storagePermissionLauncher = null
   }
 }
+
+private const val STUDIO_PREFS = "share_studio_prefs"
+
+/** True once the user, past the first milestone, switched the App End Card off; on stays the default. */
+private const val PREF_APP_END_CARD_OFF = "app_end_card_off"
