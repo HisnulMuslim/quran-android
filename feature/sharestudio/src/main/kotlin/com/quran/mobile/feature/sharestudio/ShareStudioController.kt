@@ -215,6 +215,15 @@ internal class ShareStudioController(
   /** Share options sheet (video quality, accompanying text), opened from the row above the buttons. */
   var showShareOptionsSheet by mutableStateOf(false)
 
+  /** Ayah timings of the last resolved preview audio; kept across pause so the seekbar can map times. */
+  var timelineCues by mutableStateOf<List<AyahVideoExporter.AyahAudioCue>>(emptyList())
+    private set
+  private var timelinePlans: List<AyahVideoExporter.ExportSlidePlan> = emptyList()
+  private var cachedSegment: Pair<String, AyahVideoExporter.AudioSegment>? = null
+
+  private val segmentKey: String
+    get() = "$selectedQariId|${activeData.startSura}|${activeData.startAyah}|$targetEndAyah|${ayahListPairs.hashCode()}"
+
   /** Playback position across recitation and outros (ms from the start), for the mini-player's bar. */
   var previewPositionMs by mutableLongStateOf(0L)
     private set
@@ -223,19 +232,108 @@ internal class ShareStudioController(
   var knownRecitationMs by mutableStateOf<Long?>(null)
     private set
 
-  /** Timeline: show a verse slide (index into the ayah slides, or 0 for a single card). */
-  fun previewVerseSegment(slideIndex: Int) {
+  /** Recitation length for the seekbar: the resolved audio's, or an estimate until it is known. */
+  val timelineRecitationMs: Long
+    get() = knownRecitationMs ?: ((targetEndAyah - activeData.startAyah + 1).coerceAtLeast(1) * 8_000L)
+
+  val timelineDuaMs: Long
+    get() = if (isVideoMode) milestoneSnapshot.closingDuaConfig.resolvedDurationMs else 0L
+
+  val timelineAppMs: Long
+    get() = if (isVideoMode && effectiveAppEndCard) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
+
+  /** The exported video's length: recitation, then the closing du'a and the App End Card. */
+  val timelineTotalMs: Long
+    get() = timelineRecitationMs + timelineDuaMs + timelineAppMs
+
+  /** Where ayah card [slideIndex] starts on the timeline (audio cues, or evenly until they are known). */
+  fun ayahStartMs(slideIndex: Int): Long {
+    val slide = activeData.ayahSlides.getOrNull(slideIndex)
+    val cue = slide?.let { sl -> timelineCues.firstOrNull { it.sura == sl.sura && it.ayah == sl.ayah } }
+    if (cue != null) return cue.relativeStartMs.coerceAtLeast(0L)
+    val count = activeData.ayahSlides.size.coerceAtLeast(1)
+    return timelineRecitationMs * slideIndex / count
+  }
+
+  /** Shows the frame the video has at [ms]: an ayah card (or part of one), the du'a or the app card. */
+  private fun showFrameAt(ms: Long) {
+    val rec = timelineRecitationMs
+    val dua = timelineDuaMs
+    if (ms >= rec && (dua > 0L || timelineAppMs > 0L)) {
+      activePreviewPartCard = null
+      activePreviewHighlightRanges = emptyList()
+      if (dua > 0L && ms < rec + dua) {
+        previewingAppEndCard = false
+        previewingClosingDua = true
+      } else {
+        previewingClosingDua = false
+        previewingAppEndCard = true
+      }
+      return
+    }
     previewingClosingDua = false
     previewingAppEndCard = false
-    if (!isPlayingAudioPreview && syncAyahWithAudio && hasMultiAyahSlides) {
-      activePreviewSlideIndex = slideIndex.coerceIn(0, activeData.ayahSlides.lastIndex)
+    if (hasMultiAyahSlides && syncAyahWithAudio) {
+      var idx = 0
+      for (n in activeData.ayahSlides.indices) if (ayahStartMs(n) <= ms) idx = n
+      activePreviewSlideIndex = idx
+    }
+    activePreviewPartCard = if (splitLongAyahs) {
+      findExportPlanAt(timelinePlans, ms)?.takeIf { it.partCount > 1 }?.slideCardData
+    } else {
+      null
     }
   }
 
-  /** Timeline: show the closing du'a frame. */
+  /** Seekbar / steps: jump to [ms]. Playing keeps playing from there; paused shows that frame. */
+  fun seekPreview(ms: Long) {
+    val target = ms.coerceIn(0L, timelineTotalMs)
+    if (isPlayingAudioPreview || isLoadingAudioPreview) {
+      startAudioPreview(isAutoPlay = false, fromMs = target)
+    } else {
+      previewPositionMs = target
+      showFrameAt(target)
+    }
+  }
+
+  /** Dragging the seekbar pauses; frames follow the thumb. Returns whether it was playing. */
+  fun beginScrub(): Boolean {
+    val wasPlaying = isPlayingAudioPreview || isLoadingAudioPreview
+    if (wasPlaying) pauseAudioPreview()
+    return wasPlaying
+  }
+
+  fun scrubTo(ms: Long) {
+    val target = ms.coerceIn(0L, timelineTotalMs)
+    previewPositionMs = target
+    showFrameAt(target)
+  }
+
+  fun endScrub(resume: Boolean) {
+    if (resume) startAudioPreview(isAutoPlay = false, fromMs = previewPositionMs)
+  }
+
+  /** Pause: stop the audio but keep the position and the frame on screen. */
+  fun pauseAudioPreview() {
+    val position = previewPositionMs
+    stopAudioPreview()
+    previewPositionMs = position
+    showFrameAt(position)
+  }
+
+  /** Show ayah card [slideIndex] (or the single card) from its start. */
+  fun previewVerseSegment(slideIndex: Int) {
+    seekPreview(if (previewVerseStepCount > 1) ayahStartMs(slideIndex) else 0L)
+  }
+
+  /** Show the closing du'a from its start. */
   fun previewClosingDuaSegment() {
-    previewingAppEndCard = false
-    previewingClosingDua = true
+    seekPreview(timelineRecitationMs)
+  }
+
+  /** Show the App End Card from its start. */
+  fun previewAppEndCardSegment() {
+    seekPreview(timelineRecitationMs + timelineDuaMs)
   }
 
   /** Ayah cards the preview can step through (1 when the range is one card). */
@@ -244,9 +342,7 @@ internal class ShareStudioController(
 
   /** Preview steps in play order: each ayah card, then the closing du'a and the App End Card. */
   val previewStepCount: Int
-    get() = previewVerseStepCount +
-      (if (isVideoMode && milestoneSnapshot.closingDuaConfig.resolvedDurationMs > 0L) 1 else 0) +
-      (if (isVideoMode && effectiveAppEndCard) 1 else 0)
+    get() = previewVerseStepCount + (if (timelineDuaMs > 0L) 1 else 0) + (if (timelineAppMs > 0L) 1 else 0)
 
   val previewStepIndex: Int
     get() = when {
@@ -256,27 +352,15 @@ internal class ShareStudioController(
       else -> 0
     }
 
-  /** Swipe / arrows on the preview: next or previous step. Stops playback, then shows that step. */
+  /** Swipe / arrows on the preview: next or previous step, from its start (playing keeps playing). */
   fun stepPreview(delta: Int) {
     val target = (previewStepIndex + delta).coerceIn(0, previewStepCount - 1)
     if (target == previewStepIndex) return
-    if (isPlayingAudioPreview || isLoadingAudioPreview) stopAudioPreview()
-    val hasDua = isVideoMode && milestoneSnapshot.closingDuaConfig.resolvedDurationMs > 0L
     when {
-      target < previewVerseStepCount -> {
-        previewingClosingDua = false
-        previewingAppEndCard = false
-        activePreviewSlideIndex = target
-      }
-      target == previewVerseStepCount && hasDua -> previewClosingDuaSegment()
+      target < previewVerseStepCount -> previewVerseSegment(target)
+      target == previewVerseStepCount && timelineDuaMs > 0L -> previewClosingDuaSegment()
       else -> previewAppEndCardSegment()
     }
-  }
-
-  /** Timeline: show the App End Card frame. */
-  fun previewAppEndCardSegment() {
-    previewingClosingDua = false
-    previewingAppEndCard = true
   }
 
   val hasMultiAyahSlides: Boolean
@@ -801,6 +885,8 @@ internal class ShareStudioController(
     selectedQariId = qId
     previewQariName = qName
     knownRecitationMs = null
+    timelineCues = emptyList()
+    timelinePlans = emptyList()
     scope.launch {
       val eligibility = withContext(Dispatchers.IO) {
         AyahVideoExporter(context).checkPreviewAudioEligibility(
@@ -952,7 +1038,8 @@ internal class ShareStudioController(
     part: AyahVideoExporter.AudioTrackPart,
     cues: List<AyahVideoExporter.AyahAudioCue>,
     partCumulativeOffsetMs: Long,
-    sessionToken: Int
+    sessionToken: Int,
+    seekIntoPartMs: Long = 0L
   ) {
     if (previewSessionToken != sessionToken) return
     val extractorsFactory = withContext(Dispatchers.IO) {
@@ -986,7 +1073,7 @@ internal class ShareStudioController(
       }
 
       var completed = false
-      val startSeek = part.startMs.coerceAtLeast(0L)
+      val startSeek = (part.startMs + seekIntoPartMs).coerceAtLeast(0L)
       val mediaSource = ProgressiveMediaSource.Factory(
         DefaultDataSource.Factory(context.applicationContext),
         extractorsFactory
@@ -1062,9 +1149,12 @@ internal class ShareStudioController(
     }
   }
 
-  fun startAudioPreview(isAutoPlay: Boolean = false) {
+  fun startAudioPreview(isAutoPlay: Boolean = false, fromMs: Long = 0L) {
     if (activeData.startSura <= 0 || activeData.startAyah <= 0 || isExporting) return
+    // A position picked against the estimated length is rescaled once the real one is known.
+    val estimatedTotal = if (knownRecitationMs == null) timelineTotalMs else null
     stopAudioPreview()
+    previewPositionMs = fromMs
     val sessionToken = previewSessionToken
     isLoadingAudioPreview = true
     previewAudioPercent = null
@@ -1072,7 +1162,8 @@ internal class ShareStudioController(
     activePreviewSlideIndex = 0
     previewJob = scope.launch {
       try {
-        val segment = try {
+        val key = segmentKey
+        val segment = cachedSegment?.takeIf { it.first == key }?.second ?: try {
           withContext(Dispatchers.IO) {
             AyahVideoExporter(context).resolveAudioForAyah(
               sura = activeData.startSura,
@@ -1100,10 +1191,13 @@ internal class ShareStudioController(
           }
         }
 
+        isLoadingAudioPreview = false
         if (previewSessionToken != sessionToken) return@launch
+        cachedSegment = key to segment
         isAudioCachedForSelectedQari = true
         previewQariName = segment.qariName
         activePreviewCues = segment.ayahCues
+        timelineCues = segment.ayahCues
         knownRecitationMs = segment.ayahCues.lastOrNull()?.relativeEndMs?.takeIf { it in 1 until Long.MAX_VALUE }
         previewSlidePlans = withContext(Dispatchers.IO) {
           AyahVideoExporter(context).buildExportSlidePlans(
@@ -1117,23 +1211,43 @@ internal class ShareStudioController(
             partCountFor = ::partCountFor
           )
         }
+        timelinePlans = previewSlidePlans
+        val startMs = if (estimatedTotal != null && estimatedTotal > 0L) {
+          fromMs * timelineTotalMs / estimatedTotal
+        } else {
+          fromMs
+        }.coerceIn(0L, timelineTotalMs)
+        previewPositionMs = startMs
+        showFrameAt(startMs)
         isPlayingAudioPreview = true
         val parts = segment.parts.ifEmpty {
           listOf(AyahVideoExporter.AudioTrackPart(segment.file, segment.startMs, segment.endMs))
         }
-        var partCumulativeOffsetMs = 0L
+        // Where each part starts on the timeline: after the last ayah of the part before it.
+        val partOffsets = LongArray(parts.size)
+        var offset = 0L
         for (partIdx in parts.indices) {
-          if (previewSessionToken != sessionToken) break
-          val part = parts[partIdx]
-          playPartWithCueTracking(partIdx, part, segment.ayahCues, partCumulativeOffsetMs, sessionToken)
-          val cuesInPart = segment.ayahCues.filter { it.partIndex == partIdx }
-          val lastEnd = cuesInPart.lastOrNull()?.relativeEndMs
-          if (lastEnd != null && lastEnd != Long.MAX_VALUE) {
-            partCumulativeOffsetMs = lastEnd
+          partOffsets[partIdx] = offset
+          val lastEnd = segment.ayahCues.lastOrNull { it.partIndex == partIdx }?.relativeEndMs
+          if (lastEnd != null && lastEnd != Long.MAX_VALUE) offset = lastEnd
+        }
+        if (startMs < timelineRecitationMs) {
+          val firstPart = partOffsets.indices.lastOrNull { partOffsets[it] <= startMs } ?: 0
+          for (partIdx in firstPart until parts.size) {
+            if (previewSessionToken != sessionToken) break
+            val seekInto = if (partIdx == firstPart) startMs - partOffsets[partIdx] else 0L
+            playPartWithCueTracking(
+              partIdx,
+              parts[partIdx],
+              segment.ayahCues,
+              partOffsets[partIdx],
+              sessionToken,
+              seekIntoPartMs = seekInto.coerceAtLeast(0L)
+            )
           }
         }
         if (previewSessionToken == sessionToken) {
-          playPreviewOutros(sessionToken)
+          playPreviewOutros(sessionToken, fromMs = maxOf(startMs, timelineRecitationMs))
         }
         if (previewSessionToken == sessionToken) {
           stopAudioPreview()
@@ -1156,10 +1270,11 @@ internal class ShareStudioController(
   }
 
   /** After the recitation, show the closing du'a and the App End Card for their export durations, as the video ends. */
-  private suspend fun playPreviewOutros(sessionToken: Int) {
+  private suspend fun playPreviewOutros(sessionToken: Int, fromMs: Long) {
     if (!isVideoMode) return
-    val duaMs = milestoneSnapshot.closingDuaConfig.resolvedDurationMs
-    var position = knownRecitationMs ?: previewPositionMs
+    val duaMs = timelineDuaMs
+    val rec = timelineRecitationMs
+    var position = fromMs
     // Holds a frame for [ms], moving the mini-player's bar along with it.
     suspend fun hold(ms: Long) {
       val end = position + ms
@@ -1170,15 +1285,15 @@ internal class ShareStudioController(
       }
     }
     try {
-      if (duaMs > 0L && previewSessionToken == sessionToken) {
+      if (duaMs > 0L && position < rec + duaMs && previewSessionToken == sessionToken) {
         previewingAppEndCard = false
         previewingClosingDua = true
-        hold(duaMs)
+        hold(rec + duaMs - position)
       }
       if (effectiveAppEndCard && previewSessionToken == sessionToken) {
         previewingClosingDua = false
         previewingAppEndCard = true
-        hold(AyahVideoExporter.APP_END_CARD_DURATION_MS)
+        hold(rec + duaMs + AyahVideoExporter.APP_END_CARD_DURATION_MS - position)
       }
     } finally {
       // A stop clears these itself; don't undo a frame chosen right after it.
@@ -1201,11 +1316,13 @@ internal class ShareStudioController(
       return
     }
     if (isPlayingAudioPreview || isLoadingAudioPreview) {
-      stopAudioPreview()
+      pauseAudioPreview()
       return
     }
     unmutePreviewExplicitly()
-    startAudioPreview(isAutoPlay = false)
+    // Resume where it was paused; from the start once it has reached the end.
+    val from = previewPositionMs.takeIf { it < timelineTotalMs - 250L } ?: 0L
+    startAudioPreview(isAutoPlay = false, fromMs = from)
   }
 
   fun togglePreviewMute() {
@@ -1214,7 +1331,7 @@ internal class ShareStudioController(
     userUnmutedInSession = !nextMuted
     SharePreviewPlaybackPolicy.setSharePreviewMuted(context, nextMuted)
     if (!nextMuted && !isPlayingAudioPreview && !isLoadingAudioPreview && isVideoMode && !isExporting) {
-      startAudioPreview(isAutoPlay = false)
+      startAudioPreview(isAutoPlay = false, fromMs = previewPositionMs.takeIf { it < timelineTotalMs - 250L } ?: 0L)
     }
   }
 
@@ -1247,6 +1364,8 @@ internal class ShareStudioController(
         if (reloaded != null) {
           activeData = reloaded
           knownRecitationMs = null
+          timelineCues = emptyList()
+          timelinePlans = emptyList()
           surahAyahCount = hostDeps.getSurahAyahCount(reloaded.startSura)
           activePreviewSlideIndex = 0
           if (!userToggledSync) {

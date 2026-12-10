@@ -28,6 +28,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
@@ -2271,9 +2277,9 @@ private fun PreviewStepPill(controller: ShareStudioController, modifier: Modifie
 }
 
 /**
- * Mini-player under the preview: play/stop, one bar for the video in play order (recitation, then
- * the closing du'a and the App End Card as short coloured sections) that fills as it plays, the
- * length, and mute. Tap the du'a or app section to show that frame; tap the recitation to go back.
+ * Mini-player under the preview, like a video player's: play/pause, a seekbar laid out exactly as
+ * the exported video plays (each ayah, then the closing du'a and the App End Card), position /
+ * length, and mute. Tap or drag the bar to seek; the preview shows the frame at that moment.
  */
 @Composable
 private fun StudioMiniPlayerRow(controller: ShareStudioController) {
@@ -2282,16 +2288,6 @@ private fun StudioMiniPlayerRow(controller: ShareStudioController) {
   val isPlaying = controller.isPlayingAudioPreview
   val isLoading = controller.isLoadingAudioPreview
   val isMuted = controller.isPreviewMuted
-  val data = controller.activeData
-
-  val recitationKnown = controller.knownRecitationMs
-  val ayahCount = (controller.targetEndAyah - data.startAyah + 1).coerceAtLeast(1)
-  val recitationMs = recitationKnown ?: (ayahCount * 8_000L)
-  val duaMs = controller.milestoneSnapshot.closingDuaConfig.resolvedDurationMs
-  val appMs = if (controller.effectiveAppEndCard) AyahVideoExporter.APP_END_CARD_DURATION_MS else 0L
-  val position = controller.previewPositionMs
-  val duaColor = Color(0xFFD4A017)
-  val appColor = Color(0xFF6FD3BE)
 
   Row(
     modifier = Modifier
@@ -2308,27 +2304,22 @@ private fun StudioMiniPlayerRow(controller: ShareStudioController) {
     )
     Surface(
       shape = CircleShape,
-      color = if (isPlaying) palette.accentSolid else palette.surface,
-      border = if (isPlaying) null else BorderStroke(1.dp, palette.previewPillBorder),
+      color = palette.accentSolid,
       modifier = Modifier
-        .size(36.dp)
+        .size(38.dp)
         .clip(CircleShape)
         .clickable { controller.toggleAudioPreview() }
         .semantics { contentDescription = playLabel }
     ) {
       Box(contentAlignment = Alignment.Center) {
         if (isLoading) {
-          CircularProgressIndicator(
-            color = if (isPlaying) Color.White else palette.accentContent,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp)
-          )
+          CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
         } else {
           Icon(
-            imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
             contentDescription = null,
-            tint = if (isPlaying) Color.White else palette.accentContent,
-            modifier = Modifier.size(20.dp)
+            tint = Color.White,
+            modifier = Modifier.size(22.dp)
           )
         }
       }
@@ -2336,64 +2327,23 @@ private fun StudioMiniPlayerRow(controller: ShareStudioController) {
 
     Spacer(modifier = Modifier.width(10.dp))
 
-    Row(
-      modifier = Modifier.weight(1f),
-      horizontalArrangement = Arrangement.spacedBy(3.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      MiniPlayerSegment(
-        weight = recitationMs.toFloat(),
-        color = palette.accentSolid,
-        fill = segmentFill(position, 0L, recitationMs, isPlaying),
-        highlighted = false,
-        description = stringResource(R.string.share_reciter_label),
-        onClick = { controller.previewVerseSegment(controller.activePreviewSlideIndex) }
-      )
-      if (duaMs > 0L) {
-        MiniPlayerSegment(
-          weight = duaMs.toFloat(),
-          color = duaColor,
-          fill = segmentFill(position, recitationMs, recitationMs + duaMs, isPlaying),
-          highlighted = controller.previewingClosingDua,
-          description = stringResource(R.string.share_timeline_dua),
-          onClick = { controller.previewClosingDuaSegment() }
-        )
-      }
-      if (appMs > 0L) {
-        MiniPlayerSegment(
-          weight = appMs.toFloat(),
-          color = appColor,
-          fill = segmentFill(position, recitationMs + duaMs, recitationMs + duaMs + appMs, isPlaying),
-          highlighted = controller.previewingAppEndCard,
-          description = stringResource(R.string.share_timeline_app),
-          onClick = { controller.previewAppEndCardSegment() }
-        )
-      }
-    }
+    StudioSeekBar(controller, modifier = Modifier.weight(1f))
 
-    val totalLabel = recitationKnown?.let {
-      val totalSec = ((it + duaMs + appMs) / 1000.0).roundToInt()
-      String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60)
-    }
-    val slideCount = data.ayahSlides.size
-    val counter = if (isPlaying && controller.syncAyahWithAudio && slideCount > 1 && !controller.previewingClosingDua &&
-      !controller.previewingAppEndCard
-    ) {
-      "${controller.activePreviewSlideIndex + 1}/$slideCount"
-    } else {
-      null
-    }
-    val timeText = listOfNotNull(counter, totalLabel).joinToString("  ·  ")
-    if (timeText.isNotEmpty()) {
-      Spacer(modifier = Modifier.width(10.dp))
-      Text(
-        text = timeText,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = palette.textSecondary,
-        maxLines = 1
-      )
-    }
+    Spacer(modifier = Modifier.width(10.dp))
+
+    val known = controller.knownRecitationMs != null
+    Text(
+      text = if (known) {
+        "${formatClock(controller.previewPositionMs)} / ${formatClock(controller.timelineTotalMs)}"
+      } else {
+        "~${formatClock(controller.timelineTotalMs)}"
+      },
+      fontSize = 11.5.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = palette.textSecondary,
+      maxLines = 1,
+      style = TextStyle(fontFeatureSettings = "tnum")
+    )
 
     Spacer(modifier = Modifier.width(8.dp))
 
@@ -2421,46 +2371,119 @@ private fun StudioMiniPlayerRow(controller: ShareStudioController) {
   }
 }
 
-/** How much of a [start, end) section of the bar is played. */
-private fun segmentFill(position: Long, start: Long, end: Long, isPlaying: Boolean): Float {
-  if (!isPlaying || end <= start) return 0f
-  return ((position - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
+private fun formatClock(ms: Long): String {
+  val sec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+  return String.format(java.util.Locale.US, "%d:%02d", sec / 60, sec % 60)
 }
 
+/**
+ * The seekbar: the recitation in emerald with a small gap where each ayah card changes, the
+ * closing du'a in gold and the App End Card in teal; played parts solid, the rest dimmed; a
+ * thumb at the position. Tap to seek, drag to scrub (pauses while dragging, resumes after).
+ */
 @Composable
-private fun RowScope.MiniPlayerSegment(
-  weight: Float,
-  color: Color,
-  fill: Float,
-  highlighted: Boolean,
-  description: String,
-  onClick: () -> Unit
-) {
-  Box(
-    modifier = Modifier
-      .weight(weight.coerceAtLeast(1f))
-      .height(32.dp)
-      .clip(RoundedCornerShape(4.dp))
-      .clickable(onClick = onClick)
-      .semantics { contentDescription = description },
-    contentAlignment = Alignment.CenterStart
-  ) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(if (highlighted) 8.dp else 6.dp)
-        .clip(RoundedCornerShape(999.dp))
-        .background(color.copy(alpha = if (highlighted) 1f else 0.32f))
-    ) {
-      if (fill > 0f) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth(fill)
-            .fillMaxHeight()
-            .background(color)
+private fun StudioSeekBar(controller: ShareStudioController, modifier: Modifier = Modifier) {
+  val palette = LocalShareStudioPalette.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val total = controller.timelineTotalMs.coerceAtLeast(1L)
+  val rec = controller.timelineRecitationMs
+  val dua = controller.timelineDuaMs
+  val app = controller.timelineAppMs
+  val position = controller.previewPositionMs.coerceIn(0L, total)
+  // Ayah boundaries, only where cards actually change (one card per ayah).
+  val boundaries = if (controller.previewVerseStepCount > 1) {
+    (1 until controller.previewVerseStepCount).map { controller.ayahStartMs(it) }
+  } else {
+    emptyList()
+  }
+  val recColor = palette.accentSolid
+  val duaColor = Color(0xFFD4A017)
+  val appColor = Color(0xFF6FD3BE)
+  val thumbColor = Color.White
+  var dragging by remember { mutableStateOf(false) }
+  val latestController by rememberUpdatedState(controller)
+
+  fun msAt(x: Float, width: Float): Long {
+    val f = (x / width).coerceIn(0f, 1f)
+    return ((if (isRtl) 1f - f else f) * total).toLong()
+  }
+
+  Canvas(
+    modifier = modifier
+      .height(36.dp)
+      .pointerInput(isRtl, total) {
+        detectTapGestures { offset -> latestController.seekPreview(msAt(offset.x, size.width.toFloat())) }
+      }
+      .pointerInput(isRtl, total) {
+        var resume = false
+        detectHorizontalDragGestures(
+          onDragStart = { offset ->
+            dragging = true
+            resume = latestController.beginScrub()
+            latestController.scrubTo(msAt(offset.x, size.width.toFloat()))
+          },
+          onDragEnd = {
+            dragging = false
+            latestController.endScrub(resume)
+          },
+          onDragCancel = {
+            dragging = false
+            latestController.endScrub(resume)
+          },
+          onHorizontalDrag = { change, _ ->
+            change.consume()
+            latestController.scrubTo(msAt(change.position.x, size.width.toFloat()))
+          }
         )
       }
+      .semantics {
+        contentDescription = "${formatClock(position)} / ${formatClock(total)}"
+      }
+  ) {
+    val w = size.width
+    val trackH = (if (dragging) 6.dp else 4.dp).toPx()
+    val y = size.height / 2f
+    val gap = 2.dp.toPx()
+    fun xAt(ms: Long): Float {
+      val f = (ms.toFloat() / total).coerceIn(0f, 1f)
+      return if (isRtl) w - f * w else f * w
     }
+    // Sections in play order; ayah boundaries split the recitation.
+    val cuts = (listOf(0L) + boundaries + listOf(rec)).distinct().sorted()
+    val sections = buildList {
+      for (n in 0 until cuts.size - 1) add(Triple(cuts[n], cuts[n + 1], recColor))
+      if (dua > 0L) add(Triple(rec, rec + dua, duaColor))
+      if (app > 0L) add(Triple(rec + dua, rec + dua + app, appColor))
+    }
+    sections.forEach { (start, end, color) ->
+      val a = xAt(start)
+      val b = xAt(end)
+      val left = minOf(a, b) + gap / 2f
+      val right = maxOf(a, b) - gap / 2f
+      if (right <= left) return@forEach
+      drawRoundRect(
+        color = color.copy(alpha = 0.3f),
+        topLeft = Offset(left, y - trackH / 2f),
+        size = Size(right - left, trackH),
+        cornerRadius = CornerRadius(trackH / 2f)
+      )
+      // Played part of this section.
+      if (position > start) {
+        val p = xAt(minOf(position, end))
+        val pl = if (isRtl) maxOf(p, left) else left
+        val pr = if (isRtl) right else minOf(p, right)
+        if (pr > pl) {
+          drawRoundRect(
+            color = color,
+            topLeft = Offset(pl, y - trackH / 2f),
+            size = Size(pr - pl, trackH),
+            cornerRadius = CornerRadius(trackH / 2f)
+          )
+        }
+      }
+    }
+    val thumbR = (if (dragging) 8.dp else 6.dp).toPx()
+    drawCircle(color = thumbColor, radius = thumbR, center = Offset(xAt(position), y))
   }
 }
 
