@@ -177,6 +177,9 @@
   <string name="share_end_card_subtitle">ವೀಕ್ಷಕರಿಗೆ ಇಂತಹ ವೀಡಿಯೊಗಳನ್ನು ಉಚಿತವಾಗಿ ರಚಿಸಬಹುದು ಎಂದು ತಿಳಿಸುತ್ತದೆ — QR ಕೋಡ್ ಮತ್ತು ಲಿಂಕ್‌ನೊಂದಿಗೆ.</string>
   <string name="share_end_card_show">ವೀಡಿಯೊದ ಕೊನೆಯಲ್ಲಿ ತೋರಿಸಿ</string>
   <string name="share_end_card_locked_hint">ಒಟ್ಟು %1$s ಓದಿದ ಅಥವಾ ಕೇಳಿದ ನಂತರ ತೆಗೆದುಹಾಕಬಹುದು.</string>
+  <string name="share_end_card_off_dialog_message">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್ ವೀಕ್ಷಕರಿಗೆ ಇಂತಹ ಕುರ್‌ಆನ್ ವೀಡಿಯೊಗಳನ್ನು QR ಕೋಡ್ ಮತ್ತು ಲಿಂಕ್ ಮೂಲಕ ಉಚಿತವಾಗಿ ರಚಿಸಬಹುದು ಎಂದು ತೋರಿಸುತ್ತದೆ. ಆ್ಯಪ್ ಸ್ಥಾಪಿಸಿ ಕುರ್‌ಆನ್ ಹಂಚಿಕೊಳ್ಳುವ ಪ್ರತಿಯೊಬ್ಬರೂ ನಿಮಗೆ ಸದಕಾ ಜಾರಿಯಾ ಆಗಬಹುದು, ಇನ್ ಶಾ ಅಲ್ಲಾಹ್.\n\nಆಫ್ ಮಾಡಿದರೆ ಈ ವೀಡಿಯೊದಿಂದ ಅದು ತೆಗೆಯಲ್ಪಡುತ್ತದೆ.</string>
+  <string name="share_end_card_off_keep">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್ ಇರಿಸಿ</string>
+  <string name="share_end_card_off_confirm">ಆದರೂ ಆಫ್ ಮಾಡಿ</string>
   <string name="share_end_card_included_locked">ಸೇರಿಸಲಾಗಿದೆ · %1$s ನಂತರ ತೆಗೆಯಬಹುದು</string>
   <string name="share_end_card_unlocked_celebration">ಮಾಶಾಅಲ್ಲಾಹ್! ಈಗ ನೀವು ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್ ತೆಗೆದುಹಾಕಬಹುದು.</string>
   <string name="share_watermark_minimal_via_end_card">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಲಿಂಕ್ ಇರುವುದರಿಂದ ಸರಳ ಕ್ರೆಡಿಟ್ ಲಭ್ಯವಿದೆ.</string>

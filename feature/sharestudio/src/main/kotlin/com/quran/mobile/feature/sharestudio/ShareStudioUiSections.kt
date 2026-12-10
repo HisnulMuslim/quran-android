@@ -1011,6 +1011,80 @@ internal fun CustomColorPickerDialog(
   )
 }
 
+/** Each time the App End Card is switched off: what it does for viewers, then keep / turn off. */
+@Composable
+private fun EndCardOffDialog(onKeep: () -> Unit, onTurnOff: () -> Unit) {
+  val palette = LocalShareStudioPalette.current
+  AlertDialog(
+    onDismissRequest = onKeep,
+    containerColor = palette.surface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textSecondary,
+    icon = {
+      Box(
+        modifier = Modifier
+          .size(44.dp)
+          .clip(CircleShape)
+          .background(palette.accentSolid.copy(alpha = if (palette.isDark) 0.22f else 0.12f)),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          imageVector = Icons.Default.Share,
+          contentDescription = null,
+          tint = palette.accentContent,
+          modifier = Modifier.size(22.dp)
+        )
+      }
+    },
+    title = {
+      Text(
+        text = stringResource(R.string.share_no_badge_dialog_title),
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text(
+          text = stringResource(R.string.share_end_card_off_dialog_message),
+          fontSize = 13.5.sp,
+          lineHeight = 19.sp,
+          color = palette.textSecondary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Button(
+          onClick = onKeep,
+          shape = RoundedCornerShape(10.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = palette.primaryCta, contentColor = Color.White),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = stringResource(R.string.share_end_card_off_keep),
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+          )
+        }
+        TextButton(onClick = onTurnOff, modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = stringResource(R.string.share_end_card_off_confirm),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textMuted,
+            maxLines = 1
+          )
+        }
+      }
+    },
+    confirmButton = {}
+  )
+}
+
 @Composable
 private fun NoBadgeSadaqahJariyahDialog(
   isVideoMode: Boolean,
@@ -3435,6 +3509,13 @@ internal fun StudioModalOverlays(controller: ShareStudioController) {
         }
         controller.showColorPickerDialog = false
       }
+    )
+  }
+
+  if (controller.showEndCardOffDialog) {
+    EndCardOffDialog(
+      onKeep = { controller.showEndCardOffDialog = false },
+      onTurnOff = { controller.confirmAppEndCardOff() }
     )
   }
 

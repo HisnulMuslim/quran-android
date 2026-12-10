@@ -1369,17 +1369,30 @@ object AyahCardBitmapRenderer {
         scale = scale,
         useLinearText = false
       )
+      // "Brand • URL" then small App Store and Google Play marks: available on both stores, on every frame.
       val maxTextWidth = (right - left - 16f * scale).coerceAtLeast(80f * scale)
-      val measuredW = minimalPaint.measureText(label)
+      fun storeMarksWidth(textSize: Float): Float {
+        val icon = textSize * 1.15f
+        return textSize * 0.9f + icon + textSize * 0.45f + icon
+      }
+      val measuredW = minimalPaint.measureText(label) + storeMarksWidth(minimalPaint.textSize)
       if (measuredW > maxTextWidth) {
         minimalPaint.textSize *= (maxTextWidth / measuredW)
       }
       val fm = minimalPaint.fontMetrics
       val textW = minimalPaint.measureText(label)
+      val totalW = textW + storeMarksWidth(minimalPaint.textSize)
       val centerX = (left + right) / 2f
       val textH = fm.descent - fm.ascent
       val textY = kotlin.math.round(bottomY - fm.descent - 2f * scale)
-      canvas.drawText(label, kotlin.math.round(centerX - textW / 2f), textY, minimalPaint)
+      val startX = kotlin.math.round(centerX - totalW / 2f)
+      canvas.drawText(label, startX, textY, minimalPaint)
+      val icon = minimalPaint.textSize * 1.15f
+      val iconTop = textY + (fm.ascent + fm.descent) / 2f - icon / 2f
+      var iconX = startX + textW + minimalPaint.textSize * 0.9f
+      drawAppleIcon(canvas, iconX, iconTop - 0.3f * scale, icon, minimalColor)
+      iconX += icon + minimalPaint.textSize * 0.45f
+      drawGooglePlayIcon(canvas, iconX, iconTop, icon)
       return bottomY - textH - 6f * scale
     }
 

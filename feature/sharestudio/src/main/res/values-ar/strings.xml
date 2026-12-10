@@ -177,6 +177,9 @@
   <string name="share_end_card_subtitle">يخبر المشاهدين أنهم يستطيعون إنشاء مقاطع مثل هذه مجانًا — مع رمز QR والرابط.</string>
   <string name="share_end_card_show">عرضها في نهاية الفيديو</string>
   <string name="share_end_card_locked_hint">يمكنك إزالتها بعد %1$s من القراءة أو الاستماع.</string>
+  <string name="share_end_card_off_dialog_message">تُظهر بطاقة التطبيق الختامية للمشاهدين أنهم يستطيعون إنشاء مقاطع قرآن مثل هذه مجانًا، مع رمز QR والرابط. كل من يثبّت التطبيق ويشارك القرآن قد يكون صدقة جارية لك إن شاء الله.\n\nإيقافها يزيلها من هذا الفيديو.</string>
+  <string name="share_end_card_off_keep">إبقاء بطاقة التطبيق</string>
+  <string name="share_end_card_off_confirm">إيقاف على أي حال</string>
   <string name="share_end_card_included_locked">مضمّنة · يمكن إزالتها بعد %1$s</string>
   <string name="share_end_card_unlocked_celebration">ما شاء الله! يمكنك الآن إزالة بطاقة التطبيق الختامية.</string>
   <string name="share_watermark_minimal_via_end_card">النص المختصر متاح لأن بطاقة التطبيق الختامية تحمل الرابط.</string>

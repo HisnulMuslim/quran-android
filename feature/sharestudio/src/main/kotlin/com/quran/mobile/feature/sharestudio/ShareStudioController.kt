@@ -151,13 +151,14 @@ internal class ShareStudioController(
   var previewingClosingDua by mutableStateOf(false)
 
   /**
-   * Videos end on the app end card (QR code + URL), on by default. Switching it off unlocks with the
-   * first reading milestone; after that the choice is remembered across sessions.
+   * Videos end on the app end card (QR code + URL). Every studio session starts with it on;
+   * switching it off unlocks with the first reading milestone and asks each time (Sadaqah Jariyah).
    */
-  var includeAppEndCard by mutableStateOf(
-    !context.getSharedPreferences(STUDIO_PREFS, Context.MODE_PRIVATE).getBoolean(PREF_APP_END_CARD_OFF, false)
-  )
+  var includeAppEndCard by mutableStateOf(true)
     private set
+
+  /** "Keep the App End Card?" dialog, shown each time it is switched off. */
+  var showEndCardOffDialog by mutableStateOf(false)
   var previewingAppEndCard by mutableStateOf(false)
 
   val canRemoveAppEndCard: Boolean
@@ -205,10 +206,21 @@ internal class ShareStudioController(
       }
       return
     }
+    if (!include) {
+      showEndCardOffDialog = true
+      return
+    }
+    applyAppEndCard(true)
+  }
+
+  /** The dialog's "Turn off": remove the end card from this video. */
+  fun confirmAppEndCardOff() {
+    showEndCardOffDialog = false
+    applyAppEndCard(false)
+  }
+
+  private fun applyAppEndCard(include: Boolean) {
     includeAppEndCard = include
-    context.getSharedPreferences(STUDIO_PREFS, Context.MODE_PRIVATE).edit()
-      .putBoolean(PREF_APP_END_CARD_OFF, !include)
-      .apply()
     if (!include) previewingAppEndCard = false
   }
 
@@ -1417,7 +1429,7 @@ internal class ShareStudioController(
     }
     videoMinimalCredit = false
     // No Badge on a video means no promotion at all: the end card goes too (removable by then).
-    if (mode == AyahCardWatermarkMode.NONE && isVideoMode && canRemoveAppEndCard) setAppEndCard(false)
+    if (mode == AyahCardWatermarkMode.NONE && isVideoMode && canRemoveAppEndCard) applyAppEndCard(false)
     val accepted = RecitationMilestoneTracker.selectWatermarkMode(context, mode)
     if (!accepted) {
       showLockedWatermarkSnackbar(mode)
@@ -1778,8 +1790,3 @@ internal class ShareStudioController(
     storagePermissionLauncher = null
   }
 }
-
-private const val STUDIO_PREFS = "share_studio_prefs"
-
-/** True once the user, past the first milestone, switched the App End Card off; on stays the default. */
-private const val PREF_APP_END_CARD_OFF = "app_end_card_off"

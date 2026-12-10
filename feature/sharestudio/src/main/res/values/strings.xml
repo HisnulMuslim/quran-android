@@ -177,6 +177,9 @@
   <string name="share_end_card_subtitle">Tells viewers they can make videos like this for free — with the QR code and link.</string>
   <string name="share_end_card_show">Show at the end of the video</string>
   <string name="share_end_card_locked_hint">You can remove it after %1$s of reading or listening in total.</string>
+  <string name="share_end_card_off_dialog_message">The App End Card shows viewers they can make Qur\'an videos like this for free, with the QR code and link. Every person who installs the app and shares the Qur\'an can become Sadaqah Jariyah for you, in sha Allah.\n\nTurning it off removes it from this video.</string>
+  <string name="share_end_card_off_keep">Keep App End Card</string>
+  <string name="share_end_card_off_confirm">Turn Off Anyway</string>
   <string name="share_end_card_included_locked">Included · removable after %1$s</string>
   <string name="share_end_card_unlocked_celebration">MashaAllah! You can now remove the App End Card.</string>
   <string name="share_watermark_minimal_via_end_card">Minimal Credit is included because the App End Card carries the link.</string>
