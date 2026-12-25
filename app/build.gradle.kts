@@ -1,3 +1,4 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import net.ltgt.gradle.errorprone.ErrorProneOptions
 import java.util.Locale
 
@@ -13,13 +14,9 @@ plugins {
 // providing apks for open source distribution stores.
 val useFirebase = !project.hasProperty("disableFirebase")
 
-// Apply Firebase google-services plugin for all builds if Firebase is enabled
-// But only apply Crashlytics plugin for release builds
+// Apply Firebase google-services and Crashlytics plugins when Firebase is enabled
 if (useFirebase) {
   apply(plugin = "com.google.gms.google-services")
-}
-
-if (getGradle().startParameter.taskRequests.toString().contains("Release") && useFirebase) {
   apply(plugin = "com.google.firebase.crashlytics")
 }
 
@@ -76,18 +73,33 @@ android {
       signingConfig = signingConfigs.getByName("release")
       versionNameSuffix = "-beta"
       matchingFallbacks += listOf("debug", "release")
+      if (useFirebase) {
+        configure<CrashlyticsExtension> {
+          mappingFileUploadEnabled = false
+        }
+      }
     }
 
     getByName("debug") {
       applicationIdSuffix = ".debug"
       versionNameSuffix = "-debug"
       matchingFallbacks += "release"
+      if (useFirebase) {
+        configure<CrashlyticsExtension> {
+          mappingFileUploadEnabled = false
+        }
+      }
     }
 
     getByName("release") {
       isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard.cfg")
       signingConfig = signingConfigs.getByName("release")
+      if (useFirebase) {
+        configure<CrashlyticsExtension> {
+          mappingFileUploadEnabled = true
+        }
+      }
 
       ndk {
         debugSymbolLevel = "SYMBOL_TABLE" // or "FULL" for more detailed native traces
