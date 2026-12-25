@@ -3,6 +3,8 @@ package com.quran.mobile.feature.sharestudio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,33 @@ class RemoteBackgroundRepository(
     private const val PREFS_NAME = "remote_ayah_backgrounds_prefs"
     private const val KEY_LAST_FETCH_MS = "last_fetch_ms"
     private const val KEY_CACHE_TTL_HOURS = "cache_ttl_hours"
+    private const val KEY_RECENT_VIDEO_IDS = "recent_video_bg_ids"
+    private const val KEY_RECENT_PHOTO_IDS = "recent_photo_bg_ids"
+    private const val MAX_RECENT_BACKGROUNDS = 8
+
+    internal fun pickDefaultBackground(
+      allItems: List<RemoteAyahBackgroundItem>,
+      cachedIds: Set<String>,
+      recentIds: List<String>,
+      isOnline: Boolean,
+      random: kotlin.random.Random = kotlin.random.Random.Default
+    ): RemoteAyahBackgroundItem? {
+      if (allItems.isEmpty()) return null
+      val pool = if (!isOnline) {
+        val cached = allItems.filter { it.id in cachedIds }
+        cached.ifEmpty { allItems }
+      } else {
+        allItems
+      }
+      if (pool.size == 1) return pool.first()
+      val recentSet = recentIds.toSet()
+      val fresh = pool.filter { it.id !in recentSet }
+      if (fresh.isNotEmpty()) return fresh[random.nextInt(fresh.size)]
+      val lastId = recentIds.lastOrNull()
+      val nonImmediate = if (lastId != null) pool.filter { it.id != lastId } else pool
+      val candidates = nonImmediate.ifEmpty { pool }
+      return candidates[random.nextInt(candidates.size)]
+    }
 
     private const val MAX_VIDEO_CACHE_BYTES = 120L * 1024L * 1024L
     private val videoDownloadMutexes = ConcurrentHashMap<String, Mutex>()
@@ -92,6 +121,45 @@ class RemoteBackgroundRepository(
     fun clearMemoryCache() {
       bitmapMemoryCache.evictAll()
     }
+  }
+
+  fun getRecentBackgroundIds(isVideo: Boolean): List<String> {
+    val key = if (isVideo) KEY_RECENT_VIDEO_IDS else KEY_RECENT_PHOTO_IDS
+    val raw = prefs.getString(key, null).orEmpty()
+    if (raw.isBlank()) return emptyList()
+    return raw.split(',').filter { it.isNotBlank() }
+  }
+
+  fun recordRecentBackground(id: String, isVideo: Boolean) {
+    if (id.isBlank()) return
+    val key = if (isVideo) KEY_RECENT_VIDEO_IDS else KEY_RECENT_PHOTO_IDS
+    val updated = getRecentBackgroundIds(isVideo)
+      .filter { it != id } + id
+    val trimmed = updated.takeLast(MAX_RECENT_BACKGROUNDS)
+    prefs.edit().putString(key, trimmed.joinToString(",")).apply()
+  }
+
+  fun isNetworkAvailable(): Boolean {
+    return runCatching {
+      val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return@runCatching true
+      val network = cm.activeNetwork ?: return@runCatching false
+      val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
+  }
+
+  fun pickDefaultBackground(
+    items: List<RemoteAyahBackgroundItem>,
+    cachedIds: Set<String>,
+    isVideo: Boolean
+  ): RemoteAyahBackgroundItem? {
+    return pickDefaultBackground(
+      allItems = items,
+      cachedIds = cachedIds,
+      recentIds = getRecentBackgroundIds(isVideo),
+      isOnline = isNetworkAvailable()
+    )
   }
 
   fun getCachedBitmap(cacheKey: String): Bitmap? {

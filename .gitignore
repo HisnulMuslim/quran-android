@@ -29,3 +29,8 @@ app/gradle.properties
 app/gradle.properties
 app/gradle.properties
 skills/system/run-workflow/SKILL.md
+
+# Video Quran Play Store release binaries & temporary captures
+videoquran/release/
+videoquran/store-assets/android/raw/
+videoquran/store-assets/**/*.mp4

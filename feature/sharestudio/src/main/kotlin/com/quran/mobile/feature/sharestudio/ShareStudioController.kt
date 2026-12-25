@@ -658,8 +658,11 @@ internal class ShareStudioController(
           appliedInitialBackground = true
           selectCloudVideoItem(preferred)
         } else if (selectedRemoteVideoItem == null) {
-          val targetVideo = items.firstOrNull { it.isVideo && it.id in cachedVideos }
-            ?: items.firstOrNull { it.isVideo }
+          val targetVideo = repository.pickDefaultBackground(
+            items = items.filter { it.isVideo },
+            cachedIds = cachedVideos,
+            isVideo = true
+          )
           targetVideo?.let { selectCloudVideoItem(it) }
         }
       } else if (backgroundMode == 1) {
@@ -672,8 +675,11 @@ internal class ShareStudioController(
           appliedInitialBackground = true
           selectCloudPhotoItem(preferred)
         } else if (selectedRemotePhotoItem == null) {
-          val targetPhoto = items.firstOrNull { !it.isVideo && it.id in cachedPhotos }
-            ?: items.firstOrNull { !it.isVideo }
+          val targetPhoto = repository.pickDefaultBackground(
+            items = items.filter { !it.isVideo },
+            cachedIds = cachedPhotos,
+            isVideo = false
+          )
           targetPhoto?.let { selectCloudPhotoItem(it) }
         }
       }
@@ -923,13 +929,17 @@ internal class ShareStudioController(
   fun selectBackgroundMode(newMode: Int) {
     backgroundMode = newMode
     if (newMode == 1 && selectedRemotePhotoItem == null) {
-      (downloadedPhotoCatalogItems.firstOrNull() ?: photoCatalogItems.firstOrNull())?.let {
-        selectCloudPhotoItem(it)
-      }
+      repository.pickDefaultBackground(
+        items = photoCatalogItems,
+        cachedIds = downloadedPhotoIdSet,
+        isVideo = false
+      )?.let { selectCloudPhotoItem(it) }
     } else if (newMode == 2 && selectedRemoteVideoItem == null) {
-      (downloadedVideoCatalogItems.firstOrNull() ?: videoCatalogItems.firstOrNull())?.let {
-        selectCloudVideoItem(it)
-      }
+      repository.pickDefaultBackground(
+        items = videoCatalogItems,
+        cachedIds = downloadedVideoIdSet,
+        isVideo = true
+      )?.let { selectCloudVideoItem(it) }
     }
   }
 
@@ -938,6 +948,7 @@ internal class ShareStudioController(
     selectedRemotePhotoItem = item
     backgroundMode = 1
     photoScale = 1.0f
+    repository.recordRecentBackground(item.id, isVideo = false)
 
     val cacheKey = "full_${item.id}"
     photoDownloadJob?.cancel()
@@ -971,6 +982,7 @@ internal class ShareStudioController(
     selectedRemoteVideoItem = item
     backgroundMode = 2
     photoScale = 1.0f
+    repository.recordRecentBackground(item.id, isVideo = true)
 
     val cacheKey = "vid_${item.id}"
     val existing = repository.getCachedVideoFile(cacheKey)

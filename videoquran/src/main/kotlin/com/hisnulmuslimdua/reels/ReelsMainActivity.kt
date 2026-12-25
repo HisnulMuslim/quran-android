@@ -22,7 +22,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -2747,169 +2749,168 @@ private fun ReelsSurahsIndexContent(
     )
   }
 
-  val indexEntries = remember(surahs, searchQuery) {
-    val q = searchQuery.trim()
-    if (q.isEmpty()) {
-      ReelsQuranRepository.buildJuzInterleavedIndex(surahs)
+  val indexEntries = remember(showSurahs, surahs, searchQuery) {
+    if (!showSurahs) {
+      emptyList()
     } else {
-      surahs.filter { info ->
-        ReelsQuranRepository.matchesSurahQuery(info, q)
-      }.map { info ->
-        ReelsIndexEntry.SurahItem(
-          surah = info,
-          startPage = ReelsQuranRepository.quranInfo.getPageNumberForSura(info.number),
-          startJuz = ReelsQuranRepository.getJuzDisplayFromSuraAyah(info.number, 1)
-        )
+      val q = searchQuery.trim()
+      if (q.isEmpty()) {
+        ReelsQuranRepository.buildJuzInterleavedIndex(surahs)
+      } else {
+        surahs.filter { info ->
+          ReelsQuranRepository.matchesSurahQuery(info, q)
+        }.map { info ->
+          ReelsIndexEntry.SurahItem(
+            surah = info,
+            startPage = ReelsQuranRepository.quranInfo.getPageNumberForSura(info.number),
+            startJuz = ReelsQuranRepository.getJuzDisplayFromSuraAyah(info.number, 1)
+          )
+        }
       }
     }
   }
-  val surahsByNumber = remember(surahs) { surahs.associateBy { it.number } }
+  val surahsByNumber = remember(showSurahs, surahs) {
+    if (!showSurahs) emptyMap() else surahs.associateBy { it.number }
+  }
 
-  // Hoist Daily Verse deck + loaded state above LazyColumn so it preloads when Today opens
-  // and survives scrolling off-screen without resetting to a spinner or fluctuating height.
+  // Hoist Daily Verse deck + loaded state above the scroll container so it preloads when Today opens
+  // and survives scrolling without resetting to a spinner or fluctuating height.
   val dailyVerseDeck = remember(dailyVerseFeed) {
     dailyVerseFeed?.let { ReelsDailyVerseCatalog.buildDeck(it, fridayCardOn = ReelsFriday.isEnabled(context)) }.orEmpty()
   }
   var dailyVerseIndex by remember { mutableIntStateOf(0) }
   val dailyVerseTargetSpec = if (dailyVerseDeck.isNotEmpty()) dailyVerseDeck[dailyVerseIndex % dailyVerseDeck.size] else null
-  var dailyVerseLoadedState by remember(dataRevision) { mutableStateOf<LoadedDailyVerseState?>(null) }
+  var dailyVerseLoadedState by remember { mutableStateOf<LoadedDailyVerseState?>(null) }
   LaunchedEffect(showCards, dailyVerseTargetSpec, dataRevision, catalog) {
     if (!showCards) return@LaunchedEffect
     val requestSpec = dailyVerseTargetSpec ?: return@LaunchedEffect
-    val loaded = withContext(Dispatchers.IO) {
-      ReelsQuranRepository.buildShareCardDataForRange(
+    val loadedState = withContext(Dispatchers.IO) {
+      val loaded = ReelsQuranRepository.buildShareCardDataForRange(
         context = context,
         sura = requestSpec.sura,
         startAyah = requestSpec.startAyah,
         endAyah = requestSpec.endAyah,
         catalog = catalog
       )
+      val cleanTranslation = if (loaded.translationText.isNotBlank()) {
+        ReelsQuranRepository.stripInlineFootnoteMarkers(loaded.translationText)
+      } else {
+        ""
+      }
+      LoadedDailyVerseState(entry = requestSpec, cardData = loaded, cleanTranslation = cleanTranslation)
     }
-    dailyVerseLoadedState = LoadedDailyVerseState(entry = requestSpec, cardData = loaded)
-  }
-
-  // The night card is inserted above the plan card once its state loads (or at its start time);
-  // a lazy list keeps the plan card anchored, which would leave the new card just out of view.
-  val homeListState = rememberLazyListState()
-  LaunchedEffect(nightCardPending) {
-    if (nightCardPending && homeListState.firstVisibleItemIndex <= 1) {
-      homeListState.scrollToItem(0)
-    }
+    dailyVerseLoadedState = loadedState
   }
 
   val cardsVisible = showCards && searchQuery.isBlank()
-  LazyColumn(
-    state = homeListState,
-    modifier = Modifier
-      .fillMaxSize()
-      .background(palette.background),
-    contentPadding = PaddingValues(bottom = 12.dp)
-  ) {
-    // Today's header: the day, the Hijri date and the next prayer (opens Prayer Times).
-    if (cardsVisible) {
-      item(key = "today_header") {
-        TodayHeaderLine(palette = palette, onClick = onOpenPrayerTimes)
-      }
-    }
-    // Time-bound Sunnah recitations come first while pending: the one closing soonest as a card,
-    // any other as a line under it (iOS VQQuranHomeView.pendingSunnah).
-    val pendingNight = nightCardState
-    val friday = fridayCardState
-    val protectionState = protectionCardState
-    val pendingSunnah = if (cardsVisible) {
-      ReelsSunnahOrder.pending(
-        context = context,
-        nightKey = pendingNight?.first?.takeIf { nightCardPending },
-        fridayKey = friday?.first?.takeIf { !friday.second },
-        protection = protectionState?.first?.takeIf { !protectionState.second }
-      )
-    } else {
-      emptyList()
-    }
-    pendingSunnah.forEachIndexed { index, card ->
-      item(key = "sunnah_${card.id}_${if (index == 0) "card" else "row"}") {
-        if (index == 0) {
-          when (card) {
-            is SunnahCard.Night -> NightRecitationHomeCard(
-              selectedItems = nightSelectedItems,
-              isDoneTonight = false,
-              palette = palette,
-              onPlay = onStartNightRecitation,
-              onCustomize = onOpenNightCustomize,
-              onHideTonight = hideNightForTonight
-            )
-            is SunnahCard.Friday -> FridayKahfHomeCard(
-              fridayKey = card.key, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast
-            )
-            is SunnahCard.Protection -> ProtectionHomeCard(
-              window = card.window,
-              isDone = false,
-              selectedItems = protectionItems,
-              palette = palette,
-              onRecite = { onStartProtection(card.window.period) },
-              onCustomize = onOpenProtectionCustomize,
-              onHide = { hideProtection(card.window.period) }
-            )
-          }
-        } else {
-          when (card) {
-            is SunnahCard.Night -> SunnahPendingRow(
-              icon = Icons.Filled.Bedtime,
-              title = stringResource(R.string.reels_night_card_label),
-              subtitle = stringResource(R.string.reels_sunnah_until_fajr),
-              palette = palette,
-              onRecite = onStartNightRecitation
-            )
-            is SunnahCard.Friday -> SunnahPendingRow(
-              icon = Icons.Filled.WbSunny,
-              title = stringResource(R.string.reels_sunnah_kahf),
-              subtitle = stringResource(R.string.reels_sunnah_until_maghrib_friday),
-              palette = palette,
-              onRecite = onStartFridayKahf
-            )
-            is SunnahCard.Protection -> SunnahPendingRow(
-              icon = card.window.period.icon,
-              title = stringResource(card.window.period.titleRes),
-              subtitle = stringResource(card.window.period.untilRes),
-              palette = palette,
-              onRecite = { onStartProtection(card.window.period) }
-            )
-          }
-        }
+  if (!showSurahs) {
+    // The night card is inserted above the plan card once its state loads (or at its start time);
+    // keep the user at the top when they haven't scrolled down yet.
+    val homeScrollState = rememberScrollState()
+    LaunchedEffect(nightCardPending) {
+      if (nightCardPending && homeScrollState.value <= 200) {
+        homeScrollState.scrollTo(0)
       }
     }
 
-    if (khatmahSnapshot != null && cardsVisible) {
-      item(key = "khatmah_home_card") {
-        KhatmahHomeCard(
-          snapshot = khatmahSnapshot,
-          palette = palette,
-          onOpenPlanSheet = onOpenKhatmahPlan,
-          onReadBlock = { block -> onOpenKhatmahBlock(block, false) },
-          onListenBlock = { block -> onOpenKhatmahBlock(block, true) }
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(palette.background)
+        .verticalScroll(homeScrollState)
+        .padding(bottom = 12.dp)
+    ) {
+      if (cardsVisible) {
+        // Today's header: the day, the Hijri date and the next prayer (opens Prayer Times).
+        TodayHeaderLine(palette = palette, onClick = onOpenPrayerTimes)
+
+        // Time-bound Sunnah recitations come first while pending: the one closing soonest as a card,
+        // any other as a line under it (iOS VQQuranHomeView.pendingSunnah).
+        val pendingNight = nightCardState
+        val friday = fridayCardState
+        val protectionState = protectionCardState
+        val pendingSunnah = ReelsSunnahOrder.pending(
+          context = context,
+          nightKey = pendingNight?.first?.takeIf { nightCardPending },
+          fridayKey = friday?.first?.takeIf { !friday.second },
+          protection = protectionState?.first?.takeIf { !protectionState.second }
         )
-      }
-    }
-    // After 7 full days at this pace and today's portion read: "A bit more?".
-    val stepUpPace = khatmahSnapshot?.let { ReelsKhatmahStore.stepUpOffer(it) }
-    if (khatmahSnapshot != null && stepUpPace != null && cardsVisible) {
-      item(key = "plan_step_up_card") {
-        PlanStepUpCard(snapshot = khatmahSnapshot, next = stepUpPace, palette = palette)
-      }
-    }
-    // The Read card carries Continue Reading without a plan. With one, the plan card resumes the
-    // plan (reading it moves the plan's cursor, so the two stay together), and a page read outside
-    // it (Al-Kahf on Friday, say) is only a one-line "Also reading" row.
-    val continueInfo = if (khatmahSnapshot == null) lastReadInfo else null
-    val alsoReadingInfo = khatmahSnapshot?.let { snapshot ->
-      lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
-        val plan = snapshot.state
-        val lastPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(lastSurah.number, lastAyah)
-        !plan.justCompletedKhatmah && kotlin.math.abs(lastPage - plan.currentPage) > 1
-      }
-    }
-    if (cardsVisible) {
-      item(key = "read_quran_card") {
+        pendingSunnah.forEachIndexed { index, card ->
+          if (index == 0) {
+            when (card) {
+              is SunnahCard.Night -> NightRecitationHomeCard(
+                selectedItems = nightSelectedItems,
+                isDoneTonight = false,
+                palette = palette,
+                onPlay = onStartNightRecitation,
+                onCustomize = onOpenNightCustomize,
+                onHideTonight = hideNightForTonight
+              )
+              is SunnahCard.Friday -> FridayKahfHomeCard(
+                fridayKey = card.key, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast
+              )
+              is SunnahCard.Protection -> ProtectionHomeCard(
+                window = card.window,
+                isDone = false,
+                selectedItems = protectionItems,
+                palette = palette,
+                onRecite = { onStartProtection(card.window.period) },
+                onCustomize = onOpenProtectionCustomize,
+                onHide = { hideProtection(card.window.period) }
+              )
+            }
+          } else {
+            when (card) {
+              is SunnahCard.Night -> SunnahPendingRow(
+                icon = Icons.Filled.Bedtime,
+                title = stringResource(R.string.reels_night_card_label),
+                subtitle = stringResource(R.string.reels_sunnah_until_fajr),
+                palette = palette,
+                onRecite = onStartNightRecitation
+              )
+              is SunnahCard.Friday -> SunnahPendingRow(
+                icon = Icons.Filled.WbSunny,
+                title = stringResource(R.string.reels_sunnah_kahf),
+                subtitle = stringResource(R.string.reels_sunnah_until_maghrib_friday),
+                palette = palette,
+                onRecite = onStartFridayKahf
+              )
+              is SunnahCard.Protection -> SunnahPendingRow(
+                icon = card.window.period.icon,
+                title = stringResource(card.window.period.titleRes),
+                subtitle = stringResource(card.window.period.untilRes),
+                palette = palette,
+                onRecite = { onStartProtection(card.window.period) }
+              )
+            }
+          }
+        }
+
+        if (khatmahSnapshot != null) {
+          KhatmahHomeCard(
+            snapshot = khatmahSnapshot,
+            palette = palette,
+            onOpenPlanSheet = onOpenKhatmahPlan,
+            onReadBlock = { block -> onOpenKhatmahBlock(block, false) },
+            onListenBlock = { block -> onOpenKhatmahBlock(block, true) }
+          )
+        }
+        // After 7 full days at this pace and today's portion read: "A bit more?".
+        val stepUpPace = khatmahSnapshot?.let { ReelsKhatmahStore.stepUpOffer(it) }
+        if (khatmahSnapshot != null && stepUpPace != null) {
+          PlanStepUpCard(snapshot = khatmahSnapshot, next = stepUpPace, palette = palette)
+        }
+        // The Read card carries Continue Reading without a plan. With one, the plan card resumes the
+        // plan (reading it moves the plan's cursor, so the two stay together), and a page read outside
+        // it (Al-Kahf on Friday, say) is only a one-line "Also reading" row.
+        val continueInfo = if (khatmahSnapshot == null) lastReadInfo else null
+        val alsoReadingInfo = khatmahSnapshot?.let { snapshot ->
+          lastReadInfo?.takeIf { (lastSurah, lastAyah, _) ->
+            val plan = snapshot.state
+            val lastPage = ReelsQuranRepository.quranInfo.getPageFromSuraAyah(lastSurah.number, lastAyah)
+            !plan.justCompletedKhatmah && kotlin.math.abs(lastPage - plan.currentPage) > 1
+          }
+        }
         ReadQuranHomeCard(
           palette = palette,
           continueInfo = continueInfo,
@@ -2918,12 +2919,8 @@ private fun ReelsSurahsIndexContent(
           onBrowse = onOpenQuranTab,
           onJump = onOpenJumpDialog
         )
-      }
-    }
 
-    // The Daily Verse: fresh each day, right after the core reading cards.
-    if (cardsVisible) {
-      item(key = "daily_verse_section") {
+        // The Daily Verse: fresh each day, right after the core reading cards.
         DailyVerseCard(
           surahs = surahs,
           catalog = catalog,
@@ -2941,12 +2938,8 @@ private fun ReelsSurahsIndexContent(
           onPlayInPreview = onPlayDailyVerseInPreview,
           onOpenSurah = onOpenSurah
         )
-      }
-    }
 
-    // Every recitation routine, to play any time (Ruqyah lives only here).
-    if (cardsVisible) {
-      item(key = "recitations_card") {
+        // Every recitation routine, to play any time (Ruqyah lives only here).
         RecitationsHomeCard(
           palette = palette,
           nightRevision = nightRevision,
@@ -2968,12 +2961,8 @@ private fun ReelsSurahsIndexContent(
           },
           onOpenAll = onOpenRecitations
         )
-      }
-    }
 
-    // Journey, with Saved & Tags beside it once anything is saved.
-    if (cardsVisible) {
-      item(key = "journey_row") {
+        // Journey, with Saved & Tags beside it once anything is saved.
         if (bookmarksSnapshot.items.isNotEmpty()) {
           Row(
             modifier = Modifier
@@ -2993,79 +2982,80 @@ private fun ReelsSurahsIndexContent(
         } else {
           JourneyHomeRow(palette = palette, showWeek = khatmahSnapshot == null, onClick = onOpenReadingJournal)
         }
-      }
-      // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
-      if (khatmahSnapshot == null) {
-        item(key = "plan_prompt_row") { PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan) }
-      }
-      // Once they've had a day with the Qur'an: one ask for notifications (Android 13+).
-      item(key = "notification_ask_row") { NotificationAskHomeRow(palette = palette) }
-    }
+        // With no Reading Plan, offer one under the Journey card: the plan survey (4 quick questions).
+        if (khatmahSnapshot == null) {
+          PlanPromptHomeRow(palette = palette, onClick = onOpenKhatmahPlan)
+        }
+        // Once they've had a day with the Qur'an: one ask for notifications (Android 13+).
+        NotificationAskHomeRow(palette = palette)
 
-    // Done tonight: a single line below the reading cards.
-    if (cardsVisible && nightCardDone) {
-      item(key = "night_recitation_done") {
-        NightRecitationHomeCard(
-          selectedItems = nightSelectedItems,
-          isDoneTonight = true,
-          palette = palette,
-          onPlay = onStartNightRecitation,
-          onCustomize = onOpenNightCustomize,
-          onHideTonight = hideNightForTonight
-        )
+        // Done tonight: a single line below the reading cards.
+        if (nightCardDone) {
+          NightRecitationHomeCard(
+            selectedItems = nightSelectedItems,
+            isDoneTonight = true,
+            palette = palette,
+            onPlay = onStartNightRecitation,
+            onCustomize = onOpenNightCustomize,
+            onHideTonight = hideNightForTonight
+          )
+        }
+        if (friday != null && friday.second) {
+          FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
+        }
+        if (protectionState != null && protectionState.second) {
+          ProtectionHomeCard(
+            window = protectionState.first,
+            isDone = true,
+            selectedItems = protectionItems,
+            palette = palette,
+            onRecite = { onStartProtection(protectionState.first.period) },
+            onCustomize = onOpenProtectionCustomize,
+            onHide = {}
+          )
+        }
       }
     }
-    if (cardsVisible && friday != null && friday.second) {
-      item(key = "friday_kahf_done") {
-        FridayKahfHomeCard(fridayKey = friday.first, palette = palette, onRecite = onStartFridayKahf, onRead = onReadKahf, onToast = fridayToast)
-      }
-    }
-    if (cardsVisible && protectionState != null && protectionState.second) {
-      item(key = "protection_done") {
-        ProtectionHomeCard(
-          window = protectionState.first,
-          isDone = true,
-          selectedItems = protectionItems,
-          palette = palette,
-          onRecite = { onStartProtection(protectionState.first.period) },
-          onCustomize = onOpenProtectionCustomize,
-          onHide = {}
-        )
-      }
-    }
-
-    if (showSurahs) itemsIndexed(
-      items = indexEntries,
-      key = { _, entry -> entry.key },
-      contentType = { _, entry ->
+  } else {
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(palette.background),
+      contentPadding = PaddingValues(bottom = 12.dp)
+    ) {
+      itemsIndexed(
+        items = indexEntries,
+        key = { _, entry -> entry.key },
+        contentType = { _, entry ->
+          when (entry) {
+            is ReelsIndexEntry.JuzHeader -> "juz_hdr"
+            is ReelsIndexEntry.SurahItem -> "surah_row"
+          }
+        }
+      ) { index, entry ->
         when (entry) {
-          is ReelsIndexEntry.JuzHeader -> "juz_hdr"
-          is ReelsIndexEntry.SurahItem -> "surah_row"
-        }
-      }
-    ) { index, entry ->
-      when (entry) {
-        is ReelsIndexEntry.JuzHeader -> {
-          val targetSurah = surahsByNumber[entry.startSura]
-          ReelsJuzSectionHeaderRow(
-            header = entry,
-            palette = palette,
-            onClick = {
-              if (targetSurah != null) {
-                onOpenSurah(targetSurah, entry.startAyah)
+          is ReelsIndexEntry.JuzHeader -> {
+            val targetSurah = surahsByNumber[entry.startSura]
+            ReelsJuzSectionHeaderRow(
+              header = entry,
+              palette = palette,
+              onClick = {
+                if (targetSurah != null) {
+                  onOpenSurah(targetSurah, entry.startAyah)
+                }
               }
-            }
-          )
-        }
-        is ReelsIndexEntry.SurahItem -> {
-          val showBottomDivider = indexEntries.getOrNull(index + 1) is ReelsIndexEntry.SurahItem
-          ReelsSurahIndexRow(
-            item = entry,
-            arabicFont = arabicFont,
-            palette = palette,
-            showBottomDivider = showBottomDivider,
-            onClick = { onOpenSurah(entry.surah, null) }
-          )
+            )
+          }
+          is ReelsIndexEntry.SurahItem -> {
+            val showBottomDivider = indexEntries.getOrNull(index + 1) is ReelsIndexEntry.SurahItem
+            ReelsSurahIndexRow(
+              item = entry,
+              arabicFont = arabicFont,
+              palette = palette,
+              showBottomDivider = showBottomDivider,
+              onClick = { onOpenSurah(entry.surah, null) }
+            )
+          }
         }
       }
     }
@@ -3198,7 +3188,8 @@ private fun ReelsSurahIndexRow(
 
 private data class LoadedDailyVerseState(
   val entry: ReelsDailyVerseEntry,
-  val cardData: AyahShareCardData
+  val cardData: AyahShareCardData,
+  val cleanTranslation: String
 )
 
 @Composable
@@ -3293,7 +3284,11 @@ private fun DailyVerseCard(
           AnimatedContent(
             targetState = spec,
             transitionSpec = {
-              fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+              ContentTransform(
+                targetContentEnter = fadeIn(tween(220)),
+                initialContentExit = fadeOut(tween(160)),
+                sizeTransform = null
+              )
             },
             label = "daily_verse_header",
             modifier = Modifier.weight(1f)
@@ -3455,7 +3450,11 @@ private fun DailyVerseCard(
           AnimatedContent(
             targetState = displayedState,
             transitionSpec = {
-              fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+              ContentTransform(
+                targetContentEnter = fadeIn(tween(180)),
+                initialContentExit = fadeOut(tween(140)),
+                sizeTransform = null
+              )
             },
             label = "daily_verse_body"
           ) { state ->
@@ -3481,21 +3480,16 @@ private fun DailyVerseCard(
                 modifier = Modifier.fillMaxWidth()
               )
 
-              if (state.cardData.translationText.isNotBlank()) {
-                val cleanTranslation = remember(state.cardData.translationText) {
-                  ReelsQuranRepository.stripInlineFootnoteMarkers(state.cardData.translationText)
-                }
-                if (cleanTranslation.isNotBlank()) {
-                  HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
-                  Text(
-                    text = cleanTranslation,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.5.sp,
-                    maxLines = if (isLongVerse) 5 else 4,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
+              if (state.cleanTranslation.isNotBlank()) {
+                HorizontalDivider(color = palette.rowDivider, thickness = 0.7.dp)
+                Text(
+                  text = state.cleanTranslation,
+                  color = palette.textSecondary,
+                  fontSize = 13.sp,
+                  lineHeight = 18.5.sp,
+                  maxLines = if (isLongVerse) 5 else 4,
+                  overflow = TextOverflow.Ellipsis
+                )
               }
             }
           }

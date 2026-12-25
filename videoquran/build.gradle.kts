@@ -40,7 +40,7 @@ android {
 
   defaultConfig {
     applicationId = "com.quran.video"
-    versionCode = 1
+    versionCode = 2
     versionName = "1.0.0"
     resValue("string", "file_authority", "com.quran.video.fileprovider")
   }

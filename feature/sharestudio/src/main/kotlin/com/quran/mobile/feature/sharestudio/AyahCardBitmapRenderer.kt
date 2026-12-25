@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -736,20 +738,63 @@ object AyahCardBitmapRenderer {
       watermarkMode = AyahCardWatermarkMode.NONE,
       drawChrome = false
     )
+    val isStory = aspectRatio == AyahCardAspectRatio.STORY
     val compact = aspectRatio == AyahCardAspectRatio.SQUARE
     val hasPhoto = shell.useDarkScrimOverlay
     val darkText = !hasPhoto && theme.isLight
-    val gold = Color.rgb(245, 224, 152)
-    val green = Color.rgb(13, 59, 46)
-    val accent = if (darkText) green else gold
-    val foreground = if (darkText) theme.footerTextColor else Color.WHITE
-    fun withAlpha(color: Int, alpha: Int) = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+
+    // Cinematic Minimal palette (matched to iOS AyahShareCardView)
+    val promoBgDeep = Color.rgb(6, 17, 14)
+    val promoTitleLight = Color.rgb(18, 56, 43)
+    val promoTitleDark = Color.rgb(247, 244, 236)
+    val promoGoldLight = Color.rgb(156, 115, 34)
+    val promoGoldDark = Color.rgb(223, 193, 123)
+    val promoSubLight = Color.rgb(22, 51, 41)
+
+    fun withAlpha(color: Int, alpha: Int) =
+      Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    val titleColor = if (darkText) promoTitleLight else promoTitleDark
+    val accentGold = if (darkText) promoGoldLight else promoGoldDark
+    val subColor = if (darkText) withAlpha(promoSubLight, 184) else withAlpha(promoTitleDark, 179)
+    val mutedColor = if (darkText) withAlpha(promoSubLight, 138) else withAlpha(promoTitleDark, 128)
+
+    // Calm vignette + subtle warm-gold ambient glow (no boxes, no dashed/rotated geometry).
+    val cardW = shell.bitmap.width.toFloat()
+    val cardH = shell.bitmap.height.toFloat()
+    val baseScale = shell.scale * 1.09f // match iOS 330pt coordinate scale
+    run {
+      val c = shell.canvas
+      if (!darkText) {
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          shader = LinearGradient(
+            0f, 0f, 0f, cardH,
+            intArrayOf(withAlpha(promoBgDeep, 199), withAlpha(promoBgDeep, 173), withAlpha(promoBgDeep, 219)),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+          )
+        }
+        c.drawRect(0f, 0f, cardW, cardH, scrimPaint)
+      }
+
+      val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+          cardW * 0.5f, cardH * 0.35f, cardW * 0.68f,
+          intArrayOf(withAlpha(accentGold, 21), Color.TRANSPARENT),
+          floatArrayOf(0f, 1f),
+          Shader.TileMode.CLAMP
+        )
+      }
+      c.drawRect(0f, 0f, cardW, cardH, glowPaint)
+    }
+
     val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    val heavy = Typeface.create("sans-serif-black", Typeface.NORMAL)
+    val semibold = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    val regular = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
     val headline = context.getString(R.string.share_end_card_headline)
     val subline = context.getString(R.string.share_end_card_subline)
-    val freeLabel = context.getString(R.string.share_end_card_free)
     val freeDetail = context.getString(R.string.share_end_card_free_detail)
     val scanLabel = context.getString(R.string.share_end_card_scan)
     val brandName = ShareStudioHostProvider.resolve(context).brandDisplayName.ifBlank { "Video Quran" }
@@ -758,133 +803,199 @@ object AyahCardBitmapRenderer {
     fun layout(text: String, paint: TextPaint, width: Int): StaticLayout =
       StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(10))
         .setAlignment(Layout.Alignment.ALIGN_CENTER)
-        .setLineSpacing(0f, 1.05f)
+        .setLineSpacing(0f, 1.10f)
         .setMaxLines(2)
         .setEllipsize(android.text.TextUtils.TruncateAt.END)
         .build()
 
     fun fitText(paint: TextPaint, text: String, maxWidth: Float) {
       val w = paint.measureText(text)
-      if (w > maxWidth) paint.textSize *= maxWidth / w
+      if (w > maxWidth && w > 0f) paint.textSize *= maxWidth / w
     }
 
-    // Builds the stacked blocks at a size factor; shrinks until they fit the card.
-    fun buildAt(k: Float): Pair<Float, List<Pair<Float, (Canvas, Float) -> Unit>>> {
-      val s = shell.scale * k * when (aspectRatio) {
-        AyahCardAspectRatio.STORY -> 1.3f
-        AyahCardAspectRatio.PORTRAIT -> 1.1f
-        AyahCardAspectRatio.SQUARE -> 1f
-      } * 1.09f // iOS sizes are on a 330pt card; this renderer's base is 360
+    fun drawLogo(c: Canvas, rect: RectF, s: Float) {
+      if (logo == null) return
+      val corner = rect.width() * 0.23f
+      val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(if (darkText) 36 else 107, 0, 0, 0)
+        setShadowLayer(8f * s, 0f, 4f * s, Color.argb(if (darkText) 36 else 115, 0, 0, 0))
+      }
+      c.drawRoundRect(rect, corner, corner, shadowPaint)
+      drawRoundedBitmap(c, logo, rect, corner)
+      val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.9f * s
+        color = withAlpha(accentGold, 72)
+      }
+      c.drawRoundRect(rect, corner, corner, rimPaint)
+    }
+
+    // Builds the upper editorial lockup + lower horizontal action lockup at scale factor `k`.
+    fun buildAt(k: Float): Triple<Float, Float, Pair<(Canvas, Float) -> Unit, (Canvas, Float) -> Unit>> {
+      val s = baseScale * k
       val width = shell.contentWidth.toFloat()
       val left = shell.contentLeft
       val centerX = left + width / 2f
-      val blocks = mutableListOf<Pair<Float, (Canvas, Float) -> Unit>>()
-      fun gap(h: Float) = blocks.add(h to { _, _ -> })
 
-      // Logo + app name
-      val logoSize = (if (compact) 30f else 40f) * s
-      val brandPaint = createTextPaint(foreground, (if (compact) 15f else 18f) * s, bold, hasPhoto, s, false)
-      fitText(brandPaint, brandName, width - logoSize - 8f * s)
-      val brandW = brandPaint.measureText(brandName)
-      val rowW = (if (logo != null) logoSize + 7f * s else 0f) + brandW
-      blocks.add(logoSize to { c, y ->
-        var x = centerX - rowW / 2f
+      // --- 1. Upper / Center Editorial Lockup ---
+      val logoSize = (if (isStory) 56f else if (compact) 38f else 48f) * s
+      val logoBrandGap = (if (compact) 6f else 8f) * s
+      val brandPaint = createTextPaint(titleColor, (if (isStory) 22f else if (compact) 16f else 19f) * s, semibold, false, s, false).apply {
+        letterSpacing = -0.015f
+      }
+      fitText(brandPaint, brandName, width)
+      val brandFm = brandPaint.fontMetrics
+      val brandH = brandFm.descent - brandFm.ascent
+
+      val lockupGap = (if (compact) 8f else 11f) * s
+      val divH = 1.0f * s
+      val divW = 28f * s
+
+      val textPad = 12f * s
+      val innerW = (width - textPad * 2f).toInt().coerceAtLeast(10)
+      val headPaint = createTextPaint(accentGold, (if (isStory) 17f else if (compact) 13.5f else 15f) * s, semibold, false, s, false)
+      val headLayout = layout(headline, headPaint, innerW)
+      val subGap = (if (compact) 3f else 4f) * s
+      val subPaint = createTextPaint(subColor, (if (isStory) 12f else if (compact) 10f else 11f) * s, regular, false, s, false)
+      val subLayout = layout(subline, subPaint, innerW)
+
+      val upperH = (if (logo != null) logoSize + logoBrandGap else 0f) + brandH +
+        lockupGap + divH + lockupGap + headLayout.height + subGap + subLayout.height
+
+      val drawUpper: (Canvas, Float) -> Unit = { c, startY ->
+        var curY = startY
         if (logo != null) {
-          drawRoundedBitmap(c, logo, RectF(x, y, x + logoSize, y + logoSize), logoSize * 0.22f)
-          x += logoSize + 7f * s
+          drawLogo(c, RectF(centerX - logoSize / 2f, curY, centerX + logoSize / 2f, curY + logoSize), s)
+          curY += logoSize + logoBrandGap
         }
-        val fm = brandPaint.fontMetrics
-        c.drawText(brandName, x, y + logoSize / 2f - (fm.ascent + fm.descent) / 2f, brandPaint)
-      })
+        c.drawText(brandName, centerX - brandPaint.measureText(brandName) / 2f, curY - brandFm.ascent, brandPaint)
+        curY += brandH + lockupGap
 
-      // The message: make a video like this yourself, easily and for free.
-      gap((if (compact) 8f else 12f) * s)
-      val headPaint = createTextPaint(accent, (if (compact) 17f else 20f) * s, heavy, hasPhoto, s, false)
-      val headLayout = layout(headline, headPaint, width.toInt())
-      blocks.add(headLayout.height.toFloat() to { c, y ->
-        c.save(); c.translate(left, y); headLayout.draw(c); c.restore()
-      })
-      gap(4f * s)
-      val subPaint = createTextPaint(withAlpha(foreground, 230), (if (compact) 10f else 11.5f) * s, null, hasPhoto, s, false)
-      val subLayout = layout(subline, subPaint, width.toInt())
-      blocks.add(subLayout.height.toFloat() to { c, y ->
-        c.save(); c.translate(left, y); subLayout.draw(c); c.restore()
-      })
-
-      // 100% FREE badge
-      gap((if (compact) 8f else 12f) * s)
-      val badgeText = if (darkText) Color.WHITE else green
-      val freePaint = createTextPaint(badgeText, (if (compact) 13f else 15f) * s, heavy, false, s, false).apply {
-        letterSpacing = 0.04f
-      }
-      val detailPaint = createTextPaint(badgeText, (if (compact) 7.8f else 8.6f) * s, bold, false, s, false)
-      fitText(detailPaint, freeDetail, width - 30f * s)
-      val badgeW = max(freePaint.measureText(freeLabel), detailPaint.measureText(freeDetail)) + 24f * s
-      val freeFm = freePaint.fontMetrics
-      val detailFm = detailPaint.fontMetrics
-      val badgeH = (freeFm.descent - freeFm.ascent) + 2f * s + (detailFm.descent - detailFm.ascent) + 10f * s
-      blocks.add(badgeH to { c, y ->
-        val rect = RectF(centerX - badgeW / 2f, y, centerX + badgeW / 2f, y + badgeH)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (darkText) green else gold }
-        c.drawRoundRect(rect, 9f * s, 9f * s, fill)
-        val freeY = y + 5f * s - freeFm.ascent
-        c.drawText(freeLabel, centerX - freePaint.measureText(freeLabel) / 2f, freeY, freePaint)
-        val detailY = freeY + freeFm.descent + 2f * s - detailFm.ascent
-        c.drawText(freeDetail, centerX - detailPaint.measureText(freeDetail) / 2f, detailY, detailPaint)
-      })
-
-      // QR code + "Scan to download" + store badges + URL
-      gap((if (compact) 10f else 16f) * s)
-      val qrSize = (if (compact) 70f else if (aspectRatio == AyahCardAspectRatio.STORY) 100f else 78f) * s
-      val qrBox = qrSize + 7f * s
-      val scanPaint = createTextPaint(foreground, (if (compact) 9.5f else 12.5f) * s, bold, hasPhoto, s, false)
-      val urlPaint = createTextPaint(accent, (if (compact) 8.6f else 11f) * s, bold, hasPhoto, s, false)
-      val pillText = (if (compact) 6.8f else 8.4f) * s
-      val pill = measureStorePill(pillText, s)
-      val textColW = if (compact) width - qrBox - 10f * s else width
-      fitText(scanPaint, scanLabel, textColW)
-      fitText(urlPaint, DISPLAY_URL_SHORT, textColW)
-      val scanH = scanPaint.fontMetrics.let { it.descent - it.ascent }
-      val urlH = urlPaint.fontMetrics.let { it.descent - it.ascent }
-      val textStackH = scanH + 5f * s + pill.second + 5f * s + urlH
-
-      fun drawTextStack(c: Canvas, x: Float, top: Float, centered: Boolean) {
-        var y = top
-        fun startX(w: Float) = if (centered) x - w / 2f else x
-        c.drawText(scanLabel, startX(scanPaint.measureText(scanLabel)), y - scanPaint.fontMetrics.ascent, scanPaint)
-        y += scanH + 5f * s
-        drawStorePill(c, startX(pill.first), y, pillText, s, darkText, foreground)
-        y += pill.second + 5f * s
-        c.drawText(DISPLAY_URL_SHORT, startX(urlPaint.measureText(DISPLAY_URL_SHORT)), y - urlPaint.fontMetrics.ascent, urlPaint)
-      }
-
-      if (compact) {
-        val rowWidth = qrBox + 10f * s + max(pill.first, max(scanPaint.measureText(scanLabel), urlPaint.measureText(DISPLAY_URL_SHORT)))
-        val rowH = max(qrBox, textStackH)
-        blocks.add(rowH to { c, y ->
-          val x0 = centerX - rowWidth / 2f
-          drawQrBox(c, x0, y + (rowH - qrBox) / 2f, qrSize, s)
-          drawTextStack(c, x0 + qrBox + 10f * s, y + (rowH - textStackH) / 2f, centered = false)
+        c.drawRect(centerX - divW / 2f, curY, centerX + divW / 2f, curY + divH, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = withAlpha(accentGold, 77)
         })
-      } else {
-        blocks.add(qrBox to { c, y -> drawQrBox(c, centerX - qrBox / 2f, y, qrSize, s) })
-        gap(6f * s)
-        blocks.add(textStackH to { c, y -> drawTextStack(c, centerX, y, centered = true) })
+        curY += divH + lockupGap
+
+        c.save(); c.translate(left + textPad, curY); headLayout.draw(c); c.restore()
+        curY += headLayout.height + subGap
+        c.save(); c.translate(left + textPad, curY); subLayout.draw(c); c.restore()
       }
-      return blocks.sumOf { it.first.toDouble() }.toFloat() to blocks
+
+      // --- 2. Lower Action Lockup (Horizontal QR + Download Stack + Quiet Trust Line) ---
+      val qrSize = (if (isStory) 54f else if (compact) 44f else 50f) * s
+      val qrPad = 4f * s
+      val qrBox = qrSize + qrPad * 2f
+      val rowGap = (if (compact) 10f else 12f) * s
+
+      val scanPaint = createTextPaint(titleColor, (if (isStory) 11.5f else if (compact) 9.5f else 10.5f) * s, semibold, false, s, false)
+      val urlPaint = createTextPaint(accentGold, (if (isStory) 11.0f else if (compact) 9.2f else 10.0f) * s, medium, false, s, false)
+      val storeSize = (if (isStory) 9.8f else if (compact) 8.4f else 9.2f) * s
+      val storePaint = createTextPaint(subColor, storeSize, medium, false, s, false)
+      val storeIcon = storeSize + 1.0f * s
+      val storeSpace = 4f * s
+      val storeRowW = storeIcon + storeSpace + storePaint.measureText("App Store") +
+        storeSpace + storePaint.measureText("·") + storeSpace +
+        storeIcon + storeSpace + storePaint.measureText("Google Play")
+
+      val maxTextColW = (width - qrBox - rowGap).coerceAtLeast(20f)
+      fitText(scanPaint, scanLabel, maxTextColW)
+      fitText(urlPaint, DISPLAY_URL, maxTextColW)
+      if (storeRowW > maxTextColW && storeRowW > 0f) {
+        storePaint.textSize *= maxTextColW / storeRowW
+      }
+
+      val scanFm = scanPaint.fontMetrics
+      val urlFm = urlPaint.fontMetrics
+      val storeFm = storePaint.fontMetrics
+      val scanH = scanFm.descent - scanFm.ascent
+      val urlH = urlFm.descent - urlFm.ascent
+      val storeH = max(storeIcon, storeFm.descent - storeFm.ascent)
+      val stackGap = 2.5f * s
+      val rightStackH = scanH + stackGap + urlH + stackGap + 1f * s + storeH
+
+      val measuredRightW = max(
+        max(scanPaint.measureText(scanLabel), urlPaint.measureText(DISPLAY_URL)),
+        kotlin.math.min(storeRowW, maxTextColW)
+      )
+      val actionRowW = qrBox + rowGap + measuredRightW
+      val actionRowH = max(qrBox, rightStackH)
+
+      val trustGap = (if (compact) 8f else 11f) * s
+      val trustPaint = createTextPaint(mutedColor, (if (isStory) 10.5f else if (compact) 8.8f else 9.6f) * s, medium, false, s, false)
+      fitText(trustPaint, freeDetail, width)
+      val trustFm = trustPaint.fontMetrics
+      val trustH = trustFm.descent - trustFm.ascent
+      val botPad = (if (compact) 4f else 8f) * s
+
+      val lowerH = actionRowH + trustGap + trustH + botPad
+
+      val drawLower: (Canvas, Float) -> Unit = { c, startY ->
+        val rowX = centerX - actionRowW / 2f
+        val qrTop = startY + (actionRowH - qrBox) / 2f
+        val qrRadius = 8f * s
+        val qrRect = RectF(rowX, qrTop, rowX + qrBox, qrTop + qrBox)
+        c.drawRoundRect(qrRect, qrRadius, qrRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = Color.WHITE
+          setShadowLayer(6f * s, 0f, 3f * s, Color.argb(if (darkText) 20 else 77, 0, 0, 0))
+        })
+        c.drawRoundRect(qrRect, qrRadius, qrRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = 0.75f * s
+          color = if (darkText) Color.argb(20, 0, 0, 0) else Color.argb(38, 255, 255, 255)
+        })
+        val qrBmp = getCachedQrBitmap(SHARE_URL, kotlin.math.round(qrSize).toInt())
+        if (qrBmp != null) {
+          val dst = Rect(
+            kotlin.math.round(rowX + qrPad).toInt(),
+            kotlin.math.round(qrTop + qrPad).toInt(),
+            kotlin.math.round(rowX + qrPad + qrSize).toInt(),
+            kotlin.math.round(qrTop + qrPad + qrSize).toInt()
+          )
+          c.drawBitmap(qrBmp, null, dst, Paint().apply { isFilterBitmap = false; isAntiAlias = false })
+        }
+
+        val textX = rowX + qrBox + rowGap
+        var curY = startY + (actionRowH - rightStackH) / 2f
+        c.drawText(scanLabel, textX, curY - scanFm.ascent, scanPaint)
+        curY += scanH + stackGap
+        c.drawText(DISPLAY_URL, textX, curY - urlFm.ascent, urlPaint)
+        curY += urlH + stackGap + 1f * s
+
+        var sx = textX
+        val iconSz = storePaint.textSize + 1.0f * s
+        val sCy = curY + storeH / 2f
+        val sTy = sCy - (storeFm.ascent + storeFm.descent) / 2f
+        drawAppleIcon(c, sx, sCy - iconSz / 2f - 0.3f * s, iconSz, subColor)
+        sx += iconSz + storeSpace
+        c.drawText("App Store", sx, sTy, storePaint)
+        sx += storePaint.measureText("App Store") + storeSpace
+        val dotPaint = TextPaint(storePaint).apply { alpha = (Color.alpha(subColor) * 0.55f).toInt() }
+        c.drawText("·", sx, sTy, dotPaint)
+        sx += storePaint.measureText("·") + storeSpace
+        drawGooglePlayIcon(c, sx, sCy - iconSz / 2f, iconSz)
+        sx += iconSz + storeSpace
+        c.drawText("Google Play", sx, sTy, storePaint)
+
+        val trustY = startY + actionRowH + trustGap - trustFm.ascent
+        c.drawText(freeDetail, centerX - trustPaint.measureText(freeDetail) / 2f, trustY, trustPaint)
+      }
+
+      return Triple(upperH, lowerH, drawUpper to drawLower)
     }
 
+    val minGap = (if (compact) 10f else 18f) * baseScale
     var k = 1f
     var built = buildAt(k)
-    while (built.first > shell.middleHeight && k > 0.5f) {
+    while (built.first + built.second + minGap > shell.middleHeight && k > 0.5f) {
       k *= 0.92f
       built = buildAt(k)
     }
-    var drawY = shell.middleTop + max(0f, (shell.middleHeight - built.first) / 2f)
-    for ((h, draw) in built.second) {
-      draw(shell.canvas, drawY)
-      drawY += h
-    }
+    val (upperH, lowerH, drawers) = built
+    val freeSpace = max(0f, shell.middleHeight - upperH - lowerH)
+    val upperY = shell.middleTop + freeSpace * 0.44f
+    val lowerY = shell.middleTop + shell.middleHeight - lowerH
+    drawers.first(shell.canvas, upperY)
+    drawers.second(shell.canvas, lowerY)
 
     finishOuterBorder(
       canvas = shell.canvas,
