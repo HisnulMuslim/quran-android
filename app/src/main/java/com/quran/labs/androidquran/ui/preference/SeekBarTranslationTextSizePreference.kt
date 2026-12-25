@@ -13,6 +13,6 @@ class SeekBarTranslationTextSizePreference(
 
   override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
     super.onProgressChanged(seekBar, progress, fromUser)
-    previewText.textSize = progress.toFloat()
+    previewText?.textSize = progress.toFloat()
   }
 }

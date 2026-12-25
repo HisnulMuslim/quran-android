@@ -21,8 +21,8 @@ class SeekBarTextBrightnessPreference(
 
     val lineColor = Color.argb(progress, 255, 255, 255)
 
-    previewBox.setBackgroundColor(boxColor)
-    previewBoxText.setTextColor(lineColor)
+    previewBox?.setBackgroundColor(boxColor)
+    previewBoxText?.setTextColor(lineColor)
   }
 
   override fun updatePreview() {
@@ -32,8 +32,8 @@ class SeekBarTextBrightnessPreference(
     val boxColor = Color.argb(255, nightModeBackgroundBrightness, nightModeBackgroundBrightness, nightModeBackgroundBrightness)
     val lineColor = Color.argb(textBrightness, 255, 255, 255)
 
-    previewBox.setBackgroundColor(boxColor)
-    previewBoxText.setTextColor(lineColor)
+    previewBox?.setBackgroundColor(boxColor)
+    previewBoxText?.setTextColor(lineColor)
   }
 
 }

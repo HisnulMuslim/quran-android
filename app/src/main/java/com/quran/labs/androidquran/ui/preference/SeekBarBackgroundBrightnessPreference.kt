@@ -21,8 +21,8 @@ class SeekBarBackgroundBrightnessPreference(
     val nightModeTextBrightness = QuranSettings.getInstance(context).nightModeTextBrightness
     val lineColor = Color.argb(nightModeTextBrightness, 255, 255, 255)
 
-    previewBox.setBackgroundColor(boxColor)
-    previewBoxText.setTextColor(lineColor)
+    previewBox?.setBackgroundColor(boxColor)
+    previewBoxText?.setTextColor(lineColor)
   }
 
   override fun updatePreview() {
@@ -32,8 +32,8 @@ class SeekBarBackgroundBrightnessPreference(
     val boxColor = Color.argb(255, nightModeBackgroundBrightness, nightModeBackgroundBrightness, nightModeBackgroundBrightness)
     val lineColor = Color.argb(textBrightness, 255, 255, 255)
 
-    previewBox.setBackgroundColor(boxColor)
-    previewBoxText.setTextColor(lineColor)
+    previewBox?.setBackgroundColor(boxColor)
+    previewBoxText?.setTextColor(lineColor)
   }
 
 }

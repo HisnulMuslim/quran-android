@@ -18,10 +18,10 @@ open class SeekBarPreference(
   attrs: AttributeSet
 ) : Preference(context, attrs), SeekBar.OnSeekBarChangeListener {
 
-  private lateinit var valueText: TextView
-  protected lateinit var previewText: TextView
-  protected lateinit var previewBox: View
-  protected lateinit var previewBoxText: TextView
+  private var valueText: TextView? = null
+  protected var previewText: TextView? = null
+  protected var previewBox: View? = null
+  protected var previewBoxText: TextView? = null
 
   private val suffix = attrs.getAttributeValue(ANDROID_NS, "text")
   private val default = attrs.getAttributeIntValue(
@@ -40,13 +40,13 @@ open class SeekBarPreference(
   override fun onBindViewHolder(holder: PreferenceViewHolder) {
     super.onBindViewHolder(holder)
     val seekBar = holder.findViewById(R.id.seekbar) as SeekBar
-    valueText = holder.findViewById(R.id.value) as TextView
-    previewText = holder.findViewById(R.id.pref_preview) as TextView
+    valueText = holder.findViewById(R.id.value) as? TextView
+    previewText = holder.findViewById(R.id.pref_preview) as? TextView
     previewBox = holder.findViewById(R.id.preview_square)
-    previewBoxText = holder.findViewById(R.id.preview_square_text) as TextView
-    previewText.visibility = getPreviewVisibility()
+    previewBoxText = holder.findViewById(R.id.preview_square_text) as? TextView
+    previewText?.visibility = getPreviewVisibility()
 
-    previewBox.visibility = getPreviewBoxVisibility()
+    previewBox?.visibility = getPreviewBoxVisibility()
 
     seekBar.setOnSeekBarChangeListener(this)
     value = if (shouldDisableView) getPersistedInt(default) else 0
@@ -68,7 +68,7 @@ open class SeekBarPreference(
 
   override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
     val t = QuranUtils.getLocalizedNumber(context, progress)
-    valueText.text = if (suffix == null) t else "$t$suffix"
+    valueText?.text = if (suffix == null) t else "$t$suffix"
     currentValue = progress
   }
 
