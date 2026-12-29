@@ -558,6 +558,7 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
 
       override fun onPageSelected(position: Int) {
         Timber.d("onPageSelected(): %d", position)
+        com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker.recordUserInteraction(this@PagerActivity)
         val page = quranInfo.getPageFromPosition(position, isDualPageVisible)
 
         if (quranSettings.shouldDisplayMarkerPopup()) {
@@ -1191,6 +1192,11 @@ class PagerActivity : AppCompatActivity(), AudioBarListener, OnBookmarkTagsUpdat
     quranSettings.wasShowingTranslation = pagerAdapter.isShowingTranslation
 
     super.onPause()
+  }
+
+  override fun onUserInteraction() {
+    super.onUserInteraction()
+    com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker.recordUserInteraction(this)
   }
 
   override fun onStop() {

@@ -1,12 +1,17 @@
 package com.quran.labs.androidquran
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.res.Resources
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.quran.labs.androidquran.common.audio.DynamicQariCatalog
+import com.quran.labs.androidquran.common.audio.model.playback.AudioStatus
+import com.quran.labs.androidquran.common.audio.model.playback.PlaybackStatus
+import com.quran.labs.androidquran.common.audio.repository.AudioStatusRepository
 import com.quran.labs.androidquran.common.ui.LanguageEnforcer
 import com.quran.labs.androidquran.core.worker.QuranWorkerFactory
 import com.quran.labs.androidquran.di.component.application.ApplicationComponent
@@ -19,6 +24,7 @@ import com.quran.labs.androidquran.util.RecordingLogTree
 import com.quran.labs.androidquran.widget.BookmarksWidgetSubscriber
 import com.quran.mobile.di.QuranApplicationComponent
 import com.quran.mobile.di.QuranApplicationComponentProvider
+import com.quran.mobile.feature.sharestudio.RecitationMilestoneTracker
 import com.quran.mobile.feature.sharestudio.ShareStudioDependencies
 import com.quran.mobile.feature.sharestudio.ShareStudioHost
 import com.quran.mobile.feature.translationview.TranslationViewDependencies
@@ -44,6 +50,7 @@ open class QuranApplication :
   @Inject lateinit var bookmarksWidgetSubscriber: BookmarksWidgetSubscriber
   @Inject lateinit var appShareStudioDependencies: AppShareStudioDependencies
   @Inject lateinit var appTranslationViewDependencies: AppTranslationViewDependencies
+  @Inject lateinit var audioStatusRepository: AudioStatusRepository
   @Inject lateinit var okHttpClient: OkHttpClient
 
   override val shareStudioDependencies: ShareStudioDependencies
@@ -62,6 +69,7 @@ open class QuranApplication :
     applicationComponent = initializeInjector()
     applicationComponent.inject(this)
     initializeWorkManager()
+    setupRecitationMilestoneTracking()
     PushNotificationRouter.ensureNotificationChannel(this)
     PushNotificationRouter.initializeFirebaseMessaging()
     refreshDynamicQariCatalogAsync()
@@ -92,6 +100,41 @@ open class QuranApplication :
   open fun initializeInjector(): ApplicationComponent {
     return DaggerApplicationComponent.factory()
       .generate(this)
+  }
+
+  private fun setupRecitationMilestoneTracking() {
+    RecitationMilestoneTracker.initialize(this)
+    registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+      private var startedActivities = 0
+
+      override fun onActivityStarted(activity: Activity) {
+        if (startedActivities == 0) {
+          RecitationMilestoneTracker.setAppForeground(this@QuranApplication, true)
+        }
+        startedActivities++
+      }
+
+      override fun onActivityStopped(activity: Activity) {
+        startedActivities = (startedActivities - 1).coerceAtLeast(0)
+        if (startedActivities == 0) {
+          RecitationMilestoneTracker.setAppForeground(this@QuranApplication, false)
+        }
+      }
+
+      override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+      override fun onActivityResumed(activity: Activity) {}
+      override fun onActivityPaused(activity: Activity) {}
+      override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+      override fun onActivityDestroyed(activity: Activity) {}
+    })
+
+    CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+      audioStatusRepository.audioPlaybackFlow.collect { status ->
+        val isPlaying =
+          status is AudioStatus.Playback && status.playbackStatus == PlaybackStatus.PLAYING
+        RecitationMilestoneTracker.setAudioPlaying(this@QuranApplication, "quran_audio", isPlaying)
+      }
+    }
   }
 
   open fun refreshDynamicQariCatalogAsync() {

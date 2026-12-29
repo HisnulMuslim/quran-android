@@ -520,5 +520,20 @@
   <string name="share_as_text_title">ಪಠ್ಯವಾಗಿ ಹಂಚಿಕೊಳ್ಳಿ</string>
   <string name="share_as_text_subtitle">ಅರೇಬಿಕ್, ಅನುವಾದ ಮತ್ತು ಉಲ್ಲೇಖವನ್ನು ಸರಳ ಪಠ್ಯವಾಗಿ ಹಂಚಿಕೊಳ್ಳಿ</string>
   <string name="copy_ayah_text_title">ಪಠ್ಯ ನಕಲಿಸಿ</string>
+  <string name="arabic_font">ಅರೇಬಿಕ್ ಫಾಂಟ್</string>
+  <string name="continue_reading">ಓದುವುದನ್ನು ಮುಂದುವರಿಸಿ</string>
+  <string name="font_hafs_bold">ಹಫ್ಸ್ ದಪ್ಪ</string>
+  <string name="font_hafs_classic">ಹಫ್ಸ್ ಕ್ಲಾಸಿಕ್</string>
+  <string name="font_kitab">ಕಿತಾಬ್</string>
+  <string name="prefs_dns_over_https_title">DNS ಓವರ್ HTTPS</string>
+  <string name="prefs_dns_over_https_summary_on">DNS ಓವರ್ HTTPS ಬಳಸಿ (ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ DNS)</string>
+  <string name="prefs_dns_over_https_summary_off">ಸಿಸ್ಟಮ್ DNS ಬಳಸಿ (ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡದ)</string>
+  <string name="update_available_title">ನವೀಕರಣ ಲಭ್ಯವಿದೆ</string>
+  <string name="update_available_message">ಆ್ಯಪ್‌ನ ಹೊಸ ಆವೃತ್ತಿ ಲಭ್ಯವಿದೆ. ಆ್ಯಪ್ ಬಳಸುವುದನ್ನು ಮುಂದುವರಿಸಲು ದಯವಿಟ್ಟು ನವೀಕರಿಸಿ.</string>
+  <string name="update_available_optional_message">ಸುಧಾರಣೆಗಳು ಮತ್ತು ದೋಷ ಪರಿಹಾರಗಳೊಂದಿಗೆ ಆ್ಯಪ್‌ನ ಹೊಸ ಆವೃತ್ತಿ ಲಭ್ಯವಿದೆ.</string>
+  <string name="update_forced_message">ಆ್ಯಪ್ ಬಳಸುವುದನ್ನು ಮುಂದುವರಿಸಲು ಈ ನವೀಕರಣ ಅಗತ್ಯವಿದೆ.</string>
+  <string name="update_now">ಈಗ ನವೀಕರಿಸಿ</string>
+  <string name="update_postpone">ನಂತರ ನೆನಪಿಸಿ</string>
+  <string name="update_version_info">ಪ್ರಸ್ತುತ: v%1$s | ಇತ್ತೀಚಿನದು: v%2$s</string>
 
 </resources>

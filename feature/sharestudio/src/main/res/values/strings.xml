@@ -168,8 +168,8 @@
   <string name="share_caption_none_video">Only the video is shared, with no message.</string>
   <string name="share_caption_none_image">Only the image is shared, with no message.</string>
   <!-- App end card (video outro) -->
-  <string name="share_end_card_headline">Share the Quran, beautifully.</string>
-  <string name="share_end_card_subline">Create recitation videos in seconds</string>
+  <string name="share_end_card_headline">Create &amp; Share Quran Videos</string>
+  <string name="share_end_card_subline">With recitation, translation &amp; custom backgrounds</string>
   <string name="share_end_card_free_detail">Free forever • No ads</string>
   <string name="share_end_card_scan">Scan to download</string>
   <string name="share_end_card_title">App End Card</string>

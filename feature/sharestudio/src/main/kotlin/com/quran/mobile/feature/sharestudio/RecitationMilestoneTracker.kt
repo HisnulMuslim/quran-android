@@ -122,6 +122,8 @@ object RecitationMilestoneTracker {
   @Volatile
   private var isAppForeground = false
   @Volatile
+  private var isReadingSurfaceActive = true
+  @Volatile
   private var lastInteractionElapsedMs = 0L
   @Volatile
   private var dirtyTicksSinceFlush = 0
@@ -165,12 +167,28 @@ object RecitationMilestoneTracker {
     return _state.value
   }
 
+  fun setReadingSurfaceActive(context: Context, active: Boolean) {
+    initialize(context)
+    isReadingSurfaceActive = active
+    if (active) {
+      lastInteractionElapsedMs = SystemClock.elapsedRealtime()
+      if (isAppForeground) {
+        ensureTickerRunning()
+      }
+    } else {
+      flushNow()
+      stopTickerIfUnneeded()
+    }
+  }
+
   fun setAppForeground(context: Context, foreground: Boolean) {
     initialize(context)
     isAppForeground = foreground
     if (foreground) {
       lastInteractionElapsedMs = SystemClock.elapsedRealtime()
-      ensureTickerRunning()
+      if (isReadingSurfaceActive || activeAudioSources.isNotEmpty()) {
+        ensureTickerRunning()
+      }
     } else {
       flushNow()
       updateFridayStateOnly()
@@ -181,7 +199,7 @@ object RecitationMilestoneTracker {
   fun recordUserInteraction(context: Context) {
     initialize(context)
     lastInteractionElapsedMs = SystemClock.elapsedRealtime()
-    if (isAppForeground) {
+    if (isAppForeground && (isReadingSurfaceActive || activeAudioSources.isNotEmpty())) {
       ensureTickerRunning()
     }
   }
@@ -318,7 +336,7 @@ object RecitationMilestoneTracker {
 
   private fun stopTickerIfUnneeded() {
     val nowElapsed = SystemClock.elapsedRealtime()
-    if (!shouldKeepTickerRunning(isAppForeground, nowElapsed, lastInteractionElapsedMs, activeAudioSources.size)) {
+    if (!shouldKeepTickerRunning(isAppForeground && isReadingSurfaceActive, nowElapsed, lastInteractionElapsedMs, activeAudioSources.size)) {
       tickerJob?.cancel()
       tickerJob = null
     }
@@ -327,8 +345,9 @@ object RecitationMilestoneTracker {
   private fun tickOneSecond(): Boolean {
     val nowElapsed = SystemClock.elapsedRealtime()
     val isFriday = _state.value.isDebugFridayForced || isCalendarFriday()
+    val foregroundReading = isAppForeground && isReadingSurfaceActive
     val increment = computeIncrementForTick(
-      isForeground = isAppForeground,
+      isForeground = foregroundReading,
       nowElapsedMs = nowElapsed,
       lastInteractionElapsedMs = lastInteractionElapsedMs,
       activeAudioSourceCount = activeAudioSources.size,
@@ -344,7 +363,7 @@ object RecitationMilestoneTracker {
       }
     }
     return shouldKeepTickerRunning(
-      isForeground = isAppForeground,
+      isForeground = foregroundReading,
       nowElapsedMs = nowElapsed,
       lastInteractionElapsedMs = lastInteractionElapsedMs,
       activeAudioSourceCount = activeAudioSources.size

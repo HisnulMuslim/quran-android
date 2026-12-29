@@ -442,5 +442,32 @@
   <string name="share_as_text_title">مشاركة كنص</string>
   <string name="share_as_text_subtitle">مشاركة النص العربي والترجمة والمرجع كنص عادي</string>
   <string name="copy_ayah_text_title">نسخ النص</string>
+  <string name="arabic_font">الخط العربي</string>
+  <string name="continue_reading">متابعة القراءة</string>
+  <string name="font_hafs_bold">حفص عريض</string>
+  <string name="font_hafs_classic">حفص كلاسيكي</string>
+  <string name="font_kitab">كتاب</string>
+  <string name="more_arabic">اقرأ المزيد…</string>
+  <string name="notification_channel_general">التحديثات والإعلانات</string>
+  <string name="post_notification_permission">هل تسمح لتطبيق القرآن الكريم بإرسال الإشعارات؟ يُستخدم هذا فقط لإبلاغك بحالة التنزيل أو التنبيه عند تحديث الملفات الصوتية تلقائيًا.</string>
+  <string name="prefs_ayah_text_title">حجم نص الآية</string>
+  <string name="prefs_dns_over_https_title">DNS عبر HTTPS</string>
+  <string name="prefs_dns_over_https_summary_on">استخدام DNS عبر HTTPS (نظام DNS مشفّر)</string>
+  <string name="prefs_dns_over_https_summary_off">استخدام DNS النظام (غير مشفّر)</string>
+  <string name="prefs_export_csv_title">تصدير CSV</string>
+  <string name="prefs_export_csv_summary">تصدير نسخة من الإشارات المرجعية والوسوم بصيغة CSV</string>
+  <string name="push_message_share">مشاركة</string>
+  <string name="translation_font">خط الترجمة</string>
+  <string name="translation_font_bold">عريض</string>
+  <string name="translation_font_sans">بدون تذييل (Sans)</string>
+  <string name="translation_font_serif">مُذيّل (Serif)</string>
+  <string name="translation_font_system">النظام</string>
+  <string name="update_available_title">تحديث متاح</string>
+  <string name="update_available_message">يتوفر إصدار جديد من التطبيق. يرجى التحديث لمتابعة استخدام التطبيق.</string>
+  <string name="update_available_optional_message">يتوفر إصدار جديد من التطبيق يتضمن تحسينات وإصلاحات للأخطاء.</string>
+  <string name="update_forced_message">هذا التحديث مطلوب لمتابعة استخدام التطبيق.</string>
+  <string name="update_now">تحديث الآن</string>
+  <string name="update_postpone">ذكّرني لاحقًا</string>
+  <string name="update_version_info">الحالي: v%1$s | الأحدث: v%2$s</string>
 
 </resources>

@@ -168,8 +168,8 @@
   <string name="share_caption_none_video">ಸಂದೇಶವಿಲ್ಲದೆ ವೀಡಿಯೊ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
   <string name="share_caption_none_image">ಸಂದೇಶವಿಲ್ಲದೆ ಚಿತ್ರ ಮಾತ್ರ ಹಂಚಿಕೊಳ್ಳಲಾಗುತ್ತದೆ.</string>
   <!-- App end card (video outro) -->
-  <string name="share_end_card_headline">ಕುರ್‌ಆನ್ ಅನ್ನು ಸುಂದರವಾಗಿ ಹಂಚಿಕೊಳ್ಳಿ</string>
-  <string name="share_end_card_subline">ಕೆಲವೇ ಕ್ಷಣಗಳಲ್ಲಿ ಪಠಣ ವೀಡಿಯೊಗಳನ್ನು ರಚಿಸಿ</string>
+  <string name="share_end_card_headline">ಕುರ್‌ಆನ್ ವೀಡಿಯೊಗಳನ್ನು ರಚಿಸಿ ಮತ್ತು ಹಂಚಿಕೊಳ್ಳಿ</string>
+  <string name="share_end_card_subline">ಪಠಣ, ಅನುವಾದ ಮತ್ತು ಕಸ್ಟಮ್ ಹಿನ್ನೆಲೆಗಳೊಂದಿಗೆ</string>
   <string name="share_end_card_free_detail">ಸದಾ ಉಚಿತ • ಜಾಹೀರಾತುಗಳಿಲ್ಲ</string>
   <string name="share_end_card_scan">ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ</string>
   <string name="share_end_card_title">ಆ್ಯಪ್ ಅಂತಿಮ ಕಾರ್ಡ್</string>

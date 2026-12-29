@@ -168,8 +168,8 @@
   <string name="share_caption_none_video">يُشارك الفيديو وحده دون رسالة.</string>
   <string name="share_caption_none_image">تُشارك الصورة وحدها دون رسالة.</string>
   <!-- App end card (video outro) -->
-  <string name="share_end_card_headline">شارك القرآن بأسلوبٍ جميل</string>
-  <string name="share_end_card_subline">أنشئ مقاطع تلاوة في ثوانٍ</string>
+  <string name="share_end_card_headline">أنشئ وشارك فيديوهات القرآن</string>
+  <string name="share_end_card_subline">مع التلاوة والترجمة وخلفيات مخصّصة</string>
   <string name="share_end_card_free_detail">مجاني دائمًا • بلا إعلانات</string>
   <string name="share_end_card_scan">امسح للتحميل</string>
   <string name="share_end_card_title">بطاقة التطبيق الختامية</string>
