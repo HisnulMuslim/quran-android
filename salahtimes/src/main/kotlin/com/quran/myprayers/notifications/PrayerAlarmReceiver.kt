@@ -58,20 +58,22 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
     PrayerNotificationScheduler.ensureChannels(context, settings)
 
-    val prayerName = context.getString(slot.labelResId())
+    // Before Android 13 a receiver's context does not carry the app's chosen language.
+    val strings = SalahWidgets.localizedContext(context, settings)
+    val prayerName = strings.getString(slot.labelResId())
     val formattedTime = PrayerTimeCalculator.formatMinutes(
       minutesOfDay,
       is24Hour = DateFormat.is24HourFormat(context)
     )
     val title = if (isIqama) {
-      context.getString(R.string.notif_iqama_title, prayerName)
+      strings.getString(R.string.notif_iqama_title, prayerName)
     } else {
-      context.getString(R.string.notif_prayer_title, prayerName)
+      strings.getString(R.string.notif_prayer_title, prayerName)
     }
     val body = if (isIqama) {
-      context.getString(R.string.notif_iqama_body, prayerName, formattedTime)
+      strings.getString(R.string.notif_iqama_body, prayerName, formattedTime)
     } else {
-      context.getString(R.string.notif_prayer_body, prayerName, formattedTime)
+      strings.getString(R.string.notif_prayer_body, prayerName, formattedTime)
     }
 
     val launchIntent = Intent(context, MainActivity::class.java).apply {

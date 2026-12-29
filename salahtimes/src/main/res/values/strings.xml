@@ -70,6 +70,8 @@
 
   <string name="settings_section_prayer">Prayer Time Settings</string>
   <string name="settings_calc_method">Prayer Times Method</string>
+  <string name="settings_ramadan_isha">Isha in Ramadan</string>
+  <string name="ramadan_isha_minutes">%1$d minutes after Maghrib</string>
   <string name="settings_asr_method">Asr Method</string>
   <string name="asr_shafi">Shafi, Maliki and Hanbali</string>
   <string name="asr_hanafi">Hanafi</string>
@@ -157,7 +159,7 @@
   <string name="settings_hijri_maghrib_desc">Advance the Hijri date at sunset</string>
   <string name="iqama_in_fmt">%1$s Iqama in %2$s</string>
   <string name="iqama_short_fmt">Iqama in %s</string>
-  <string name="iqama_badge_fmt">IQ %1$dM</string>
+  <string name="iqama_badge_title">Iqama</string>
   <string name="widget_prayer_in_fmt">%1$s · %2$s</string>
   <string name="last_third_label">Last Third of the Night</string>
   <string name="last_third_short">Last Third of Night</string>

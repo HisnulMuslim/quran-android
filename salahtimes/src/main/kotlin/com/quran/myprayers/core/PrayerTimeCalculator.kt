@@ -95,6 +95,7 @@ data class PrayerCityPreset(
     if (locale.language == "ar") countryAr else countryEn
 }
 
+/** Minutes from local midnight. Isha can be past 1440 when it falls after midnight. */
 data class DailyPrayerSchedule(
   val fajrMinutes: Int,
   val sunriseMinutes: Int,
@@ -125,6 +126,11 @@ data class PrayerRowCountdown(
  * Completely offline, zero external dependencies.
  */
 object PrayerTimeCalculator {
+
+  /** Umm Al-Qura Isha in Ramadan: the usual 90 minutes unless the user chooses 120. */
+  const val DEFAULT_RAMADAN_ISHA_MINUTES = 90
+  val RAMADAN_ISHA_OPTIONS = listOf(90, 120)
+  private const val RAMADAN = 9
 
   val CITY_PRESETS: List<PrayerCityPreset> = listOf(
     // Saudi Arabia & Gulf
@@ -191,21 +197,24 @@ object PrayerTimeCalculator {
     PrayerCityPreset("nairobi", "Nairobi", "نيروبي", "Kenya", "كينيا", -1.2921, 36.8219, "Africa/Nairobi", PrayerCalcMethod.EGYPTIAN)
   )
 
+  /** First-launch city for the phone's time zone: a preset city, else the zone's own main city. */
   fun findPresetByTimeZone(tzId: String): PrayerCityPreset {
-    CITY_PRESETS.firstOrNull { it.timeZoneId.equals(tzId, ignoreCase = true) }?.let { return it }
-    return when {
-      tzId.startsWith("America/") -> CITY_PRESETS.first { it.id == "newyork" }
-      tzId.startsWith("Europe/London") -> CITY_PRESETS.first { it.id == "london" }
-      tzId.startsWith("Europe/") -> CITY_PRESETS.first { it.id == "paris" }
-      tzId.startsWith("Australia/") -> CITY_PRESETS.first { it.id == "sydney" }
-      tzId.contains("Kolkata", ignoreCase = true) -> CITY_PRESETS.first { it.id == "bengaluru" }
-      tzId.contains("Karachi", ignoreCase = true) -> CITY_PRESETS.first { it.id == "karachi" }
-      tzId.contains("Dhaka", ignoreCase = true) -> CITY_PRESETS.first { it.id == "dhaka" }
-      tzId.contains("Singapore", ignoreCase = true) -> CITY_PRESETS.first { it.id == "singapore" }
-      tzId.contains("Jakarta", ignoreCase = true) -> CITY_PRESETS.first { it.id == "jakarta" }
-      tzId.contains("Kuala_Lumpur", ignoreCase = true) -> CITY_PRESETS.first { it.id == "kualalumpur" }
-      else -> CITY_PRESETS.first { it.id == "riyadh" }
+    val id = TimeZoneCities.canonicalId(tzId)
+    CITY_PRESETS.firstOrNull { it.timeZoneId.equals(id, ignoreCase = true) }?.let { return it }
+    TimeZoneCities.find(id)?.let { zone ->
+      return PrayerCityPreset(
+        id = "zone_$tzId",
+        nameEn = zone.cityName,
+        nameAr = zone.cityName,
+        countryEn = "",
+        countryAr = "",
+        latitude = zone.latitude,
+        longitude = zone.longitude,
+        timeZoneId = tzId, // the phone's own spelling, so it is always a valid id there
+        defaultMethod = suggestCalcMethod(zone.latitude, zone.longitude, id)
+      )
     }
+    return CITY_PRESETS.first { it.id == "riyadh" }
   }
 
   fun suggestCalcMethod(
@@ -256,7 +265,9 @@ object PrayerTimeCalculator {
     longitude: Double,
     timeZone: TimeZone,
     method: PrayerCalcMethod,
-    madhab: AsrMadhab
+    madhab: AsrMadhab,
+    ramadanIshaMinutes: Int = DEFAULT_RAMADAN_ISHA_MINUTES,
+    hijriOffsetDays: Int = 0
   ): DailyPrayerSchedule {
     val noon = Calendar.getInstance(timeZone).apply {
       set(Calendar.YEAR, year)
@@ -268,6 +279,9 @@ object PrayerTimeCalculator {
       set(Calendar.MILLISECOND, 0)
     }
     val offsetHours = timeZone.getOffset(noon.timeInMillis) / 3_600_000.0
+    val useRamadanInterval = method == PrayerCalcMethod.UMM_AL_QURA &&
+      ramadanIshaMinutes != method.ishaIntervalMinutes &&
+      HijriCalendar.gregorianToHijri(year, month1Based, dayOfMonth, hijriOffsetDays).month1Based == RAMADAN
     return calculateDailySchedule(
       year = year,
       month1Based = month1Based,
@@ -276,7 +290,8 @@ object PrayerTimeCalculator {
       longitude = longitude,
       timeZoneOffsetHours = offsetHours,
       method = method,
-      madhab = madhab
+      madhab = madhab,
+      ishaIntervalMinutes = if (useRamadanInterval) ramadanIshaMinutes else method.ishaIntervalMinutes
     )
   }
 
@@ -288,22 +303,24 @@ object PrayerTimeCalculator {
   fun buildRowCountdowns(
     today: DailyPrayerSchedule,
     tomorrow: DailyPrayerSchedule,
-    nowMinutesOfDay: Int
+    nowMinutesOfDay: Int,
+    yesterday: DailyPrayerSchedule? = null
   ): List<PrayerRowCountdown> {
     val rawDiffs = PrayerSlot.entries.map { slot ->
       val todayMin = today.minutesFor(slot)
-      val diff = if (todayMin > nowMinutesOfDay) {
-        todayMin - nowMinutesOfDay
-      } else {
-        (1440 - nowMinutesOfDay) + tomorrow.minutesFor(slot)
+      // Last night's Isha when it falls after midnight and is still to come.
+      val carriedMin = yesterday?.let { it.minutesFor(slot) - 1440 }?.takeIf { it > nowMinutesOfDay }
+      when {
+        carriedMin != null -> Triple(slot, carriedMin, carriedMin - nowMinutesOfDay)
+        todayMin > nowMinutesOfDay -> Triple(slot, todayMin, todayMin - nowMinutesOfDay)
+        else -> Triple(slot, todayMin, (1440 - nowMinutesOfDay) + tomorrow.minutesFor(slot))
       }
-      slot to diff
     }
-    val nextSlot = rawDiffs.minByOrNull { it.second }?.first ?: PrayerSlot.FAJR
-    return rawDiffs.map { (slot, diff) ->
+    val nextSlot = rawDiffs.minByOrNull { it.third }?.first ?: PrayerSlot.FAJR
+    return rawDiffs.map { (slot, minutes, diff) ->
       PrayerRowCountdown(
         slot = slot,
-        minutesOfDay = today.minutesFor(slot),
+        minutesOfDay = minutes,
         minutesUntil = diff,
         isNext = slot == nextSlot
       )
@@ -318,7 +335,8 @@ object PrayerTimeCalculator {
     longitude: Double,
     timeZoneOffsetHours: Double,
     method: PrayerCalcMethod,
-    madhab: AsrMadhab
+    madhab: AsrMadhab,
+    ishaIntervalMinutes: Int? = method.ishaIntervalMinutes
   ): DailyPrayerSchedule {
     var y = year
     var m = month1Based
@@ -341,7 +359,7 @@ object PrayerTimeCalculator {
     val eqtHours = fixHourSigned(q / 15.0 - raHours)
 
     val clampedLat = latitude.coerceIn(-65.0, 65.0)
-    val transit = 12.0 + timeZoneOffsetHours - longitude / 15.0 - eqtHours
+    val transit = fixHours(12.0 + timeZoneOffsetHours - longitude / 15.0 - eqtHours)
 
     val sunHorizonT = hourAngleForSunDepression(clampedLat, decl, 0.8333) ?: 6.0
     val sunriseHours = transit - sunHorizonT
@@ -363,7 +381,7 @@ object PrayerTimeCalculator {
     val asrHours = transit + asrT
 
     val ishaHours = when {
-      method.ishaIntervalMinutes != null -> maghribHours + method.ishaIntervalMinutes / 60.0
+      ishaIntervalMinutes != null -> maghribHours + ishaIntervalMinutes / 60.0
       method.ishaAngle != null -> {
         val ishaT = hourAngleForSunDepression(clampedLat, decl, method.ishaAngle)
         if (ishaT != null) transit + ishaT else sunsetHours + nightDuration / 7.0
@@ -371,12 +389,12 @@ object PrayerTimeCalculator {
       else -> maghribHours + 1.5
     }
 
-    val fajrMin = toClampedMinute(fajrHours)
-    val sunriseMin = toClampedMinute(sunriseHours).coerceAtLeast(fajrMin + 10)
-    val dhuhrMin = toClampedMinute(transit).coerceAtLeast(sunriseMin + 10)
-    val asrMin = toClampedMinute(asrHours).coerceAtLeast(dhuhrMin + 10)
-    val maghribMin = toClampedMinute(maghribHours).coerceAtLeast(asrMin + 10)
-    val ishaMin = toClampedMinute(ishaHours).coerceAtLeast(maghribMin + 15)
+    val fajrMin = toMinute(fajrHours)
+    val sunriseMin = toMinute(sunriseHours).coerceAtLeast(fajrMin + 10)
+    val dhuhrMin = toMinute(transit).coerceAtLeast(sunriseMin + 10)
+    val asrMin = toMinute(asrHours).coerceAtLeast(dhuhrMin + 10)
+    val maghribMin = toMinute(maghribHours).coerceAtLeast(asrMin + 10)
+    val ishaMin = toMinute(ishaHours).coerceAtLeast(maghribMin + 15)
 
     return DailyPrayerSchedule(
       fajrMinutes = fajrMin,
@@ -406,9 +424,9 @@ object PrayerTimeCalculator {
     return acos(cosH) * 180.0 / PI / 15.0
   }
 
-  private fun toClampedMinute(hours: Double): Int {
-    val mins = (hours * 60.0).roundToInt()
-    return ((mins % 1440) + 1440) % 1440
+  /** Not wrapped at midnight: a summer Isha at 00:30 is minute 1470 of the day it belongs to. */
+  private fun toMinute(hours: Double): Int {
+    return (hours * 60.0).roundToInt()
   }
 
   private fun fixAngle(deg: Double): Double {

@@ -3,6 +3,7 @@ package com.quran.myprayers.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -53,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.annotation.RequiresApi
+import androidx.core.app.ActivityCompat
 import androidx.core.os.LocaleListCompat
 import com.quran.myprayers.BuildConfig
 import com.quran.myprayers.R
@@ -63,6 +66,7 @@ import com.quran.myprayers.core.PrayerCalcMethod
 import com.quran.myprayers.core.PrayerPreferences
 import com.quran.myprayers.core.PrayerSettings
 import com.quran.myprayers.core.PrayerSlot
+import com.quran.myprayers.core.PrayerTimeCalculator
 import com.quran.myprayers.notifications.PrayerNotificationScheduler
 import java.util.Locale
 
@@ -78,6 +82,7 @@ fun SettingsScreen(
 
   var showLanguageDialog by remember { mutableStateOf(false) }
   var showMethodDialog by remember { mutableStateOf(false) }
+  var showRamadanIshaDialog by remember { mutableStateOf(false) }
   var showAsrDialog by remember { mutableStateOf(false) }
   var showHijriDialog by remember { mutableStateOf(false) }
   var showIqamaDialog by remember { mutableStateOf(false) }
@@ -167,6 +172,13 @@ fun SettingsScreen(
         subtitle = settings.calcMethod.displayName(locale),
         onClick = { showMethodDialog = true }
       )
+      if (settings.calcMethod == PrayerCalcMethod.UMM_AL_QURA) {
+        SettingsItem(
+          title = stringResource(R.string.settings_ramadan_isha),
+          subtitle = stringResource(R.string.ramadan_isha_minutes, settings.ramadanIshaMinutes),
+          onClick = { showRamadanIshaDialog = true }
+        )
+      }
       SettingsItem(
         title = stringResource(R.string.settings_asr_method),
         subtitle = when (settings.asrMadhab) {
@@ -205,7 +217,16 @@ fun SettingsScreen(
           if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !PrayerNotificationScheduler.hasNotificationPermission(context)
           ) {
-            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val activity = context.findActivity()
+            val canAsk = !PrayerPreferences.wasNotificationPermissionAsked(context) || activity == null ||
+              ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+            if (canAsk) {
+              PrayerPreferences.markNotificationPermissionAsked(context)
+              notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+              // Android no longer shows the prompt after repeated refusals; only its settings can allow it.
+              openNotificationSettings(context)
+            }
           } else {
             PrayerPreferences.update(context) { it.copy(notificationsEnabled = enabled) }
             PrayerNotificationScheduler.rescheduleAll(context)
@@ -326,11 +347,28 @@ fun SettingsScreen(
       options = PrayerCalcMethod.entries.map { it to it.displayName(locale) },
       selected = settings.calcMethod,
       onSelect = { method ->
-        PrayerPreferences.update(context) { it.copy(calcMethod = method) }
+        PrayerPreferences.update(context) { it.copy(calcMethod = method, calcMethodIsManual = true) }
         PrayerNotificationScheduler.rescheduleAll(context)
         showMethodDialog = false
       },
       onDismiss = { showMethodDialog = false }
+    )
+  }
+
+  // Ramadan Isha Dialog (Umm Al-Qura only)
+  if (showRamadanIshaDialog) {
+    SingleChoiceDialog(
+      title = stringResource(R.string.settings_ramadan_isha),
+      options = PrayerTimeCalculator.RAMADAN_ISHA_OPTIONS.map {
+        it to stringResource(R.string.ramadan_isha_minutes, it)
+      },
+      selected = settings.ramadanIshaMinutes,
+      onSelect = { minutes ->
+        PrayerPreferences.update(context) { it.copy(ramadanIshaMinutes = minutes) }
+        PrayerNotificationScheduler.rescheduleAll(context)
+        showRamadanIshaDialog = false
+      },
+      onDismiss = { showRamadanIshaDialog = false }
     )
   }
 
@@ -394,6 +432,22 @@ fun SettingsScreen(
       onDismiss = { showIqamaDialog = false }
     )
   }
+}
+
+private fun Context.findActivity(): Activity? {
+  var current: Context? = this
+  while (current is ContextWrapper) {
+    if (current is Activity) return current
+    current = current.baseContext
+  }
+  return null
+}
+
+@RequiresApi(Build.VERSION_CODES.O)
+private fun openNotificationSettings(context: Context) {
+  val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+  runCatching { context.startActivity(intent) }
 }
 
 @Composable

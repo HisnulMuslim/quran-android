@@ -70,6 +70,8 @@
 
   <string name="settings_section_prayer">إعدادات أوقات الصلاة</string>
   <string name="settings_calc_method">طريقة حساب الأوقات</string>
+  <string name="settings_ramadan_isha">العشاء في رمضان</string>
+  <string name="ramadan_isha_minutes">بعد المغرب بـ %1$d دقيقة</string>
   <string name="settings_asr_method">مذهب العصر</string>
   <string name="asr_shafi">الشافعي والمالكي والحنبلي</string>
   <string name="asr_hanafi">الحنفي</string>
@@ -157,7 +159,7 @@
   <string name="settings_hijri_maghrib_desc">تقديم التاريخ الهجري عند غروب الشمس</string>
   <string name="iqama_in_fmt">إقامة %1$s بعد %2$s</string>
   <string name="iqama_short_fmt">الإقامة بعد %s</string>
-  <string name="iqama_badge_fmt">إق %1$dد</string>
+  <string name="iqama_badge_title">الإقامة</string>
   <string name="widget_prayer_in_fmt">%1$s · %2$s</string>
   <string name="last_third_label">الثلث الأخير من الليل</string>
   <string name="last_third_short">الثلث الأخير من الليل</string>

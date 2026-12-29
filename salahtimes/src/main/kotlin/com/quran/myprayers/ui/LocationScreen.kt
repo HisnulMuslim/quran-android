@@ -77,14 +77,7 @@ fun LocationScreen(
       detectingGps = false
       if (detected != null) {
         PrayerPreferences.update(context) {
-          it.copy(
-            cityName = detected.name,
-            latitude = detected.latitude,
-            longitude = detected.longitude,
-            timeZoneId = detected.timeZoneId,
-            isFromDevice = true,
-            calcMethod = detected.suggestedMethod
-          )
+          it.withPlace(detected, fromDevice = true)
         }
         PrayerNotificationScheduler.rescheduleAll(context)
         Toast.makeText(
@@ -285,14 +278,7 @@ fun LocationScreen(
                 searchingOnline = false
                 if (found != null) {
                   PrayerPreferences.update(context) {
-                    it.copy(
-                      cityName = found.name,
-                      latitude = found.latitude,
-                      longitude = found.longitude,
-                      timeZoneId = found.timeZoneId,
-                      isFromDevice = false,
-                      calcMethod = found.suggestedMethod
-                    )
+                    it.withPlace(found, fromDevice = false)
                   }
                   PrayerNotificationScheduler.rescheduleAll(context)
                   searchQuery = ""
@@ -339,6 +325,7 @@ fun LocationScreen(
                 timeZoneId = city.timeZoneId,
                 isFromDevice = false,
                 calcMethod = city.defaultMethod,
+                calcMethodIsManual = false,
                 asrMadhab = city.defaultMadhab
               )
             }

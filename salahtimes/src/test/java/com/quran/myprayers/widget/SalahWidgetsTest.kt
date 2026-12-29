@@ -128,4 +128,19 @@ class SalahWidgetsTest {
     // Last third lies between Maghrib and tomorrow's Fajr
     assertThat(maghribState.lastThirdMillis).isGreaterThan(maghribAt)
   }
+
+  @Test
+  fun lateIshaStaysNextAfterMidnight() {
+    PrayerPreferences.update(context) {
+      it.copy(
+        cityName = "Paris", latitude = 48.8566, longitude = 2.3522, timeZoneId = "Europe/Paris",
+        calcMethod = com.quran.myprayers.core.PrayerCalcMethod.MWL
+      )
+    }
+    val now = Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris")).apply { clear(); set(2027, Calendar.JULY, 21, 0, 1) }
+    val state = SalahWidgets.computeState(context, now)
+    assertThat(state.next.slot).isEqualTo(PrayerSlot.ISHA)
+    assertThat(state.rows.last().status).isEqualTo(SalahWidgetRowStatus.NEXT)
+    assertThat(SalahWidgets.nextChangeMillis(context, now)).isEqualTo(state.next.atMillis)
+  }
 }

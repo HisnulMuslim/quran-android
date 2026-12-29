@@ -194,8 +194,11 @@ object SalahWidgets {
 
     // Today's times until midnight (Isha's time runs to about then); after Isha only the next
     // prayer and its countdown look ahead to tomorrow's Fajr. Same rule as Video Quran.
-    val shown = today
-    val nextPair = (today + tomorrow).first { it.second > nowMillis }
+    // Last night's Isha stays in the list while it, or its iqama, is still to come after midnight.
+    val lastIsha = yesterday.last()
+    val lastIshaPending = lastIsha.second + iqamaDurationMillis(settings, PrayerSlot.ISHA) > nowMillis
+    val shown = if (lastIshaPending) today.dropLast(1) + lastIsha else today
+    val nextPair = (yesterday + today + tomorrow).first { it.second > nowMillis }
 
     val activeIqama = shown.lastOrNull { (slot, at) ->
       val duration = iqamaDurationMillis(settings, slot)
@@ -290,7 +293,7 @@ object SalahWidgets {
     val baseDay = Calendar.getInstance(tz).apply { timeInMillis = now.timeInMillis }
     val nowMillis = baseDay.timeInMillis
     val candidates = mutableListOf(atMinutes(shifted(baseDay, 1), 0))
-    for (offset in 0..1) {
+    for (offset in -1..1) {
       timesForDay(settings, shifted(baseDay, offset), tz).forEach { (slot, at) ->
         candidates += at
         val duration = iqamaDurationMillis(settings, slot)
@@ -432,7 +435,9 @@ object SalahWidgets {
       longitude = settings.longitude,
       timeZone = tz,
       method = settings.calcMethod,
-      madhab = settings.asrMadhab
+      madhab = settings.asrMadhab,
+      ramadanIshaMinutes = settings.ramadanIshaMinutes,
+      hijriOffsetDays = settings.hijriOffsetDays
     )
     return PrayerSlot.entries.map { slot ->
       slot to atMinutes(day, schedule.minutesFor(slot))
@@ -443,10 +448,10 @@ object SalahWidgets {
     (base.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, days) }
 
   private fun atMinutes(day: Calendar, minutes: Int): Long = (day.clone() as Calendar).apply {
+    // Set as clock time, not added to midnight, so clock-change days are not an hour off.
     set(Calendar.HOUR_OF_DAY, 0)
-    set(Calendar.MINUTE, 0)
+    set(Calendar.MINUTE, minutes)
     set(Calendar.SECOND, 0)
     set(Calendar.MILLISECOND, 0)
-    add(Calendar.MINUTE, minutes)
   }.timeInMillis
 }

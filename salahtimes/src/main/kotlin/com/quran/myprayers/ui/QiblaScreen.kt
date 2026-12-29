@@ -1,6 +1,7 @@
 package com.quran.myprayers.ui
 
 import android.content.Context
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -64,11 +65,18 @@ fun QiblaScreen(
     QiblaCalculator.bearingDegrees(settings.latitude, settings.longitude).toFloat()
   }
 
+  // Sensors point to magnetic north; the Qibla bearing is from true north.
+  val declination = remember(settings.latitude, settings.longitude) {
+    GeomagneticField(
+      settings.latitude.toFloat(), settings.longitude.toFloat(), 0f, System.currentTimeMillis()
+    ).declination
+  }
+
   var rotationEnabled by remember { mutableStateOf(true) }
   var azimuthDeg by remember { mutableFloatStateOf(0f) }
   var hasSensor by remember { mutableStateOf(true) }
 
-  DisposableEffect(context, rotationEnabled) {
+  DisposableEffect(context, rotationEnabled, declination) {
     val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     val rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     val accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -105,7 +113,7 @@ fun QiblaScreen(
             else -> null
           }
           if (rawAzimuth != null) {
-            val delta = QiblaCalculator.shortestAngleDelta(smoothedAzimuth, rawAzimuth)
+            val delta = QiblaCalculator.shortestAngleDelta(smoothedAzimuth, rawAzimuth + declination)
             smoothedAzimuth = ((smoothedAzimuth + delta * 0.18f) % 360f + 360f) % 360f
             azimuthDeg = smoothedAzimuth
           }

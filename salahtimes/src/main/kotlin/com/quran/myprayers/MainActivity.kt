@@ -1,10 +1,14 @@
 package com.quran.myprayers
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,6 +77,8 @@ import com.quran.myprayers.core.PrayerPreferences
 import com.quran.myprayers.core.WidgetTheme
 import com.quran.myprayers.notifications.PrayerNotificationScheduler
 import com.quran.myprayers.ui.CalendarScreen
+import com.quran.myprayers.ui.ExactAlarmDialog
+import com.quran.myprayers.ui.ExactAlarmPrompt
 import com.quran.myprayers.ui.LocationScreen
 import com.quran.myprayers.ui.PrayerTimesScreen
 import com.quran.myprayers.ui.QiblaScreen
@@ -143,20 +149,37 @@ private fun MyPrayersApp(
     }
   }
 
+  // Alerts are on by default, so ask for the permission they need on first launch (Android 13+).
+  // If it is refused, turn the setting off so the screen never shows alerts that cannot arrive.
+  var showExactAlarmAsk by remember { mutableStateOf(false) }
+  val notificationPermLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    PrayerPreferences.update(context) { it.copy(notificationsEnabled = granted) }
+    PrayerNotificationScheduler.rescheduleAll(context)
+    if (granted && ExactAlarmPrompt.shouldAsk(context)) showExactAlarmAsk = true
+  }
+  LaunchedEffect(Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && settings.notificationsEnabled &&
+      !PrayerNotificationScheduler.hasNotificationPermission(context)
+    ) {
+      if (PrayerPreferences.wasNotificationPermissionAsked(context)) {
+        PrayerPreferences.update(context) { it.copy(notificationsEnabled = false) }
+        PrayerNotificationScheduler.rescheduleAll(context)
+      } else {
+        PrayerPreferences.markNotificationPermissionAsked(context)
+        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+  }
+
   // Silently refresh GPS location on launch when "Always update your current location" is enabled
   LaunchedEffect(settings.autoUpdateLocation) {
     if (settings.autoUpdateLocation && PrayerLocationProvider.hasLocationPermission(context)) {
       val detected = PrayerLocationProvider.detectCurrentPlace(context)
       if (detected != null) {
         PrayerPreferences.update(context) {
-          it.copy(
-            cityName = detected.name,
-            latitude = detected.latitude,
-            longitude = detected.longitude,
-            timeZoneId = detected.timeZoneId,
-            isFromDevice = true,
-            calcMethod = detected.suggestedMethod
-          )
+          it.withPlace(detected, fromDevice = true)
         }
         PrayerNotificationScheduler.rescheduleAll(context)
       }
@@ -164,6 +187,9 @@ private fun MyPrayersApp(
   }
 
   MyPrayersTheme(widgetTheme = settings.widgetTheme) {
+    if (showExactAlarmAsk) {
+      ExactAlarmDialog(onDismiss = { showExactAlarmAsk = false })
+    }
     if (showWidgets) {
       BackHandler { showWidgets = false }
       WidgetsScreen(

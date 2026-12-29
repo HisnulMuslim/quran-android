@@ -1,6 +1,7 @@
 package com.quran.myprayers.core
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Geocoder
@@ -31,6 +32,7 @@ data class DetectedPlace(
  */
 object PrayerLocationProvider {
   private const val FRESH_FIX_TIMEOUT_MS = 12_000L
+  private val STATE_ZONE_COUNTRIES = setOf("US", "CA", "AU")
   private const val RECENT_FIX_MS = 2 * 60 * 1000L
 
   fun hasLocationPermission(context: Context): Boolean {
@@ -78,7 +80,8 @@ object PrayerLocationProvider {
           addr.locality ?: addr.subAdminArea ?: addr.featureName,
           addr.countryName
         ).distinct().joinToString(", ").ifBlank { query.trim() }
-        val tzId = TimeZone.getDefault().id
+        val stateEn = if (addr.countryCode in STATE_ZONE_COUNTRIES) englishStateName(context, lat, lon) else null
+        val tzId = TimeZoneCities.timeZoneFor(addr.countryCode, stateEn, lat, lon)
         DetectedPlace(
           name = label,
           latitude = lat,
@@ -90,6 +93,11 @@ object PrayerLocationProvider {
     }
 
   @Suppress("DEPRECATION")
+  private fun englishStateName(context: Context, lat: Double, lon: Double): String? = runCatching {
+    Geocoder(context, Locale.US).getFromLocation(lat, lon, 1)?.firstOrNull()?.adminArea
+  }.getOrNull()
+
+  @Suppress("DEPRECATION")
   private fun reverseGeocodeName(context: Context, lat: Double, lon: Double): String? {
     if (!Geocoder.isPresent()) return null
     return runCatching {
@@ -99,6 +107,7 @@ object PrayerLocationProvider {
     }.getOrNull()
   }
 
+  @SuppressLint("MissingPermission") // checked on the first line
   private suspend fun currentLocation(context: Context): Location? {
     if (!hasLocationPermission(context)) return null
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null

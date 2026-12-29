@@ -19,6 +19,7 @@ import com.quran.myprayers.core.PrayerPreferences
 import com.quran.myprayers.core.PrayerSettings
 import com.quran.myprayers.core.PrayerSlot
 import com.quran.myprayers.core.PrayerTimeCalculator
+import com.quran.myprayers.widget.SalahWidgets
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -73,6 +74,7 @@ object PrayerNotificationScheduler {
   fun ensureChannels(context: Context, settings: PrayerSettings = PrayerPreferences.load(context)) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    val strings = SalahWidgets.localizedContext(context, settings)
 
     val soundUri: Uri? = when (settings.ringtoneUri) {
       "" -> null // Silent
@@ -88,10 +90,10 @@ object PrayerNotificationScheduler {
     if (nm.getNotificationChannel(prayerChannelId) == null) {
       val channel = NotificationChannel(
         prayerChannelId,
-        context.getString(R.string.notif_channel_prayer_name),
+        strings.getString(R.string.notif_channel_prayer_name),
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = context.getString(R.string.notif_channel_prayer_desc)
+        description = strings.getString(R.string.notif_channel_prayer_desc)
         enableVibration(settings.vibrateEnabled)
         if (soundUri != null) setSound(soundUri, audioAttrs) else setSound(null, null)
       }
@@ -102,10 +104,10 @@ object PrayerNotificationScheduler {
     if (nm.getNotificationChannel(iqamaChannelId) == null) {
       val channel = NotificationChannel(
         iqamaChannelId,
-        context.getString(R.string.notif_channel_iqama_name),
+        strings.getString(R.string.notif_channel_iqama_name),
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
-        description = context.getString(R.string.notif_channel_iqama_desc)
+        description = strings.getString(R.string.notif_channel_iqama_desc)
         enableVibration(settings.vibrateEnabled)
         if (soundUri != null) setSound(soundUri, audioAttrs) else setSound(null, null)
       }
@@ -159,8 +161,9 @@ object PrayerNotificationScheduler {
     val tz = TimeZone.getTimeZone(settings.timeZoneId)
     val baseCal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
 
-    // Check today and tomorrow so we always find the next upcoming prayer or Iqama.
-    for (dayOffset in 0..1) {
+    // Yesterday (Isha or its Iqama can fall after midnight) to two days ahead.
+    var next: ScheduledPrayerEvent? = null
+    for (dayOffset in -1..2) {
       val dayCal = (baseCal.clone() as Calendar).apply {
         add(Calendar.DAY_OF_YEAR, dayOffset)
       }
@@ -172,7 +175,9 @@ object PrayerNotificationScheduler {
         longitude = settings.longitude,
         timeZone = tz,
         method = settings.calcMethod,
-        madhab = settings.asrMadhab
+        madhab = settings.asrMadhab,
+        ramadanIshaMinutes = settings.ramadanIshaMinutes,
+        hijriOffsetDays = settings.hijriOffsetDays
       )
 
       for (slot in PrayerSlot.obligatorySlots) {
@@ -181,22 +186,23 @@ object PrayerNotificationScheduler {
         val totalMin = if (isIqama) baseMin + settings.iqamaMinutesFor(slot) else baseMin
         val triggerCal = (dayCal.clone() as Calendar).apply {
           set(Calendar.HOUR_OF_DAY, 0)
-          set(Calendar.MINUTE, 0)
+          // Clock time, not minutes added to midnight: right on clock-change days too.
+          set(Calendar.MINUTE, totalMin)
           set(Calendar.SECOND, 0)
           set(Calendar.MILLISECOND, 0)
-          add(Calendar.MINUTE, totalMin)
         }
-        if (triggerCal.timeInMillis > nowMillis + 1_000L) {
-          return ScheduledPrayerEvent(
+        val triggerAt = triggerCal.timeInMillis
+        if (triggerAt > nowMillis + 1_000L && triggerAt < (next?.triggerAtMillis ?: Long.MAX_VALUE)) {
+          next = ScheduledPrayerEvent(
             slot = slot,
             isIqama = isIqama,
-            triggerAtMillis = triggerCal.timeInMillis,
+            triggerAtMillis = triggerAt,
             prayerMinutesOfDay = totalMin % 1440
           )
         }
       }
     }
-    return null
+    return next
   }
 
   @SuppressLint("MissingPermission")

@@ -110,7 +110,9 @@ fun PrayerTimesScreen(
     settings.longitude,
     settings.timeZoneId,
     settings.calcMethod,
-    settings.asrMadhab
+    settings.asrMadhab,
+    settings.ramadanIshaMinutes,
+    settings.hijriOffsetDays
   ) {
     PrayerTimeCalculator.calculateForDate(
       year = yesterdayCal.get(Calendar.YEAR),
@@ -120,7 +122,9 @@ fun PrayerTimesScreen(
       longitude = settings.longitude,
       timeZone = tz,
       method = settings.calcMethod,
-      madhab = settings.asrMadhab
+      madhab = settings.asrMadhab,
+      ramadanIshaMinutes = settings.ramadanIshaMinutes,
+      hijriOffsetDays = settings.hijriOffsetDays
     )
   }
 
@@ -131,7 +135,9 @@ fun PrayerTimesScreen(
     settings.longitude,
     settings.timeZoneId,
     settings.calcMethod,
-    settings.asrMadhab
+    settings.asrMadhab,
+    settings.ramadanIshaMinutes,
+    settings.hijriOffsetDays
   ) {
     PrayerTimeCalculator.calculateForDate(
       year = todayCal.get(Calendar.YEAR),
@@ -141,7 +147,9 @@ fun PrayerTimesScreen(
       longitude = settings.longitude,
       timeZone = tz,
       method = settings.calcMethod,
-      madhab = settings.asrMadhab
+      madhab = settings.asrMadhab,
+      ramadanIshaMinutes = settings.ramadanIshaMinutes,
+      hijriOffsetDays = settings.hijriOffsetDays
     )
   }
 
@@ -152,7 +160,9 @@ fun PrayerTimesScreen(
     settings.longitude,
     settings.timeZoneId,
     settings.calcMethod,
-    settings.asrMadhab
+    settings.asrMadhab,
+    settings.ramadanIshaMinutes,
+    settings.hijriOffsetDays
   ) {
     PrayerTimeCalculator.calculateForDate(
       year = tomorrowCal.get(Calendar.YEAR),
@@ -162,7 +172,9 @@ fun PrayerTimesScreen(
       longitude = settings.longitude,
       timeZone = tz,
       method = settings.calcMethod,
-      madhab = settings.asrMadhab
+      madhab = settings.asrMadhab,
+      ramadanIshaMinutes = settings.ramadanIshaMinutes,
+      hijriOffsetDays = settings.hijriOffsetDays
     )
   }
 
@@ -171,16 +183,19 @@ fun PrayerTimesScreen(
   // prayer and its countdown look ahead to tomorrow's Fajr. Same rule as Video Quran.
   val nextIsTomorrow = nowMinutes >= todaySchedule.ishaMinutes
   val shownSchedule = todaySchedule
-  val activeIqamaSlot = PrayerSlot.obligatorySlots.lastOrNull { slot ->
-    val start = todaySchedule.minutesFor(slot)
-    val end = start + settings.iqamaMinutesFor(slot)
-    nowMinutes in start until end
+  // Yesterday's Isha counts too: its iqama window can run past midnight.
+  val activeIqama = (
+    listOf(PrayerSlot.ISHA to yesterdaySchedule.ishaMinutes - 1440) +
+      PrayerSlot.obligatorySlots.map { it to todaySchedule.minutesFor(it) }
+    ).lastOrNull { (slot, start) -> nowMinutes in start until start + settings.iqamaMinutesFor(slot) }
+  val activeIqamaSlot = activeIqama?.first
+  val activeIqamaRemainingMins = activeIqama?.let { (slot, start) ->
+    (start + settings.iqamaMinutesFor(slot) - nowMinutes).coerceAtLeast(1)
   }
-  val activeIqamaRemainingMins = activeIqamaSlot?.let { slot ->
-    (todaySchedule.minutesFor(slot) + settings.iqamaMinutesFor(slot) - nowMinutes).coerceAtLeast(1)
-  }
-  val rows = remember(todaySchedule, tomorrowSchedule, nowMinutes) {
-    PrayerTimeCalculator.buildRowCountdowns(todaySchedule, tomorrowSchedule, nowMinutes).map { row ->
+  val rows = remember(yesterdaySchedule, todaySchedule, tomorrowSchedule, nowMinutes) {
+    PrayerTimeCalculator.buildRowCountdowns(
+      todaySchedule, tomorrowSchedule, nowMinutes, yesterdaySchedule
+    ).map { row ->
       // After Isha the next row is tomorrow's Fajr: show its time, not today's.
       if (row.isNext && todaySchedule.minutesFor(row.slot) <= nowMinutes) {
         row.copy(minutesOfDay = tomorrowSchedule.minutesFor(row.slot))
@@ -258,7 +273,7 @@ fun PrayerTimesScreen(
               val isPast = !row.isNext && !isNowIqama &&
                 nowMinutes >= shownSchedule.minutesFor(row.slot) + settings.iqamaMinutesFor(row.slot)
               val badgeLabel = if (isNowIqama && activeIqamaRemainingMins != null) {
-                stringResource(R.string.iqama_badge_fmt, activeIqamaRemainingMins)
+                formatCountdown(activeIqamaRemainingMins)
               } else {
                 formatCountdown(row.minutesUntil)
               }
@@ -332,7 +347,7 @@ fun PrayerTimesScreen(
           val isPast = !row.isNext && !isNowIqama &&
             nowMinutes >= shownSchedule.minutesFor(row.slot) + settings.iqamaMinutesFor(row.slot)
           val badgeLabel = if (isNowIqama && activeIqamaRemainingMins != null) {
-            stringResource(R.string.iqama_badge_fmt, activeIqamaRemainingMins)
+            formatCountdown(activeIqamaRemainingMins)
           } else {
             formatCountdown(row.minutesUntil)
           }
@@ -530,6 +545,37 @@ private fun HeroBanner(
   }
 }
 
+/** "Iqama" above the minutes left. Sized in dp because the circle does not grow with the font. */
+@Composable
+private fun IqamaBadgeText(countdownLabel: String, color: Color) {
+  val (titleSize, minutesSize) = with(LocalDensity.current) { 9.dp.toSp() to 13.dp.toSp() }
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
+  ) {
+    Text(
+      text = stringResource(R.string.iqama_badge_title),
+      fontSize = titleSize,
+      lineHeight = titleSize * 1.25f,
+      letterSpacing = 0.sp,
+      fontWeight = FontWeight.Medium,
+      color = color,
+      maxLines = 1,
+      softWrap = false
+    )
+    Text(
+      text = countdownLabel,
+      fontSize = minutesSize,
+      lineHeight = minutesSize * 1.15f,
+      letterSpacing = (-0.2).sp,
+      fontWeight = FontWeight.Bold,
+      color = color,
+      maxLines = 1,
+      softWrap = false
+    )
+  }
+}
+
 @Composable
 private fun PrayerTimeRow(
   row: PrayerRowCountdown,
@@ -636,10 +682,12 @@ private fun PrayerTimeRow(
       border = BorderStroke(1.5.dp, badgeBorderColor),
       modifier = Modifier.size(badgeSize)
     ) {
-      Box(contentAlignment = Alignment.Center) {
+      if (isNowIqama) {
+        IqamaBadgeText(countdownLabel, colors.secondary)
+      } else Box(contentAlignment = Alignment.Center) {
         Text(
           text = countdownLabel,
-          fontSize = 10.sp,
+          fontSize = with(LocalDensity.current) { 10.dp.toSp() }, // the circle does not grow with the font
           letterSpacing = (-0.2).sp,
           fontWeight = if (row.isNext || isNowIqama) FontWeight.SemiBold else FontWeight.Medium,
           color = when {

@@ -64,13 +64,31 @@ data class PrayerSettings(
   val language: AppLanguage,
   val themeMode: AppThemeMode,
   val widgetTheme: WidgetTheme = WidgetTheme.CHARCOAL,
-  val hijriStartsAtMaghrib: Boolean = true
+  val hijriStartsAtMaghrib: Boolean = true,
+  /** Umm Al-Qura only: minutes from Maghrib to Isha in Ramadan (90 or 120). */
+  val ramadanIshaMinutes: Int = PrayerTimeCalculator.DEFAULT_RAMADAN_ISHA_MINUTES,
+  /** The user picked [calcMethod] in Settings, so location updates must not replace it. */
+  val calcMethodIsManual: Boolean = false
 ) {
   fun iqamaMinutesFor(slot: PrayerSlot): Int =
     iqamaMinutes[slot] ?: slot.defaultIqamaMinutes
 
   fun isPrayerAlertEnabled(slot: PrayerSlot): Boolean =
     slot.isObligatory && notificationsEnabled && slot !in mutedPrayers
+
+  /** A device location keeps a hand-picked method; a searched city brings its own. */
+  fun withPlace(place: DetectedPlace, fromDevice: Boolean): PrayerSettings {
+    val keepMethod = fromDevice && calcMethodIsManual
+    return copy(
+      cityName = place.name,
+      latitude = place.latitude,
+      longitude = place.longitude,
+      timeZoneId = place.timeZoneId,
+      isFromDevice = fromDevice,
+      calcMethod = if (keepMethod) calcMethod else place.suggestedMethod,
+      calcMethodIsManual = keepMethod
+    )
+  }
 }
 
 object PrayerPreferences {
@@ -95,6 +113,9 @@ object PrayerPreferences {
   private const val KEY_THEME_MODE = "theme_mode"
   private const val KEY_WIDGET_THEME = "widget_theme"
   private const val KEY_HIJRI_AT_MAGHRIB = "hijri_starts_at_maghrib"
+  private const val KEY_RAMADAN_ISHA = "ramadan_isha_minutes"
+  private const val KEY_CALC_METHOD_MANUAL = "calc_method_manual"
+  private const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
   private const val KEY_IQAMA_PREFIX = "iqama_min_"
 
   @Volatile
@@ -109,6 +130,13 @@ object PrayerPreferences {
     return synchronized(this) {
       stateFlow ?: MutableStateFlow(load(context)).also { stateFlow = it }
     }.asStateFlow()
+  }
+
+  fun wasNotificationPermissionAsked(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)
+
+  fun markNotificationPermissionAsked(context: Context) {
+    prefs(context).edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
   }
 
   fun load(context: Context): PrayerSettings {
@@ -128,6 +156,12 @@ object PrayerPreferences {
     }
     val mutedKeys = p.getStringSet(KEY_MUTED_PRAYERS, emptySet()).orEmpty()
     val mutedSet = mutedKeys.mapNotNull { PrayerSlot.fromKey(it) }.toSet()
+
+    // Installs from before this flag: a stored method that differs from the suggestion was chosen.
+    val methodIsManual = p.getBoolean(
+      KEY_CALC_METHOD_MANUAL,
+      p.contains(KEY_CALC_METHOD) && calcMethod != PrayerTimeCalculator.suggestCalcMethod(lat, lon, tzId)
+    )
 
     return PrayerSettings(
       cityName = cityName,
@@ -149,7 +183,11 @@ object PrayerPreferences {
       language = AppLanguage.fromKey(p.getString(KEY_LANGUAGE, null)),
       themeMode = AppThemeMode.fromKey(p.getString(KEY_THEME_MODE, null)),
       widgetTheme = WidgetTheme.fromKey(p.getString(KEY_WIDGET_THEME, null)),
-      hijriStartsAtMaghrib = p.getBoolean(KEY_HIJRI_AT_MAGHRIB, true)
+      hijriStartsAtMaghrib = p.getBoolean(KEY_HIJRI_AT_MAGHRIB, true),
+      ramadanIshaMinutes = p.getInt(KEY_RAMADAN_ISHA, PrayerTimeCalculator.DEFAULT_RAMADAN_ISHA_MINUTES)
+        .takeIf { it in PrayerTimeCalculator.RAMADAN_ISHA_OPTIONS }
+        ?: PrayerTimeCalculator.DEFAULT_RAMADAN_ISHA_MINUTES,
+      calcMethodIsManual = methodIsManual
     )
   }
 
@@ -193,6 +231,8 @@ object PrayerPreferences {
       putString(KEY_THEME_MODE, s.themeMode.key)
       putString(KEY_WIDGET_THEME, s.widgetTheme.key)
       putBoolean(KEY_HIJRI_AT_MAGHRIB, s.hijriStartsAtMaghrib)
+      putInt(KEY_RAMADAN_ISHA, s.ramadanIshaMinutes)
+      putBoolean(KEY_CALC_METHOD_MANUAL, s.calcMethodIsManual)
       apply()
     }
   }

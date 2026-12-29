@@ -121,7 +121,9 @@ fun CalendarScreen(
       longitude = settings.longitude,
       timeZone = tz,
       method = settings.calcMethod,
-      madhab = settings.asrMadhab
+      madhab = settings.asrMadhab,
+      ramadanIshaMinutes = settings.ramadanIshaMinutes,
+      hijriOffsetDays = settings.hijriOffsetDays
     )
   }
 

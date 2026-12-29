@@ -135,4 +135,115 @@ class MyPrayersCoreTest {
     assertThat(nextAfterMute).isNotNull()
     assertThat(nextAfterMute!!.slot).isEqualTo(PrayerSlot.DHUHR)
   }
+
+  // --- Regressions ---
+
+  private fun settingsFor(city: String, method: PrayerCalcMethod? = null): PrayerSettings {
+    val p = PrayerTimeCalculator.CITY_PRESETS.first { it.id == city }
+    return PrayerSettings(
+      cityName = p.nameEn, latitude = p.latitude, longitude = p.longitude, timeZoneId = p.timeZoneId,
+      isFromDevice = false, autoUpdateLocation = false, calcMethod = method ?: p.defaultMethod,
+      asrMadhab = AsrMadhab.SHAFI, hijriOffsetDays = 0, notificationsEnabled = true,
+      mutedPrayers = emptySet(), iqamaEnabled = false, iqamaMinutes = emptyMap(), ringtoneUri = null,
+      ringtoneTitle = null, vibrateEnabled = true, language = AppLanguage.ENGLISH, themeMode = AppThemeMode.DARK
+    )
+  }
+
+  private fun schedule(s: PrayerSettings, y: Int, m: Int, d: Int) = PrayerTimeCalculator.calculateForDate(
+    y, m, d, s.latitude, s.longitude, TimeZone.getTimeZone(s.timeZoneId), s.calcMethod, s.asrMadhab,
+    s.ramadanIshaMinutes, s.hijriOffsetDays
+  )
+
+  private fun at(tz: String, y: Int, m: Int, d: Int, h: Int, min: Int): Long =
+    Calendar.getInstance(TimeZone.getTimeZone(tz)).apply { clear(); set(y, m - 1, d, h, min) }.timeInMillis
+
+  @Test
+  fun ishaAfterMidnightIsNotSqueezedAgainstMaghrib() {
+    for (city in listOf("paris", "london", "amsterdam", "berlin", "birmingham", "stockholm")) {
+      for (method in listOf(PrayerCalcMethod.MWL, PrayerCalcMethod.ISNA)) {
+        val s = settingsFor(city, method)
+        val cal = Calendar.getInstance(TimeZone.getTimeZone(s.timeZoneId)).apply { clear(); set(2027, 0, 1, 12, 0) }
+        repeat(365) {
+          val today = schedule(s, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+          cal.add(Calendar.DAY_OF_YEAR, 1)
+          val tomorrow = schedule(s, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+          assertThat(today.ishaMinutes - today.maghribMinutes).isGreaterThan(45)
+          assertThat(today.ishaMinutes).isLessThan(tomorrow.fajrMinutes + 1440)
+        }
+      }
+    }
+    assertThat(schedule(settingsFor("paris"), 2027, 7, 26).ishaMinutes).isGreaterThan(1440)
+  }
+
+  @Test
+  fun lateIshaIsNextAfterMidnight() {
+    val s = settingsFor("paris")
+    val isha = schedule(s, 2027, 7, 20).ishaMinutes - 1440
+    assertThat(isha).isGreaterThan(5)
+    val event = PrayerNotificationScheduler.computeNextEvent(s, at(s.timeZoneId, 2027, 7, 21, 0, 1), isIqama = false)!!
+    assertThat(event.slot).isEqualTo(PrayerSlot.ISHA)
+    assertThat(event.triggerAtMillis).isEqualTo(at(s.timeZoneId, 2027, 7, 21, 0, isha))
+
+    val rows = PrayerTimeCalculator.buildRowCountdowns(
+      schedule(s, 2027, 7, 21), schedule(s, 2027, 7, 22), 1, schedule(s, 2027, 7, 20)
+    )
+    assertThat(rows.first { it.isNext }.slot).isEqualTo(PrayerSlot.ISHA)
+    assertThat(rows.first { it.isNext }.minutesUntil).isEqualTo(isha - 1)
+  }
+
+  @Test
+  fun alertsUseClockTimeOnClockChangeDays() {
+    val s = settingsFor("newyork")
+    for ((m, d) in listOf(3 to 14, 11 to 7)) {
+      val dhuhr = schedule(s, 2027, m, d).dhuhrMinutes
+      val event = PrayerNotificationScheduler.computeNextEvent(s, at(s.timeZoneId, 2027, m, d, 9, 0), isIqama = false)!!
+      assertThat(event.slot).isEqualTo(PrayerSlot.DHUHR)
+      assertThat(event.triggerAtMillis).isEqualTo(at(s.timeZoneId, 2027, m, d, dhuhr / 60, dhuhr % 60))
+    }
+  }
+
+  @Test
+  fun ramadanIshaOptionDefaultsTo90AndOnlyAffectsUmmAlQuraInRamadan() {
+    fun gap(s: PrayerSettings, m: Int, d: Int) = schedule(s, 2027, m, d).let { it.ishaMinutes - it.maghribMinutes }
+    val s = settingsFor("riyadh")
+    assertThat(gap(s, 2, 20)).isEqualTo(90) // Ramadan 1448
+    val longer = s.copy(ramadanIshaMinutes = 120)
+    assertThat(gap(longer, 2, 20)).isEqualTo(120)
+    assertThat(gap(longer, 1, 20)).isEqualTo(90)
+    assertThat(gap(longer, 3, 20)).isEqualTo(90)
+    assertThat(gap(settingsFor("doha").copy(ramadanIshaMinutes = 120), 2, 20)).isEqualTo(90)
+  }
+
+  @Test
+  fun locationUpdateKeepsHandPickedMethod() {
+    val place = DetectedPlace("Mumbai", 19.07, 72.88, "Asia/Kolkata", PrayerCalcMethod.KARACHI)
+    val picked = settingsFor("riyadh").copy(calcMethod = PrayerCalcMethod.MWL, calcMethodIsManual = true)
+    assertThat(picked.withPlace(place, fromDevice = true).calcMethod).isEqualTo(PrayerCalcMethod.MWL)
+    assertThat(picked.withPlace(place, fromDevice = false).calcMethod).isEqualTo(PrayerCalcMethod.KARACHI)
+    assertThat(settingsFor("riyadh").withPlace(place, fromDevice = true).calcMethod).isEqualTo(PrayerCalcMethod.KARACHI)
+  }
+
+  @Test
+  fun firstLaunchCityFollowsThePhoneTimeZone() {
+    assertThat(PrayerTimeCalculator.findPresetByTimeZone("Asia/Calcutta").timeZoneId).isEqualTo("Asia/Kolkata")
+    assertThat(PrayerTimeCalculator.findPresetByTimeZone("Asia/Riyadh").id).isEqualTo("riyadh")
+    assertThat(PrayerTimeCalculator.findPresetByTimeZone("Asia/Baghdad").nameEn).isEqualTo("Baghdad")
+    assertThat(PrayerTimeCalculator.findPresetByTimeZone("America/Denver").nameEn).isEqualTo("Denver")
+  }
+
+  @Test
+  fun searchedCityGetsItsOwnTimeZone() {
+    fun zone(country: String, lat: Double, lon: Double, state: String? = null) =
+      TimeZoneCities.timeZoneFor(country, state, lat, lon)
+    assertThat(zone("GB", 53.48, -2.24)).isEqualTo("Europe/London")
+    assertThat(zone("IN", 26.85, 80.95)).isEqualTo("Asia/Kolkata")
+    assertThat(zone("US", 32.78, -96.80, "Texas")).isEqualTo("America/Chicago")
+    assertThat(zone("US", 31.76, -106.49, "Texas")).isEqualTo("America/Denver")
+    assertThat(zone("US", 33.45, -112.07, "Arizona")).isEqualTo("America/Phoenix")
+    assertThat(zone("CA", 51.05, -114.07, "Alberta")).isEqualTo("America/Edmonton")
+    assertThat(zone("AU", -31.95, 115.86, "Western Australia")).isEqualTo("Australia/Perth")
+    assertThat(zone("ID", -8.65, 115.22)).isEqualTo("Asia/Makassar")
+    assertThat(zone("ID", -7.26, 112.75)).isEqualTo("Asia/Jakarta")
+    assertThat(zone("CN", 43.83, 87.62)).isEqualTo("Asia/Shanghai")
+  }
 }
